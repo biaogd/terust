@@ -11,7 +11,7 @@ Terust's original software is licensed under [GPL-3.0-only](LICENSE). The deskto
 
 ## Source dependency inventory
 
-The table lists **903 external Rust package versions** resolved from `Cargo.lock`, including build, test and platform-specific dependencies. Crates are fetched separately by Cargo. Each link points to the exact upstream release. License expressions are preserved as declared, including older slash notation. To reproduce this inventory with Cargo, select packages with a non-null `source` from `cargo metadata --format-version 1 --locked` and compare the `name`, `version` and `license` fields.
+The table lists **897 external Rust package versions** resolved from `Cargo.lock`, including build, test and platform-specific dependencies. Crates are fetched separately by Cargo. Each link points to the exact upstream release. License expressions are preserved as declared, including older slash notation. To reproduce this inventory with Cargo, select packages with a non-null `source` from `cargo metadata --format-version 1 --locked` and compare the `name`, `version` and `license` fields.
 
 - For `self_cell`, use the Apache-2.0 option. For `r-efi`, use MIT. Honor all parts of expressions joined by `AND`, including ring's Apache-2.0 and ISC notices and Unicode data notices.
 - Keep the MPL-2.0 notices and corresponding source for `cbindgen`, `dwrote` and `option-ext` wherever applicable. These upstream crates have not been modified here.
@@ -25,7 +25,6 @@ The table lists **903 external Rust package versions** resolved from `Cargo.lock
 | --- | --- | --- |
 | [addr2line](https://crates.io/crates/addr2line/0.25.1) | 0.25.1 | `Apache-2.0 OR MIT` |
 | [adler2](https://crates.io/crates/adler2/2.0.1) | 2.0.1 | `0BSD OR MIT OR Apache-2.0` |
-| [aead](https://crates.io/crates/aead/0.5.2) | 0.5.2 | `MIT OR Apache-2.0` |
 | [aead](https://crates.io/crates/aead/0.6.1) | 0.6.1 | `MIT OR Apache-2.0` |
 | [aes](https://crates.io/crates/aes/0.8.4) | 0.8.4 | `MIT OR Apache-2.0` |
 | [aes](https://crates.io/crates/aes/0.9.4) | 0.9.4 | `MIT OR Apache-2.0` |
@@ -118,9 +117,7 @@ The table lists **903 external Rust package versions** resolved from `Cargo.lock
 | [cfg_aliases](https://crates.io/crates/cfg_aliases/0.1.1) | 0.1.1 | `MIT` |
 | [cfg_aliases](https://crates.io/crates/cfg_aliases/0.2.2) | 0.2.2 | `MIT` |
 | [cgl](https://crates.io/crates/cgl/0.3.2) | 0.3.2 | `MIT / Apache-2.0` |
-| [chacha20](https://crates.io/crates/chacha20/0.9.1) | 0.9.1 | `Apache-2.0 OR MIT` |
 | [chacha20](https://crates.io/crates/chacha20/0.10.2) | 0.10.2 | `MIT OR Apache-2.0` |
-| [chacha20poly1305](https://crates.io/crates/chacha20poly1305/0.10.1) | 0.10.1 | `Apache-2.0 OR MIT` |
 | [chacha20poly1305](https://crates.io/crates/chacha20poly1305/0.11.0) | 0.11.0 | `Apache-2.0 OR MIT` |
 | [chrono](https://crates.io/crates/chrono/0.4.45) | 0.4.45 | `MIT OR Apache-2.0` |
 | [cipher](https://crates.io/crates/cipher/0.4.4) | 0.4.4 | `MIT OR Apache-2.0` |
@@ -464,7 +461,6 @@ The table lists **903 external Rust package versions** resolved from `Cargo.lock
 | [object](https://crates.io/crates/object/0.39.1) | 0.39.1 | `Apache-2.0 OR MIT` |
 | [once_cell](https://crates.io/crates/once_cell/1.21.4) | 1.21.4 | `MIT OR Apache-2.0` |
 | [oo7](https://crates.io/crates/oo7/0.5.0) | 0.5.0 | `MIT` |
-| [opaque-debug](https://crates.io/crates/opaque-debug/0.3.1) | 0.3.1 | `MIT OR Apache-2.0` |
 | [open](https://crates.io/crates/open/5.4.5) | 5.4.5 | `MIT` |
 | [openssl-probe](https://crates.io/crates/openssl-probe/0.2.2) | 0.2.2 | `MIT OR Apache-2.0` |
 | [option-ext](https://crates.io/crates/option-ext/0.2.0) | 0.2.0 | `MPL-2.0` |
@@ -505,7 +501,6 @@ The table lists **903 external Rust package versions** resolved from `Cargo.lock
 | [png](https://crates.io/crates/png/0.18.1) | 0.18.1 | `MIT OR Apache-2.0` |
 | [polling](https://crates.io/crates/polling/3.12.0) | 3.12.0 | `Apache-2.0 OR MIT` |
 | [pollster](https://crates.io/crates/pollster/0.2.5) | 0.2.5 | `Apache-2.0/MIT` |
-| [poly1305](https://crates.io/crates/poly1305/0.8.0) | 0.8.0 | `Apache-2.0 OR MIT` |
 | [poly1305](https://crates.io/crates/poly1305/0.9.1) | 0.9.1 | `Apache-2.0 OR MIT` |
 | [polyval](https://crates.io/crates/polyval/0.7.3) | 0.7.3 | `Apache-2.0 OR MIT` |
 | [portable-atomic](https://crates.io/crates/portable-atomic/1.13.0) | 1.13.0 | `Apache-2.0 OR MIT` |
@@ -761,7 +756,6 @@ The table lists **903 external Rust package versions** resolved from `Cargo.lock
 | [unicode-segmentation](https://crates.io/crates/unicode-segmentation/1.14.0) | 1.14.0 | `MIT OR Apache-2.0` |
 | [unicode-vo](https://crates.io/crates/unicode-vo/0.1.0) | 0.1.0 | `MIT/Apache-2.0` |
 | [unicode-width](https://crates.io/crates/unicode-width/0.2.3) | 0.2.3 | `MIT OR Apache-2.0` |
-| [universal-hash](https://crates.io/crates/universal-hash/0.5.1) | 0.5.1 | `MIT OR Apache-2.0` |
 | [universal-hash](https://crates.io/crates/universal-hash/0.6.1) | 0.6.1 | `MIT OR Apache-2.0` |
 | [unsafe-libyaml](https://crates.io/crates/unsafe-libyaml/0.2.11) | 0.2.11 | `MIT` |
 | [untrusted](https://crates.io/crates/untrusted/0.9.0) | 0.9.0 | `ISC` |

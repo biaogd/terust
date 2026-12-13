@@ -125,7 +125,7 @@ pub fn encrypt(key: &Key, context: &str, value: &impl Serialize) -> Result<Strin
     let bytes = Zeroizing::new(serde_json::to_vec(value)?);
     let data = XChaCha20Poly1305::new((&**key).into())
         .encrypt(
-            XNonce::from_slice(&nonce),
+            &XNonce::from(nonce),
             Payload {
                 msg: &bytes,
                 aad: context.as_bytes(),
@@ -146,7 +146,7 @@ pub fn decrypt<T: serde::de::DeserializeOwned>(key: &Key, context: &str, value: 
     let bytes = Zeroizing::new(
         XChaCha20Poly1305::new((&**key).into())
             .decrypt(
-                XNonce::from_slice(&cipher[..24]),
+                <&XNonce>::try_from(&cipher[..24])?,
                 Payload {
                     msg: &cipher[24..],
                     aad: context.as_bytes(),
@@ -156,6 +156,16 @@ pub fn decrypt<T: serde::de::DeserializeOwned>(key: &Key, context: &str, value: 
             .context("Cannot authenticate records")?,
     );
     Ok(serde_json::from_slice(&bytes)?)
+}
+
+#[test]
+fn decrypts_snapshot_from_chacha20poly1305_010() -> Result<()> {
+    // Written by the previous client with a synthetic key and the same AAD.
+    let value = "lvIXFBJzc_I-CrC_agIXZl3Oyac9Wcp2cW5ghXqnG0uvGP_r8soef-OFBDJUwdss";
+    let key = Zeroizing::new([7; 32]);
+    assert_eq!(decrypt::<String>(&key, "snapshot", value)?, "sample");
+    assert!(decrypt::<String>(&key, "other", value).is_err());
+    Ok(())
 }
 
 #[test]
