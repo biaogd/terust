@@ -1,0 +1,6 @@
+CREATE TABLE host_telnet (
+    host_id INTEGER PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE,
+    port INTEGER NOT NULL CHECK(port BETWEEN 0 AND 65535),
+    username TEXT NOT NULL,
+    sealed BLOB
+);

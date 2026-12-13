@@ -1,0 +1,13 @@
+[package]
+name = "terust-import"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+terust-model.workspace = true
+anyhow.workspace = true
+zeroize.workspace = true
+csv = "1.4"
+ssh-key = "=0.7.0-rc.13"

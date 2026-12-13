@@ -1,0 +1,106 @@
+# Terust MCP
+
+Terust 的本地 MCP 服务与 Desktop 共用 Vault、Keychain 和已信任主机。每个 Agent 启动自己的 stdio 子进程。Desktop 的标签页、当前目录和输入流保持独立。不同连接对同一台服务器的文件和服务所做的改动仍会彼此影响。
+
+## 首次接入
+
+1. 先把 Terust 放到固定位置。客户端配置使用当前可执行文件的绝对路径。更换应用位置后需更新配置。
+2. 在 **Settings → MCP** 点击 **Connect Codex**。首次接入会自动启用本机 MCP、创建客户端并写入 Codex 配置。重启 Codex 后调用 `list_hosts`，新客户端看到的列表为空。
+3. 在 Desktop 保存主机和 SSH 用户名。在 **Host access** 选择主机。若本机尚未信任，点击 **Verify Host**，核对地址、端口、算法和 SHA256 指纹，确认无误后点 **Trust Host**。也可在普通 SSH 连接时选 **Add and continue**。
+4. 在 Host access 选择主机，核对用户名、端点及指纹。设置权限并确认 Save Access。也可从已保存的主机编辑页选择 MCP Access → Manage。Apply to Group 会把当前设置应用到同组现有主机，覆盖其原授权。任一目标不满足条件则整批回滚。新增、移入或从其他设备同步的主机需要单独授权。
+5. 其他客户端可展开 **Other agents**，按需开启 MCP，通过 **Add Client** 创建独立身份。内置安装支持从 **Install…** 选择目标应用，其他应用可按下文手动接入。
+6. 在 **Vaults → Agent Activity** 查看在线客户端、连接、活动任务和近期记录。可拒绝或单次允许命令、取消任务、断开指定主机或撤销客户端。撤销后客户端配置文件中的旧令牌失效，旧条目可在对应应用中移除。
+
+配置中包含明文客户端令牌。只把它放在自己的私有用户配置中，不要粘贴到聊天、项目文件或工单。配置安装使用临时文件合并，权限为 0600。遇到无效格式、符号链接或读取后发现内容变化时会停止。安装和修复只会在用户确认后写入。默认位置见下表。
+
+| 客户端 | 默认用户配置 |
+| --- | --- |
+| [Codex](https://developers.openai.com/codex/mcp/) | `~/.codex/config.toml`，支持 `CODEX_HOME` |
+| [Cursor](https://cursor.com/docs/context/mcp) | `~/.cursor/mcp.json` |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | `~/.claude.json` |
+
+只有能启动本机子进程的客户端可以使用此入口。应用不监听 TCP 端口，不需要服务器、云账号或 Cloudflare。在客户端提供的进程环境中使用 `TERUST_MCP_TOKEN`。自定义数据目录时，生成的配置也会包含 `TERUST_DATA_DIR`。
+
+## 在 MCP 页面核对主机
+
+**Connected** 表示客户端已连接本机 MCP。主机信任和客户端授权分别保存。**Verify Host** 只对选中端点执行 SSH 密钥交换，最多等待 15 秒，不发送登录凭据，不打开终端。请用服务器管理员提供的指纹等可信来源核对。
+
+若有同步指纹，确认框会同时显示它和服务器返回的指纹。不一致时只能关闭，请先向管理员核实变更。即使两者一致，也要手动确认。确认后页面自动显示本机指纹，保留当前权限草稿。点击 **Save Access** 并确认后客户端才获得权限。组授权要求所有成员均已信任。
+
+切回设置窗口、重新进入 MCP 或点击 **Check again** 都会重新读取主机信任状态。取消、连接失败或验证期间主机信息变化时不会写入本次信任。
+
+## 其他 Agent 手动接入
+
+1. 打开 **Settings → MCP → Other agents**。在 **Manual setup** 点 **Copy Instructions**，把说明交给 Agent。即使 MCP 尚未启用，也可以复制。说明含本机路径、stdio 配置模板和验证方法，令牌位置是占位符。
+2. 请 Agent 将模板合并到它自己的私有用户配置中。不同应用的外层字段可能不同，启动命令使用界面显示的可执行文件路径，参数是单独的 `mcp`，传输类型是 `stdio`。如果模板包含 `TERUST_DATA_DIR`，一并保留。
+3. 启用 MCP，为这个 Agent 创建或选择专属客户端。核对 **Manual setup** 标题旁的名称，点 **Copy Token** 并确认，自行在私有配置的 `TERUST_MCP_TOKEN` 中替换占位符。若客户端直接接受 `mcpServers` 格式，可改用 **Copy JSON** 复制完整配置。只有 **Copy Instructions** 适合发给 Agent。
+4. 重启 Agent，调用 `list_hosts`。返回空列表表示连接成功，当前客户端尚无可见主机。按需在对应客户端的 **Host access** 中授权。复用同一令牌的 Agent 共享权限和撤销状态。
+
+## 检查和修复 Codex
+
+打开 **Settings → MCP** 或切回设置窗口时会重新检查，也可以点 **Check again**。检查只比对配置和本机令牌校验值。优先沿用配置中已绑定的身份，其次查找名为 Codex 的客户端。重装后从同步恢复的 Vault 不包含 MCP 客户端，点击 **Repair** 即可重建本机身份并修复旧条目。
+
+| 状态 | 含义与操作 |
+| --- | --- |
+| Not configured | 用户配置缺少 Terust。点击 **Connect Codex** 即可接入。复用已有身份时会提示确认。 |
+| MCP disabled | 配置有效，本机服务已关闭。点击 **Connect Codex** 并确认恢复，已有客户端会按保存的权限重新生效。 |
+| Needs repair | 程序路径、启动参数、数据目录、启用状态或令牌需要更新。点击 **Repair**，核对提示中的客户端及配置路径后确认。 |
+| Configured | 配置有效，当前没有活动的 MCP 进程。修改配置后重启 Codex 再试。 |
+| Connected | 该客户端当前已连接。正在运行的进程可继续使用旧配置，下一次启动时才读取新值。 |
+
+自定义名称的客户端也可通过 **Install… → Codex** 检查和修复。修复使用当前运行的 Terust 路径，保留其他服务、额外环境变量及主机授权。遇到另一个有效客户端、同名的其他服务或无法解析的配置，先手动核对再检查。Cursor 和 Claude Code 安装仍保留已有同名条目。
+
+## 权限和日志
+
+- 主机改名或更换终端主题时继续运行原任务。更新密码或托管私钥后，旧连接和任务失效，后续连接使用新凭据。继承的实际 SSH 端口变化时移除原授权，改回旧端口也需要重新授权。
+- 新活动摘要会加密保存任务使用的主机名称。即使主机后来被改名或删除，历史名称仍可查看。旧记录缺少可验证的名称时显示 Unknown。关闭日志时仍不保存命令和输出。
+
+| 主机模式 | 可以执行的操作 |
+| --- | --- |
+| Disabled | 主机不可见，不能调用 |
+| Snippets Only | 只执行单独勾选的脚本 |
+| Ask Before Execution | 普通命令需 Desktop 单次确认，已授权脚本可以直接运行 |
+| Full Access | 可执行任意 SSH 命令及启动独立交互式 shell，无需逐条审批 |
+
+SFTP 和日志读取独立授权，默认关闭。允许脚本即允许读取内容及运行，不能给脚本传入附加命令或改变目标。脚本正文变化后内容摘要不再匹配。主机地址、用户、认证方式、分组、已保存指纹等变化会使原授权失效或停止可用。
+
+- Full Access 具有远端 SSH 用户的权限。限制 SFTP 工具无法限制通过 shell 访问的路径。高权限场景建议使用低权限远程账户和服务端隔离。SFTP 目录校验会拒绝越界、上级目录和可见的符号链接。远端文件系统可并发改变，客户端路径校验无法提供服务端沙箱的隔离保证。
+- 每个客户端进程单独管理任务，最多保留 32 个任务，每台主机最多同时运行 4 个。空闲连接约 5 分钟后回收。普通命令默认 30 秒，持久会话默认 1 小时。单次审批最多等待 90 秒。客户端退出、撤权、超时或取消会关闭相应通道，已经在远端脱离会话的进程可能继续运行。
+- **Agent Activity → Recent activity** 展示最近 100 条活动。点击任意行查看操作、记录时间、本地客户端、主机、结果和耗时。超时和取消后，远端进程仍有可能继续运行。用返回箭头或 Esc 返回列表。
+- 带终端图标的行有关联日志。开启 **Settings → Logs → Personal** 后，新任务结束时将命令、脚本和终端输出加密保存在本机。记录包含执行时的目标，有退出码时显示退出码。超时任务可能只有部分输出。交互式输入仅记录终端回显，SFTP 文件正文不进入日志。未记录、已删除或已过期的内容无法恢复。
+- MCP 按任务结束顺序跨主机和客户端保留最近 100 条有内容的日志。更早的书签在 **Vaults → Logs** 中保留，取消这些书签会清理相应旧日志。普通终端的保留规则不变。删除日志会移除关联内容，保留审计摘要。日志和授权均不参与个人同步。
+- 允许读取日志时，只能访问当前客户端在该主机授权下的 MCP 记录。其他客户端和 Desktop 的日志不对它开放。授权给 Agent 的命令结果会返回到调用方，可能由该客户端发给它使用的模型服务。远程输出、脚本和文件都应作为不可信数据处理。
+
+## 工具
+
+使用 [MCP 官方 Rust SDK](https://github.com/modelcontextprotocol/rust-sdk) 的 stdio 传输，stdout 仅承载协议消息。工具返回结构化结果，并附兼容文本。主机、脚本、任务和日志 ID 均为整数。
+
+| 场景 | 工具 |
+| --- | --- |
+| 资产 | `list_hosts`、`get_host`、`list_groups`、`list_tags`、`get_connection_status` |
+| 命令与任务 | `exec`、`list_tasks`、`get_task`、`cancel_task`、`disconnect` |
+| 脚本 | `list_snippets`、`get_snippet`、`run_snippet` |
+| 交互会话 | `open_session`、`session_write`、`session_read`、`close_session` |
+| 文件 | `list_directory`、`file_stat`、`read_file`、`download_file`、`write_file`、`upload_file`、`rename_file` |
+| 日志 | `list_logs`、`get_log`、`bookmark_log`、`comment_log` |
+
+`list_hosts` 支持 query、group、tag 筛选。普通命令和脚本可以设置 `background: true`，通过 `task_id` 查询结果。普通执行分开返回 stdout、stderr 和退出码，每个输出流最多保留 256 KiB，超出时标注 truncated。持久会话返回最近 256 KiB，读取时传上次返回的字节 cursor。文件使用绝对远程路径。单次读写上限 512 KiB，二进制数据采用内联 Base64。写入已有文件需显式传 overwrite，目录最多列出 500 项。
+
+- `list_directory` 按 SFTP 服务端的批次读取，跳过 `.` 和 `..`。收到包含第 501 项的批次后关闭目录，返回前 500 项和 `truncated: true`。恰好 500 项时返回 `truncated: false`。
+- `list_logs` 按任务结束时写入日志的顺序从新到旧返回，每页最多 100 条。第一次只传 `host_id`，后续将返回的 `next_cursor` 作为同一主机的 `cursor`，直到 `next_cursor` 为 `null`。仍在当前授权下保留的书签可以翻页查找，也可以用 `log_id` 直接读取或编辑。撤销主机授权后再授权，旧授权下的日志不会转给新授权。
+
+同一可执行文件提供以下 CLI 命令。它们使用相同的客户端环境变量和权限。每次调用独立启动，主机和脚本 ID 请替换为已授权的实际值。
+
+```sh
+Terust hosts list
+Terust exec 12 "df -h"
+Terust snippet run 12 3
+```
+
+## 常见错误
+
+- `approval_required` 表示未连接 Desktop 审批通道，打开 Terust 后再试。拒绝返回 `approval_denied`。
+- `authentication_required` 表示需要交互认证。先在 Desktop 检查已保存的认证方式。只允许交互认证的主机无法无人值守连接。
+- `host_key_changed` 表示实际 SSH 指纹与授权不符。请通过可靠渠道核实后在 Desktop 处理，重新授权。
+- `host_not_authorized`、`snippet_not_authorized` 表示目标不在当前授权内，或配置已变化。
+- `timed_out`、`cancelled` 等操作失败通过工具错误返回。远程命令非零退出也会保留退出码与两个输出流。

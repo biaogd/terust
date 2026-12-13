@@ -1,0 +1,172 @@
+use super::{HostId, Vault};
+use anyhow::{Context, Result, anyhow, ensure};
+use ring::{
+    aead,
+    rand::{SecureRandom, SystemRandom},
+};
+use rusqlite::{Connection, OptionalExtension, params};
+use std::path::Path;
+use zeroize::Zeroizing;
+
+pub(super) struct KeyStorage(Option<Zeroizing<[u8; 32]>>);
+
+#[cfg(test)]
+thread_local! {
+    pub(crate) static KEY_LOOKUPS: std::cell::Cell<usize> = const {std::cell::Cell::new(0)};
+}
+
+fn random<const N: usize>() -> Result<[u8; N]> {
+    let mut bytes = [0; N];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| anyhow!("System randomness unavailable"))?;
+    Ok(bytes)
+}
+
+impl KeyStorage {
+    pub(super) fn new(path: &Path) -> Result<Self> {
+        Ok(Self(if path == Path::new(":memory:") {
+            Some(Zeroizing::new(random()?))
+        } else {
+            None
+        }))
+    }
+
+    pub(super) fn key(&self, db: &Connection, create: bool) -> Result<aead::LessSafeKey> {
+        #[cfg(test)]
+        KEY_LOOKUPS.set(KEY_LOOKUPS.get() + 1);
+        let bytes = match &self.0 {
+            Some(bytes) => Zeroizing::new(bytes.to_vec()),
+            None => keychain_key(db, create)?,
+        };
+        Ok(aead::LessSafeKey::new(
+            aead::UnboundKey::new(&aead::AES_256_GCM, &bytes)
+                .map_err(|_| anyhow!("Invalid vault encryption key"))?,
+        ))
+    }
+
+    pub(super) fn replace(&self, db: &Connection, id: HostId, password: &str) -> Result<()> {
+        if password.is_empty() {
+            db.execute("DELETE FROM host_passwords WHERE host_id=?", [id.0])?;
+            return Ok(());
+        }
+        db.execute("INSERT INTO host_passwords(host_id,sealed) VALUES(?,?) ON CONFLICT(host_id) DO UPDATE SET sealed=excluded.sealed",
+            params![id.0,self.seal(db, password)?])?;
+        Ok(())
+    }
+
+    pub(super) fn seal(&self, db: &Connection, password: &str) -> Result<Vec<u8>> {
+        self.seal_secret(db, password, b"")
+    }
+
+    pub(super) fn seal_secret(
+        &self,
+        db: &Connection,
+        secret: &str,
+        domain: &[u8],
+    ) -> Result<Vec<u8>> {
+        let nonce = random()?;
+        let mut sealed = Zeroizing::new(secret.as_bytes().to_vec());
+        self.key(db, true)?
+            .seal_in_place_append_tag(
+                aead::Nonce::assume_unique_for_key(nonce),
+                aead::Aad::from(domain),
+                &mut *sealed,
+            )
+            .map_err(|_| anyhow!("Unable to encrypt vault secret"))?;
+        Ok([nonce.as_slice(), sealed.as_slice()].concat())
+    }
+
+    pub(super) fn open_secret(
+        &self,
+        db: &Connection,
+        sealed: Vec<u8>,
+        domain: &[u8],
+    ) -> Result<Zeroizing<String>> {
+        Self::decrypt(&self.key(db, false)?, sealed, domain)
+    }
+
+    pub(super) fn decrypt(
+        key: &aead::LessSafeKey,
+        sealed: Vec<u8>,
+        domain: &[u8],
+    ) -> Result<Zeroizing<String>> {
+        let mut sealed = Zeroizing::new(sealed);
+        ensure!(
+            sealed.len() >= aead::NONCE_LEN,
+            "Invalid encrypted vault secret"
+        );
+        let (nonce, data) = sealed.split_at_mut(aead::NONCE_LEN);
+        let plain = key
+            .open_in_place(
+                aead::Nonce::try_assume_unique_for_key(nonce)
+                    .map_err(|_| anyhow!("Invalid vault secret nonce"))?,
+                aead::Aad::from(domain),
+                data,
+            )
+            .map_err(|_| anyhow!("Cannot decrypt vault secret"))?;
+        Ok(Zeroizing::new(std::str::from_utf8(plain)?.to_owned()))
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn keychain_key(db: &Connection, create: bool) -> Result<Zeroizing<Vec<u8>>> {
+    use security_framework::passwords::{get_generic_password, set_generic_password};
+    const SERVICE: &str = "dev.terust.vault-encryption";
+    let account: Option<String> = db
+        .query_row("SELECT account FROM vault_key WHERE singleton=1", [], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    if let Some(account) = account {
+        return get_generic_password(SERVICE, &account)
+            .map(Zeroizing::new)
+            .context("Cannot unlock host passwords in macOS Keychain");
+    }
+    ensure!(create, "Vault encryption key reference is missing");
+    let account: String = db.query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))?;
+    let key = Zeroizing::new(random::<32>()?.to_vec());
+    set_generic_password(SERVICE, &account, &key)
+        .context("Cannot save vault encryption key in macOS Keychain")?;
+    db.execute("INSERT INTO vault_key VALUES(1,?)", [account])?;
+    Ok(key)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn keychain_key(_: &Connection, _: bool) -> Result<Zeroizing<Vec<u8>>> {
+    anyhow::bail!("Saving host passwords requires macOS Keychain")
+}
+
+impl Vault {
+    pub fn password(&self, id: HostId) -> Result<Option<Zeroizing<String>>> {
+        self.ssh_password(&*self.db()?, id)
+    }
+
+    pub(super) fn ssh_password(
+        &self,
+        db: &Connection,
+        id: HostId,
+    ) -> Result<Option<Zeroizing<String>>> {
+        self.read_password(db, id, "SELECT sealed FROM host_passwords WHERE host_id=?")
+    }
+
+    pub fn telnet_password(&self, id: HostId) -> Result<Option<Zeroizing<String>>> {
+        self.read_password(
+            &*self.db()?,
+            id,
+            "SELECT sealed FROM host_telnet WHERE host_id=? AND sealed IS NOT NULL",
+        )
+    }
+
+    fn read_password(
+        &self,
+        db: &Connection,
+        id: HostId,
+        query: &str,
+    ) -> Result<Option<Zeroizing<String>>> {
+        let sealed: Option<Vec<u8>> = db.query_row(query, [id.0], |r| r.get(0)).optional()?;
+        sealed
+            .map(|sealed| self.encryption.open_secret(db, sealed, b""))
+            .transpose()
+    }
+}

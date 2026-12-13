@@ -1,0 +1,602 @@
+//! Device-local grants. A client name or a host ID alone conveys no authority.
+use crate::{LogInfo, Vault, groups::effective_ssh_port, logs::domain, passwords::KeyStorage};
+use anyhow::{Context, Result, ensure};
+use ring::{
+    digest::{SHA256, digest},
+    rand::{SecureRandom, SystemRandom},
+};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use terust_model::{Host, HostId, SavedSnippet};
+use zeroize::Zeroizing;
+
+mod logs;
+pub use logs::LogAction;
+#[cfg(test)]
+mod tests;
+
+pub const RECENT_ACTIVITY_LIMIT: usize = 100;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Client {
+    pub id: i64,
+    pub label: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Access {
+    #[default]
+    Disabled,
+    SnippetsOnly,
+    Ask,
+    Full,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Files {
+    #[default]
+    Disabled,
+    Read,
+    Write,
+}
+
+#[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Policy {
+    pub access: Access,
+    pub snippets: BTreeMap<i64, Vec<u8>>,
+    pub files: Files,
+    pub root: String,
+    pub logs: bool,
+    pub group: Option<String>,
+}
+
+impl Policy {
+    pub fn allow_snippet(&mut self, s: &SavedSnippet) {
+        self.snippets.insert(s.id, hash(&s.script));
+    }
+    pub fn allows(&self, s: &SavedSnippet) -> bool {
+        self.snippets.get(&s.id) == Some(&hash(&s.script))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Grant {
+    pub id: i64,
+    pub host: Host,
+    pub fingerprint: String,
+    pub policy: Policy,
+    credential_epoch: i64,
+}
+impl Grant {
+    pub fn matches_host(&self, host: &Host) -> bool {
+        self.host.id == host.id
+            && self.host.profile.target == host.profile.target
+            && self.host.profile.group == host.profile.group
+    }
+}
+impl PartialEq for Grant {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.matches_host(&other.host)
+            && self.fingerprint == other.fingerprint
+            && self.policy == other.policy
+            && self.credential_epoch == other.credential_epoch
+    }
+}
+impl Eq for Grant {}
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Audit {
+    #[serde(skip)]
+    pub host_label: Option<String>,
+    pub id: i64,
+    pub created: i64,
+    pub client: i64,
+    pub host: i64,
+    pub operation: String,
+    pub outcome: String,
+    pub duration: i64,
+    pub log: Option<i64>,
+    pub grant_id: i64,
+}
+pub struct Record<'a> {
+    pub host_label: &'a str,
+    pub client: i64,
+    pub host: i64,
+    pub grant_id: i64,
+    pub operation: &'a str,
+    pub outcome: &'a str,
+    pub duration: i64,
+    pub output: Option<(i64, LogInfo, &'a str)>,
+}
+
+fn hash(text: &str) -> Vec<u8> {
+    digest(&SHA256, text.as_bytes()).as_ref().to_owned()
+}
+fn random(db: &Connection) -> Result<String> {
+    let mut material = [0; 32];
+    SystemRandom::new()
+        .fill(&mut material)
+        .map_err(|_| anyhow::anyhow!("System randomness unavailable"))?;
+    Ok(db.query_row("SELECT lower(hex(?))", [&material[..]], |r| r.get(0))?)
+}
+fn profile(db: &Connection, mut h: Host) -> Result<Host> {
+    h.profile.target.endpoint.port = effective_ssh_port(db, h.id)?;
+    Ok(h)
+}
+fn pin(db: &Connection, h: &Host) -> Result<Option<String>> {
+    let ep = &h.profile.target.endpoint;
+    Ok(db
+        .query_row(
+            "SELECT fingerprint FROM known_hosts WHERE address=? AND port=?",
+            params![ep.address, ep.port],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+fn verification_candidate(db: &Connection, reviewed: &Host) -> Result<Option<String>> {
+    let host = Vault::read_hosts(db)?
+        .into_iter()
+        .find(|h| h.id == reviewed.id)
+        .context("Host removed.")?;
+    ensure!(
+        profile(db, host)? == *reviewed && pin(db, reviewed)?.is_none(),
+        "Host or local trust changed. Review the host again."
+    );
+    let ep = &reviewed.profile.target.endpoint;
+    Ok(db
+        .query_row(
+            "SELECT fingerprint FROM sync_fingerprints WHERE address=? AND port=?",
+            params![ep.address, ep.port],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+fn logging(db: &Connection) -> Result<Option<i64>> {
+    Ok(db.query_row("SELECT log_epoch FROM mcp_state,desktop_preferences WHERE json_valid(preferences) AND json_extract(preferences,'$.session_logs')=1",[],|r|r.get(0)).optional()?)
+}
+impl Vault {
+    pub fn mcp_enabled(&self) -> Result<bool> {
+        Ok(self
+            .db()?
+            .query_row("SELECT enabled FROM mcp_state", [], |r| r.get(0))?)
+    }
+    pub fn enable_mcp(&self, enable: bool) -> Result<()> {
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.set_mcp_enabled(&tx, enable)?;
+        tx.commit()?;
+        Ok(())
+    }
+    fn set_mcp_enabled(&self, tx: &Connection, enable: bool) -> Result<()> {
+        if enable
+            && tx.query_row("SELECT control IS NULL FROM mcp_state", [], |r| {
+                r.get::<_, bool>(0)
+            })?
+        {
+            let secret = Zeroizing::new(random(tx)?);
+            let sealed = self
+                .encryption
+                .seal_secret(tx, &secret, b"terust:mcp:ipc")?;
+            tx.execute("UPDATE mcp_state SET control=?", [sealed])?;
+        }
+        tx.execute("UPDATE mcp_state SET enabled=?", [enable])?;
+        Ok(())
+    }
+    pub fn mcp_control_key(&self) -> Result<Zeroizing<String>> {
+        let db = self.db()?;
+        let sealed = db.query_row("SELECT control FROM mcp_state WHERE enabled=1", [], |r| {
+            r.get(0)
+        })?;
+        self.encryption.open_secret(&db, sealed, b"terust:mcp:ipc")
+    }
+    pub fn mcp_clients(&self) -> Result<Vec<Client>> {
+        let db = self.db()?;
+        let mut q = db.prepare("SELECT id,label FROM mcp_clients ORDER BY id")?;
+        Ok(q.query_map([], |r| {
+            Ok(Client {
+                id: r.get(0)?,
+                label: r.get(1)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?)
+    }
+    pub fn add_mcp_client(&self, label: &str) -> Result<Client> {
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        ensure!(
+            tx.query_row("SELECT enabled FROM mcp_state", [], |r| r.get::<_, bool>(0))?,
+            "MCP is disabled."
+        );
+        let (client, _) = self.insert_mcp_client(&tx, label)?;
+        tx.commit()?;
+        Ok(client)
+    }
+    fn insert_mcp_client(
+        &self,
+        tx: &Connection,
+        label: &str,
+    ) -> Result<(Client, Zeroizing<String>)> {
+        let label = label.trim();
+        ensure!(
+            !label.is_empty() && label.len() <= 64 && !label.chars().any(char::is_control),
+            "Enter a client name (1–64 bytes)."
+        );
+        let token = Zeroizing::new(random(tx)?);
+        let sealed =
+            self.encryption
+                .seal_secret(tx, &token, format!("terust:mcp:{label}").as_bytes())?;
+        tx.execute(
+            "INSERT INTO mcp_clients(label,verifier,sealed) VALUES(?,?,?)",
+            params![label, hash(&token), sealed],
+        )
+        .context("Use a unique client name.")?;
+        let id = tx.last_insert_rowid();
+        Ok((
+            Client {
+                id,
+                label: label.into(),
+            },
+            token,
+        ))
+    }
+    pub fn mcp_token(&self, client: &Client) -> Result<Zeroizing<String>> {
+        let db = self.db()?;
+        self.read_mcp_token(&db, client)
+    }
+    fn read_mcp_token(&self, db: &Connection, client: &Client) -> Result<Zeroizing<String>> {
+        let sealed = db.query_row(
+            "SELECT sealed FROM mcp_clients WHERE id=? AND label=?",
+            params![client.id, client.label],
+            |r| r.get(0),
+        )?;
+        self.encryption.open_secret(
+            db,
+            sealed,
+            format!("terust:mcp:{}", client.label).as_bytes(),
+        )
+    }
+
+    /// Keep a new identity and the global switch uncommitted until the local
+    /// configuration is written. The writer must not re-enter the Vault.
+    pub fn configure_mcp_client(
+        &self,
+        existing: Option<&Client>,
+        label: &str,
+        was_enabled: bool,
+        write: impl FnOnce(&str) -> Result<()>,
+    ) -> Result<Client> {
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let enabled: bool = tx.query_row("SELECT enabled FROM mcp_state", [], |r| r.get(0))?;
+        ensure!(enabled == was_enabled, "MCP settings changed. Check again.");
+        if !enabled {
+            self.set_mcp_enabled(&tx, true)?;
+        }
+        let (client, token) = if let Some(client) = existing {
+            (client.clone(), self.read_mcp_token(&tx, client)?)
+        } else {
+            ensure!(
+                !tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM mcp_clients WHERE label=? COLLATE NOCASE)",
+                    [label],
+                    |r| r.get::<_, bool>(0)
+                )?,
+                "Client changed. Check again."
+            );
+            self.insert_mcp_client(&tx, label)?
+        };
+        write(&token)?;
+        tx.commit()?;
+        Ok(client)
+    }
+    pub fn authenticate_mcp(&self, token: &str) -> Result<Client> {
+        self.lookup_mcp_token(token, false)?
+            .context("MCP is disabled or this client is not authorized.")
+    }
+
+    /// Resolve a saved binding even while MCP is off. Never use for authentication.
+    pub fn mcp_config_owner(&self, token: &str) -> Result<Option<Client>> {
+        self.lookup_mcp_token(token, true)
+    }
+    fn lookup_mcp_token(&self, token: &str, include_disabled: bool) -> Result<Option<Client>> {
+        Ok(self
+            .db()?
+            .query_row(
+                "SELECT id,label FROM mcp_clients,mcp_state WHERE (enabled=1 OR ?) AND verifier=?",
+                params![include_disabled, hash(token)],
+                |r| {
+                    Ok(Client {
+                        id: r.get(0)?,
+                        label: r.get(1)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+    pub fn revoke_mcp_client(&self, id: i64) -> Result<()> {
+        self.db()?
+            .execute("DELETE FROM mcp_clients WHERE id=?", [id])?;
+        Ok(())
+    }
+    pub fn mcp_targets(&self) -> Result<Vec<(Host, Option<String>)>> {
+        let mut db = self.db()?;
+        let tx = db.transaction()?;
+        Self::read_hosts(&tx)?
+            .into_iter()
+            .map(|h| {
+                let h = profile(&tx, h)?;
+                let fp = pin(&tx, &h)?;
+                Ok((h, fp))
+            })
+            .collect()
+    }
+    /// A synced fingerprint can be compared with a live key, never used as a local pin.
+    pub fn mcp_verification_candidate(&self, host: &Host) -> Result<Option<String>> {
+        let mut db = self.db()?;
+        let tx = db.transaction()?;
+        verification_candidate(&tx, host)
+    }
+
+    /// First trust only, independent of any client's grants. Check the profile,
+    /// effective port, local trust and synced candidate again after the sheet closes.
+    pub fn confirm_mcp_host(
+        &self,
+        reviewed: &Host,
+        synced: Option<&str>,
+        fingerprint: &str,
+    ) -> Result<()> {
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        ensure!(
+            verification_candidate(&tx, reviewed)?.as_deref() == synced,
+            "Synced fingerprint changed. Verify the host again."
+        );
+        ensure!(
+            synced.is_none_or(|s| s == fingerprint),
+            "SSH fingerprint differs from the synced key."
+        );
+        let ep = &reviewed.profile.target.endpoint;
+        tx.execute(
+            "INSERT INTO known_hosts(address,port,fingerprint) VALUES(?,?,?)",
+            params![ep.address, ep.port, fingerprint],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    // Compare the exact targets displayed by Desktop before committing any grant.
+    pub fn grant_mcp(
+        &self,
+        client: i64,
+        targets: &[(Host, Option<String>)],
+        policy: &Policy,
+    ) -> Result<()> {
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let hosts = Self::read_hosts(&tx)?;
+        if policy.files != Files::Disabled {
+            ensure!(
+                policy.root.starts_with('/')
+                    && !policy.root.contains('\0')
+                    && !policy.root.split('/').any(|s| s == ".."),
+                "Choose an absolute remote folder."
+            );
+        }
+        for (reviewed, expected) in targets {
+            if policy.access == Access::Disabled {
+                tx.execute(
+                    "DELETE FROM mcp_grants WHERE client=? AND host=?",
+                    params![client, reviewed.id.0],
+                )?;
+                continue;
+            }
+            let current = profile(
+                &tx,
+                hosts
+                    .iter()
+                    .find(|h| h.id == reviewed.id)
+                    .context("Host removed.")?
+                    .clone(),
+            )?;
+            ensure!(
+                reviewed == &current && pin(&tx, &current)? == *expected,
+                "Host changed. Review it again."
+            );
+            let fp = expected
+                .as_ref()
+                .context("Trust this host in Desktop first.")?;
+            let target = &current.profile.target;
+            ensure!(
+                !target.username.trim().is_empty(),
+                "Save an SSH username first."
+            );
+            tx.execute("DELETE FROM mcp_grants WHERE client=? AND host=? AND (address<>? OR port<>? OR fingerprint<>?)",
+                params![client,current.id.0,target.endpoint.address,target.endpoint.port,fp])?;
+            tx.execute(
+                "INSERT INTO mcp_grants(client,host,address,port,fingerprint,policy) VALUES(?,?,?,?,?,?)
+                 ON CONFLICT(client,host) DO UPDATE SET policy=excluded.policy",
+                params![client,current.id.0,target.endpoint.address,target.endpoint.port,fp,serde_json::to_string(policy)?]
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn access_revision(&self) -> Result<i64> {
+        Ok(self
+            .db()?
+            .query_row("SELECT access FROM change_counters WHERE id=1", [], |r| {
+                r.get(0)
+            })?)
+    }
+
+    pub(super) fn revoke_moved_grants(db: &Connection) -> Result<()> {
+        let mut q = db.prepare("SELECT DISTINCT host,port FROM mcp_grants")?;
+        let bindings = q
+            .query_map([], |r| Ok((HostId(r.get(0)?), r.get::<_, u16>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for (id, port) in bindings {
+            if effective_ssh_port(db, id)? != port {
+                db.execute(
+                    "DELETE FROM mcp_grants WHERE host=? AND port=?",
+                    params![id.0, port],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn mcp_grants(&self, client: i64) -> Result<Vec<Grant>> {
+        let mut db = self.db()?;
+        let tx = db.transaction()?;
+        Self::read_grants(&tx, client, None)
+    }
+
+    fn read_grants(tx: &Connection, client: i64, grant: Option<i64>) -> Result<Vec<Grant>> {
+        let mut q=tx.prepare("SELECT id,host,address,port,fingerprint,policy,credential_epoch FROM mcp_grants,mcp_state
+            WHERE enabled=1 AND client=?1 AND (?2 IS NULL OR id=?2)")?;
+        let mut rows = q.query(params![client, grant])?;
+        let mut grants = vec![];
+        while let Some(row) = rows.next()? {
+            let Some(host) = Self::query_hosts(tx, Some(HostId(row.get(1)?)))?.pop() else {
+                continue;
+            };
+            let host = profile(tx, host)?;
+            let ep = &host.profile.target.endpoint;
+            let fingerprint: String = row.get(4)?;
+            if ep.address != row.get::<_, String>(2)?
+                || ep.port != row.get::<_, u16>(3)?
+                || pin(tx, &host)?.as_ref() != Some(&fingerprint)
+            {
+                continue;
+            }
+            let policy: Policy = serde_json::from_str(&row.get::<_, String>(5)?)?;
+            if policy.access != Access::Disabled {
+                grants.push(Grant {
+                    credential_epoch: row.get(6)?,
+                    id: row.get(0)?,
+                    host,
+                    fingerprint,
+                    policy,
+                });
+            }
+        }
+        Ok(grants)
+    }
+    pub fn mcp_log_epoch(&self) -> Result<Option<i64>> {
+        logging(&*self.db()?)
+    }
+    pub fn mcp_record(&self, record: Record<'_>) -> Result<()> {
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut log = None;
+        if let Some((epoch, info, body)) = record.output
+            && logging(&tx)? == Some(epoch)
+        {
+            tx.execute("INSERT INTO session_logs(kind,event,created,ended) VALUES('MCP',?,unixepoch()-?,unixepoch())",params![record.outcome,record.duration/1000])?;
+            let id = tx.last_insert_rowid();
+            self.write_info(&tx, id, &info)?;
+            let data = self
+                .encryption
+                .seal_secret(&tx, body, domain(id, "output").as_bytes())?;
+            tx.execute(
+                "UPDATE session_logs SET transcript=? WHERE id=?",
+                params![data, id],
+            )?;
+            self.prune_mcp_logs(&tx)?;
+            log = Some(id);
+        }
+        tx.execute("INSERT INTO mcp_audit(client,host,grant_id,operation,outcome,duration,log) VALUES(?,?,?,?,?,?,?)",params![record.client,record.host,record.grant_id,record.operation,record.outcome,record.duration,log])?;
+        let id = tx.last_insert_rowid();
+        let sealed = self.encryption.seal_secret(
+            &tx,
+            record.host_label,
+            domain(id, "audit-host").as_bytes(),
+        )?;
+        tx.execute(
+            "UPDATE mcp_audit SET source_label=? WHERE id=?",
+            params![sealed, id],
+        )?;
+        tx.execute("DELETE FROM mcp_audit WHERE id <= (SELECT max(id)-1000 FROM mcp_audit) AND log IS NULL",[])?;
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn mcp_history(&self, grant: Option<i64>) -> Result<Vec<Audit>> {
+        self.audit_rows(grant, 1000, false)
+    }
+
+    pub fn recent_activity(&self) -> Result<Vec<Audit>> {
+        self.audit_rows(None, RECENT_ACTIVITY_LIMIT, true)
+    }
+
+    fn audit_rows(&self, grant: Option<i64>, limit: usize, labels: bool) -> Result<Vec<Audit>> {
+        let db = self.db()?;
+        let mut q=db.prepare("SELECT a.id,a.created,a.client,a.host,a.operation,a.outcome,a.duration,a.log,a.grant_id,
+            CASE WHEN ?3 THEN a.source_label END,
+            CASE WHEN ?3 AND a.source_label IS NULL THEN (SELECT metadata FROM session_logs WHERE id=a.log AND kind='MCP') END
+            FROM mcp_audit a WHERE ?1 IS NULL OR a.grant_id=?1 ORDER BY a.id DESC LIMIT ?2")?;
+        let mut rows = q.query(params![grant, limit as i64, labels])?;
+        let mut key = None;
+        let mut result = Vec::new();
+        while let Some(r) = rows.next()? {
+            let label = r.get::<_, Option<Vec<u8>>>(9)?;
+            let legacy = r.get::<_, Option<Vec<u8>>>(10)?;
+            if key.is_none() && (label.is_some() || legacy.is_some()) {
+                key = Some(self.encryption.key(&db, false));
+            }
+            let host_label = match (key.as_ref(), label, legacy) {
+                (Some(Ok(key)), Some(data), _) => {
+                    KeyStorage::decrypt(key, data, domain(r.get(0)?, "audit-host").as_bytes())
+                        .ok()
+                        .map(|v| v.to_string())
+                }
+                (Some(Ok(key)), None, Some(data)) => {
+                    KeyStorage::decrypt(key, data, domain(r.get(7)?, "info").as_bytes())
+                        .ok()
+                        .and_then(|v| serde_json::from_str::<LogInfo>(&v).ok())
+                        .map(|info| info.host)
+                }
+                _ => None,
+            };
+            result.push(Audit {
+                host_label,
+                id: r.get(0)?,
+                created: r.get(1)?,
+                client: r.get(2)?,
+                host: r.get(3)?,
+                operation: r.get(4)?,
+                outcome: r.get(5)?,
+                duration: r.get(6)?,
+                log: r.get(7)?,
+                grant_id: r.get(8)?,
+            });
+        }
+        Ok(result)
+    }
+
+    // Fetch only the selected audit's encrypted snapshot. Metadata and output
+    // must still belong to the same entry when the user opens the row.
+    pub fn mcp_transcript(&self, audit: &Audit) -> Result<Option<(LogInfo, Zeroizing<String>)>> {
+        let Some(id) = audit.log else { return Ok(None) };
+        let db = self.db()?;
+        let row = db
+            .query_row(
+                "SELECT s.metadata,s.transcript FROM session_logs s
+             JOIN mcp_audit a ON a.log=s.id
+             WHERE a.id=? AND s.id=? AND s.kind='MCP' AND s.transcript IS NOT NULL",
+                params![audit.id, id],
+                |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?)),
+            )
+            .optional()?;
+        let Some((metadata, transcript)) = row else {
+            return Ok(None);
+        };
+        let key = self.encryption.key(&db, false)?;
+        let info = KeyStorage::decrypt(&key, metadata, domain(id, "info").as_bytes())?;
+        let text = KeyStorage::decrypt(&key, transcript, domain(id, "output").as_bytes())?;
+        Ok(Some((serde_json::from_str(&info)?, text)))
+    }
+}

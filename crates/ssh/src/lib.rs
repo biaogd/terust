@@ -1,0 +1,129 @@
+//! Authenticated SSH connections and interactive sessions.
+mod auth;
+mod connection;
+pub mod forwarding;
+mod keys;
+pub mod sftp;
+mod shell;
+
+use anyhow::{Context, Result};
+use async_channel::Sender;
+pub use auth::server_host_key;
+pub use connection::{SshConnection, SshIdentity};
+pub use keys::{
+    PrivateKeyInfo, generate_ed25519_key, inspect_private_key, openssh_public_key,
+    validate_private_key,
+};
+use std::sync::Arc;
+use terust_model::{KnownHosts, PrivateKeys, SshTarget};
+use terust_session::{Event, ExitReason, Session};
+use tokio::{runtime::Handle, sync::oneshot};
+use zeroize::Zeroizing;
+
+#[derive(Clone)]
+pub struct SshClient {
+    executor: Handle,
+    known_hosts: Arc<dyn KnownHosts>,
+    private_keys: Option<Arc<dyn PrivateKeys>>,
+}
+
+impl SshClient {
+    pub fn new(executor: Handle, known_hosts: Arc<dyn KnownHosts>) -> Self {
+        Self {
+            executor,
+            known_hosts,
+            private_keys: None,
+        }
+    }
+
+    pub fn with_private_keys(mut self, private_keys: Arc<dyn PrivateKeys>) -> Self {
+        self.private_keys = Some(private_keys);
+        self
+    }
+
+    pub fn for_login(&self, keys: Option<Arc<dyn PrivateKeys>>) -> Self {
+        Self {
+            private_keys: keys,
+            ..self.clone()
+        }
+    }
+
+    pub fn executor(&self) -> &Handle {
+        &self.executor
+    }
+
+    pub fn open(&self, target: SshTarget) -> Session {
+        self.open_with_password(target, None)
+    }
+
+    pub fn open_with_password(
+        &self,
+        target: SshTarget,
+        password: Option<Zeroizing<String>>,
+    ) -> Session {
+        self.open_with_term(target, password, "xterm-256color")
+    }
+
+    pub fn open_with_term(
+        &self,
+        target: SshTarget,
+        password: Option<Zeroizing<String>>,
+        term: &'static str,
+    ) -> Session {
+        let (session, backend) = terust_session::channel();
+        let client = self.clone();
+        self.executor.spawn(async move {
+            let result = client.dial(target, password, &backend.events).await;
+            drop(client);
+            match result {
+                Ok(connection) => connection.run_shell(backend, term).await,
+                Err(error) => {
+                    let exit = ExitReason::Failed(format!("{error:#}"));
+                    let _ = backend.events.send(Event::Finished(exit)).await;
+                }
+            }
+        });
+        session
+    }
+
+    /// Authenticate a connection without opening a shell. The consumer must answer
+    /// `Event::Prompt` on `events` while this future is pending. Closing the event
+    /// receiver or dropping the future cancels the attempt.
+    pub async fn connect(
+        &self,
+        target: SshTarget,
+        password: Option<Zeroizing<String>>,
+        events: &Sender<Event>,
+    ) -> Result<SshConnection> {
+        let client = self.clone();
+        let events = events.clone();
+        let (mut answer, reply) = oneshot::channel();
+        self.executor.spawn(async move {
+            tokio::select! {
+                biased;
+                _ = answer.closed() => {}
+                result = client.dial(target, password, &events) => {
+                    let _ = answer.send(result);
+                }
+            }
+        });
+        reply.await.context("SSH executor stopped")?
+    }
+
+    async fn dial(
+        &self,
+        target: SshTarget,
+        password: Option<Zeroizing<String>>,
+        events: &Sender<Event>,
+    ) -> Result<SshConnection> {
+        SshConnection::establish(
+            self.executor.clone(),
+            self.known_hosts.clone(),
+            self.private_keys.as_deref(),
+            target,
+            password,
+            events,
+        )
+        .await
+    }
+}

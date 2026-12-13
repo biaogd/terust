@@ -1,0 +1,1 @@
+ALTER TABLE host_telnet ADD COLUMN encoding TEXT NOT NULL DEFAULT 'UTF-8';

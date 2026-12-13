@@ -1,0 +1,189 @@
+use super::{Vault, groups, keychain::KEY_DOMAIN};
+use anyhow::{Context, Result, ensure};
+use rusqlite::Connection;
+use std::sync::Arc;
+use terust_model::{ForwardProfile, Host, HostId, KeyId, PrivateKeys};
+use zeroize::Zeroizing;
+
+pub struct Login {
+    pub host: Host,
+    pub credentials: LoginCredentials,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::passwords::KeyStorage;
+    use std::path::Path;
+    use terust_model::{
+        Authentication, Endpoint, ForwardTarget, HostGroup, HostProfile, SshTarget,
+    };
+
+    fn profile() -> HostProfile {
+        HostProfile {
+            label: "fixture".into(),
+            group: "lab".into(),
+            agent_forwarding: false,
+            ssh_theme: None,
+            telnet: None,
+            backspace: Default::default(),
+            target: SshTarget {
+                username: "test".into(),
+                auth: Authentication::Password,
+                endpoint: Endpoint {
+                    address: "old.invalid".into(),
+                    port: 22,
+                },
+            },
+        }
+    }
+
+    #[test]
+    fn forwarding_and_ssh_read_one_snapshot_during_concurrent_commit() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("login.sqlite");
+        let mut vault = Vault::open(&path)?;
+        vault.db()?.pragma_update(None, "journal_mode", "WAL")?;
+        // Independent SQLite connections, shared ephemeral test encryption key.
+        vault.encryption = Arc::new(KeyStorage::new(Path::new(":memory:"))?);
+        let mut writer = Vault::open(&path)?;
+        writer.encryption = vault.encryption.clone();
+        let mut group = HostGroup {
+            name: "lab".into(),
+            parent: None,
+            ssh_port: Some(2222),
+        };
+        vault.save_host_group(&group, false)?;
+        let mut p = profile();
+        let id = vault.save_host_edit(None, &p, true, Some("first"), None, None)?;
+        let mut rule = ForwardProfile {
+            label: "rule".into(),
+            host: Some(id),
+            bind: "127.0.0.1:4321".parse()?,
+            target: ForwardTarget::Dynamic,
+        };
+        let rule_id = vault.save_forward(None, &rule)?;
+        {
+            let mut db = vault.db()?;
+            let tx = db.transaction()?;
+            let old_rule = Vault::read_forwards(&tx, Some(rule_id))?.remove(0);
+            // Force the writer to commit between reading the rule and resolving its login.
+            p.target.endpoint.address = "new.invalid".into();
+            writer.save_host_edit(Some(id), &p, true, Some("second"), None, None)?;
+            group.ssh_port = Some(2223);
+            writer.update_host_group("lab", &group)?;
+            rule.label = "updated".into();
+            writer.save_forward(Some(rule_id), &rule)?;
+            let old = vault.read_login(&tx, old_rule.profile.host.unwrap())?;
+            assert_eq!(old.host.profile.target.endpoint.address, "old.invalid");
+            assert_eq!(old.host.profile.target.endpoint.port, 2222);
+            assert_eq!(old.credentials.password.unwrap().as_str(), "first");
+            tx.commit()?;
+        }
+        let (latest, forward) = vault.forwarding_login(rule_id)?;
+        assert_eq!(latest, rule);
+        for login in [forward, vault.login(id)?] {
+            assert_eq!(login.host.profile.target.endpoint.address, "new.invalid");
+            assert_eq!(login.host.profile.target.endpoint.port, 2223);
+            assert_eq!(login.credentials.password.unwrap().as_str(), "second");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn delayed_authentication_cannot_pick_up_replaced_key_or_password() -> Result<()> {
+        let v = Vault::open(Path::new(":memory:"))?;
+        let mut p = profile();
+        let key = v.import_private_key("key", "old key")?;
+        p.target.auth = Authentication::ManagedKey { id: key };
+        let id = v.save_with_password(None, &p, Some("old password"))?;
+        let before = v.login(id)?;
+        v.update_key(key, "key", "new key", None, "", "")?;
+        p.target.endpoint.address = "new.invalid".into();
+        v.save_with_password(Some(id), &p, Some("new password"))?;
+        let after = v.login(id)?;
+        assert_eq!(
+            before.credentials.password.unwrap().as_str(),
+            "old password"
+        );
+        assert_eq!(
+            before.credentials.keys.unwrap().private_key(key)?.as_str(),
+            "old key"
+        );
+        assert_eq!(after.credentials.password.unwrap().as_str(), "new password");
+        assert_eq!(
+            after.credentials.keys.unwrap().private_key(key)?.as_str(),
+            "new key"
+        );
+        Ok(())
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct LoginCredentials {
+    pub password: Option<Zeroizing<String>>,
+    pub keys: Option<Arc<dyn PrivateKeys>>,
+}
+
+// Authentication can be delayed by a host-key or passphrase prompt. Never
+// resolve the ID against a different key after the read transaction ends.
+struct LoginKey {
+    id: KeyId,
+    sealed: Vec<u8>,
+    vault: Vault,
+}
+
+impl PrivateKeys for LoginKey {
+    fn private_key(&self, id: KeyId) -> Result<Zeroizing<String>> {
+        ensure!(self.id == id, "Unexpected login key");
+        let db = self.vault.db()?;
+        self.vault
+            .encryption
+            .open_secret(&db, self.sealed.clone(), KEY_DOMAIN)
+    }
+}
+
+impl Vault {
+    fn read_login(&self, db: &Connection, id: HostId) -> Result<Login> {
+        let mut host = Self::query_hosts(db, Some(id))?
+            .pop()
+            .context("This host no longer exists.")?;
+        host.profile.target.endpoint.port = groups::effective_ssh_port(db, id)?;
+        let mut credentials = LoginCredentials {
+            password: self.ssh_password(db, id)?,
+            keys: None,
+        };
+        if let Some(key) = host.profile.target.auth.key_id() {
+            let sealed =
+                db.query_row("SELECT sealed FROM private_keys WHERE id=?", [key.0], |r| {
+                    r.get(0)
+                })?;
+            credentials.keys = Some(Arc::new(LoginKey {
+                id: key,
+                sealed,
+                vault: self.clone(),
+            }));
+        }
+        Ok(Login { host, credentials })
+    }
+
+    pub fn login(&self, id: HostId) -> Result<Login> {
+        let mut db = self.db()?;
+        let tx = db.transaction()?;
+        let login = self.read_login(&tx, id)?;
+        tx.commit()?;
+        Ok(login)
+    }
+
+    pub fn forwarding_login(&self, id: i64) -> Result<(ForwardProfile, Login)> {
+        let mut db = self.db()?;
+        let tx = db.transaction()?;
+        let rule = Self::read_forwards(&tx, Some(id))?
+            .pop()
+            .context("This forwarding rule no longer exists.")?
+            .profile;
+        let login = self.read_login(&tx, rule.host.context("This host no longer exists.")?)?;
+        tx.commit()?;
+        Ok((rule, login))
+    }
+}

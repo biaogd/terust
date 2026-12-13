@@ -1,0 +1,5 @@
+CREATE TABLE snippets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    label TEXT NOT NULL,
+    script TEXT NOT NULL
+);

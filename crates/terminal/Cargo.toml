@@ -1,0 +1,10 @@
+[package]
+name = "terust-terminal"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+alacritty_terminal.workspace = true
+regex-syntax = "0.8"

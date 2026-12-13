@@ -1,0 +1,48 @@
+[package]
+name = "terust"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono.workspace = true
+gpui.workspace = true
+gpui-component.workspace = true
+terust-model.workspace = true
+terust-import.workspace = true
+terust-vault.workspace = true
+terust-sync.workspace = true
+terust-session.workspace = true
+terust-pty.workspace = true
+terust-ssh.workspace = true
+terust-terminal.workspace = true
+terust-mcp.workspace = true
+terust-automation.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+anyhow.workspace = true
+unicode-width.workspace = true
+zeroize.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+semver = "1"
+serde_json.workspace = true
+serde.workspace = true
+regex = "1"
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAppearance", "NSApplication", "NSResponder", "NSMenu", "NSMenuItem", "NSEvent", "NSGraphics"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSString", "NSUserDefaults", "NSDictionary", "NSValue"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+gpui = { workspace = true, features = ["test-support"] }
+rand = "0.10"
+russh.workspace = true
+tokio = { workspace = true, features = ["io-util", "test-util", "process"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+security-framework = "3"
+rusqlite.workspace = true

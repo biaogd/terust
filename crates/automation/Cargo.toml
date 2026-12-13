@@ -1,0 +1,22 @@
+[package]
+name = "terust-automation"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+terust-ssh.workspace = true
+terust-session.workspace = true
+terust-terminal.workspace = true
+terust-model.workspace = true
+async-channel.workspace = true
+tokio-util.workspace = true
+ring.workspace = true
+base64.workspace = true
+zeroize.workspace = true
+tokio = { workspace = true, features = ["rt","net","macros","sync","time","io-util"] }
+terust-vault.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true

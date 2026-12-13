@@ -1,0 +1,290 @@
+//! VT state, scrollback, selection and input encoding, independent of windows and transports.
+mod keyboard;
+mod transcript;
+pub use transcript::Transcript;
+
+pub use alacritty_terminal::vte::ansi::{Color, NamedColor};
+use alacritty_terminal::{
+    Term,
+    event::{Event, EventListener},
+    grid::{Dimensions, Scroll},
+    index::{Boundary, Column, Direction, Line, Point, Side},
+    selection::{Selection, SelectionType},
+    term::{Config, TermMode, cell::Flags, search::RegexSearch},
+    vte::ansi::{CursorShape, Processor},
+};
+pub use keyboard::Modifiers;
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+struct Size {
+    cols: u16,
+    rows: u16,
+}
+impl Dimensions for Size {
+    fn columns(&self) -> usize {
+        usize::from(self.cols.max(2))
+    }
+    fn screen_lines(&self) -> usize {
+        usize::from(self.rows.max(1))
+    }
+    fn total_lines(&self) -> usize {
+        self.screen_lines()
+    }
+}
+
+#[derive(Clone, Default)]
+struct Replies(Rc<RefCell<Vec<u8>>>, Rc<Cell<bool>>);
+impl EventListener for Replies {
+    fn send_event(&self, event: Event) {
+        match event {
+            Event::PtyWrite(text) => self.0.borrow_mut().extend_from_slice(text.as_bytes()),
+            Event::Bell => self.1.set(true),
+            _ => {}
+        }
+    }
+}
+
+#[derive(Default, Copy, Clone)]
+pub struct TextStyle {
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+}
+
+/// Coordinates are relative to the visible viewport. Glyph data borrows the grid during paint.
+pub struct VisibleCell<'a> {
+    pub column: usize,
+    pub row: usize,
+    pub glyph: char,
+    pub combining: &'a [char],
+    pub foreground: Color,
+    pub background: Color,
+    pub style: TextStyle,
+    pub hidden: bool,
+    pub selected: bool,
+    pub cursor: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum Find {
+    Newest,
+    Previous,
+    Next,
+}
+
+pub struct Screen {
+    grid: Term<Replies>,
+    parser: Processor,
+    replies: Replies,
+}
+
+impl Screen {
+    pub fn new(columns: u16, rows: u16) -> Self {
+        let replies = Replies::default();
+        let grid = Term::new(
+            Config::default(),
+            &Size {
+                cols: columns,
+                rows,
+            },
+            replies.clone(),
+        );
+        Self {
+            grid,
+            parser: Processor::new(),
+            replies,
+        }
+    }
+    /// Apply a possibly partial chunk and return any VT replies for the same session.
+    pub fn feed(&mut self, bytes: &[u8]) -> Vec<u8> {
+        self.parser.advance(&mut self.grid, bytes);
+        self.replies.0.take()
+    }
+    pub fn take_bell(&self) -> bool {
+        self.replies.1.replace(false)
+    }
+    pub fn resize(&mut self, columns: u16, rows: u16) -> bool {
+        let size = Size {
+            cols: columns,
+            rows,
+        };
+        if size.columns() == self.grid.columns() && size.screen_lines() == self.grid.screen_lines()
+        {
+            return false;
+        }
+        self.grid.resize(size);
+        true
+    }
+    pub fn cells(&self) -> impl Iterator<Item = VisibleCell<'_>> {
+        let content = self.grid.renderable_content();
+        content.display_iter.map(move |item| {
+            let pos = item.point;
+            let flags = item.flags;
+            let (fg, bg) = if flags.contains(Flags::INVERSE) {
+                (item.bg, item.fg)
+            } else {
+                (item.fg, item.bg)
+            };
+            VisibleCell {
+                column: pos.column.0,
+                row: (pos.line.0 + content.display_offset as i32) as usize,
+                glyph: item.c,
+                combining: item.cell.zerowidth().unwrap_or_default(),
+                foreground: fg,
+                background: bg,
+                style: TextStyle {
+                    bold: flags.contains(Flags::BOLD),
+                    italic: flags.contains(Flags::ITALIC),
+                    underline: flags.intersects(Flags::ALL_UNDERLINES),
+                },
+                hidden: flags.intersects(Flags::HIDDEN | Flags::WIDE_CHAR_SPACER),
+                selected: content.selection.is_some_and(|s| s.contains(pos)),
+                cursor: content.cursor.point == pos && content.cursor.shape != CursorShape::Hidden,
+            }
+        })
+    }
+    pub fn cursor(&self) -> (usize, i32) {
+        let p = self.grid.grid().cursor.point;
+        (
+            p.column.0,
+            p.line.0 + self.grid.grid().display_offset() as i32,
+        )
+    }
+    /// Only offer completions on the visible command word of a shell prompt.
+    /// Read echoed output, never track keystrokes or password input.
+    pub fn command_prefix(&self) -> Option<String> {
+        if self.grid.mode().contains(TermMode::ALT_SCREEN) || self.grid.grid().display_offset() != 0
+        {
+            return None;
+        }
+        let pos = self.grid.grid().cursor.point;
+        let line = &self.grid.grid()[pos.line];
+        let mut prefix = String::new();
+        for i in (0..pos.column.0).rev() {
+            let cell = &line[Column(i)];
+            if cell.flags.contains(Flags::HIDDEN) {
+                return None;
+            }
+            if cell.c == ' '
+                && i > 0
+                && matches!(line[Column(i - 1)].c, '$' | '%' | '#' | '❯' | '>' | '➜')
+            {
+                return (prefix.len() >= 2).then(|| prefix.chars().rev().collect());
+            }
+            if !(cell.c.is_ascii_alphanumeric() || matches!(cell.c, '-' | '_'))
+                || prefix.len() >= 40
+            {
+                return None;
+            }
+            prefix.push(cell.c);
+        }
+        None
+    }
+    fn point(&self, column: usize, row: usize) -> Point {
+        let line =
+            row.min(self.grid.screen_lines() - 1) as i32 - self.grid.grid().display_offset() as i32;
+        Point::new(Line(line), Column(column.min(self.grid.columns() - 1)))
+    }
+    pub fn start_selection(&mut self, column: usize, row: usize, right_half: bool, word: bool) {
+        let ty = if word {
+            SelectionType::Semantic
+        } else {
+            SelectionType::Simple
+        };
+        self.grid.selection = Some(Selection::new(
+            ty,
+            self.point(column, row),
+            if right_half { Side::Right } else { Side::Left },
+        ));
+    }
+    pub fn extend_selection(&mut self, column: usize, row: usize, right_half: bool) {
+        let p = self.point(column, row);
+        if let Some(sel) = &mut self.grid.selection {
+            sel.update(p, if right_half { Side::Right } else { Side::Left });
+        }
+    }
+    pub fn selection(&self) -> Option<String> {
+        self.grid.selection_to_string()
+    }
+    pub fn select_all(&mut self) {
+        let first = Point::new(self.grid.topmost_line(), Column(0));
+        let last = Point::new(self.grid.bottommost_line(), self.grid.last_column());
+        let mut selection = Selection::new(SelectionType::Simple, first, Side::Left);
+        selection.update(last, Side::Right);
+        self.grid.selection = Some(selection);
+    }
+    /// Search logical lines in the active buffer, including scrollback. Use the
+    /// grid's own selection so wide cells, scrolling and copying stay in sync.
+    pub fn find(&mut self, query: &str, step: Find) {
+        let selected = self
+            .grid
+            .selection
+            .take()
+            .and_then(|s| s.to_range(&self.grid));
+        if query.is_empty() {
+            return;
+        }
+        let pattern = format!("(?i){}", regex_syntax::escape(query));
+        let Ok(mut regex) = RegexSearch::new(&pattern) else {
+            return;
+        };
+        let (origin, direction) = match (step, selected) {
+            (Find::Previous, Some(s)) => {
+                (s.start.sub(&self.grid, Boundary::None, 1), Direction::Left)
+            }
+            (Find::Next, Some(s)) => (s.end.add(&self.grid, Boundary::None, 1), Direction::Right),
+            (Find::Next, None) => (
+                Point::new(self.grid.topmost_line(), Column(0)),
+                Direction::Right,
+            ),
+            _ => (
+                Point::new(self.grid.bottommost_line(), self.grid.last_column()),
+                Direction::Left,
+            ),
+        };
+        if let Some(found) = self
+            .grid
+            .search_next(&mut regex, origin, direction, direction, None)
+        {
+            let mut selection = Selection::new(SelectionType::Simple, *found.start(), Side::Left);
+            selection.update(*found.end(), Side::Right);
+            self.grid.scroll_to_point(*found.end());
+            self.grid.scroll_to_point(*found.start());
+            self.grid.selection = Some(selection);
+        }
+    }
+    pub fn scroll(&mut self, lines: i32) {
+        self.grid.scroll_display(Scroll::Delta(lines));
+    }
+    pub fn follow_input(&mut self) {
+        self.grid.scroll_display(Scroll::Bottom);
+        self.grid.selection = None;
+    }
+    /// Start a new transport on this screen without carrying over partial escape sequences.
+    pub fn resume_session(&mut self) {
+        self.parser = Processor::new();
+        // Leave full-screen applications and restore ordinary shell input modes.
+        self.feed(b"\x1b[?1049l\x1b[?1l\x1b[?2004l\x1b[?25h\x1b[0m");
+        self.follow_input();
+    }
+    pub fn paste(&self, text: &str) -> Vec<u8> {
+        if self.bracketed_paste() {
+            format!("\x1b[200~{}\x1b[201~", text.replace('\x1b', "")).into_bytes()
+        } else {
+            text.replace("\r\n", "\n").replace('\n', "\r").into_bytes()
+        }
+    }
+    pub fn bracketed_paste(&self) -> bool {
+        self.grid.mode().contains(TermMode::BRACKETED_PASTE)
+    }
+    pub fn key(&self, key: &str, modifiers: Modifiers) -> Option<Vec<u8>> {
+        keyboard::encode(
+            key,
+            modifiers,
+            self.grid.mode().contains(TermMode::APP_CURSOR),
+        )
+    }
+}

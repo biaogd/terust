@@ -1,0 +1,2 @@
+ALTER TABLE private_keys ADD COLUMN public_key TEXT NOT NULL DEFAULT '';
+ALTER TABLE private_keys ADD COLUMN certificate TEXT NOT NULL DEFAULT '';

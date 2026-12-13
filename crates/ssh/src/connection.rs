@@ -1,0 +1,319 @@
+use super::{auth, shell};
+use anyhow::{Context, Result, anyhow};
+use async_channel::Sender;
+use russh::{Disconnect, client};
+use std::{
+    net::SocketAddr,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+use terust_model::{
+    Endpoint, ForwardTarget, KnownHosts, PrivateKeys, SshTarget, validate_local_forward,
+};
+use terust_session::{AuthPrompt, Backend, Event, ExitReason, Session};
+use tokio::{
+    net::TcpStream,
+    runtime::Handle,
+    sync::{oneshot, watch},
+};
+use zeroize::Zeroizing;
+
+use super::{
+    forwarding::{Forward, LocalForward, RemoteRoutes},
+    sftp::SftpConnection,
+};
+
+/// An authenticated transport. Each shell owns a connection reference for its
+/// lifetime. Dropping the last reference initiates transport shutdown.
+#[derive(Clone)]
+pub struct SshConnection {
+    transport: Arc<Transport>,
+}
+
+struct Transport {
+    routes: RemoteRoutes,
+    executor: Handle,
+    client: Arc<client::Handle<auth::Verifier>>,
+    timed_out: Arc<AtomicBool>,
+    closed: watch::Receiver<()>,
+    identity: SshIdentity,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SshIdentity {
+    pub endpoint: Endpoint,
+    pub username: String,
+    pub fingerprint: String,
+}
+
+impl Drop for Transport {
+    fn drop(&mut self) {
+        let client = self.client.clone();
+        self.executor.spawn(async move {
+            let _ = client
+                .disconnect(Disconnect::ByApplication, "Closing session", "en")
+                .await;
+        });
+    }
+}
+
+impl SshConnection {
+    pub(super) async fn establish(
+        executor: Handle,
+        known_hosts: Arc<dyn KnownHosts>,
+        private_keys: Option<&dyn PrivateKeys>,
+        target: SshTarget,
+        password: Option<Zeroizing<String>>,
+        events: &Sender<Event>,
+    ) -> Result<Self> {
+        tokio::select! {
+            biased;
+            _ = events.closed() => Err(anyhow!("Session closed")),
+            result = Self::authenticate(executor, known_hosts, private_keys, target, password, events) => result,
+        }
+    }
+
+    async fn authenticate(
+        executor: Handle,
+        known_hosts: Arc<dyn KnownHosts>,
+        private_keys: Option<&dyn PrivateKeys>,
+        mut target: SshTarget,
+        password: Option<Zeroizing<String>>,
+        events: &Sender<Event>,
+    ) -> Result<Self> {
+        if target.username.is_empty() {
+            let (answer, reply) = oneshot::channel();
+            events
+                .send(Event::Prompt(AuthPrompt::Username(answer)))
+                .await
+                .context("Session closed")?;
+            target.username = reply.await.context("Username entry cancelled")?;
+        }
+        target.validate()?;
+        let config = client::Config {
+            keepalive_interval: Some(Duration::from_secs(30)),
+            keepalive_max: 3,
+            ..Default::default()
+        };
+        let socket = tokio::time::timeout(
+            Duration::from_secs(15),
+            TcpStream::connect((target.endpoint.address.as_str(), target.endpoint.port)),
+        )
+        .await
+        .context("Connection timed out")?
+        .context("Could not reach SSH server")?;
+        let timed_out = Arc::new(AtomicBool::new(false));
+        // Dropping the dial future also wakes the host-key check running in russh's task.
+        let (_handshake, cancelled) = async_channel::bounded::<()>(1);
+        let (transport_alive, closed) = watch::channel(());
+        let verifier = auth::Verifier::new(
+            target.endpoint.clone(),
+            known_hosts,
+            events.clone(),
+            cancelled,
+            timed_out.clone(),
+            transport_alive,
+        );
+        let fingerprint = verifier.fingerprint.clone();
+        let routes = verifier.routes.clone();
+        let mut client = client::connect_stream(Arc::new(config), socket, verifier).await?;
+        auth::authenticate(&mut client, &target, password, events, private_keys).await?;
+        let fingerprint = fingerprint
+            .get()
+            .context("SSH host key was not verified")?
+            .clone();
+        Ok(Self {
+            transport: Arc::new(Transport {
+                routes,
+                executor,
+                client: Arc::new(client),
+                timed_out,
+                closed,
+                identity: SshIdentity {
+                    endpoint: target.endpoint,
+                    username: target.username,
+                    fingerprint,
+                },
+            }),
+        })
+    }
+
+    pub fn identity(&self) -> &SshIdentity {
+        &self.transport.identity
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.transport.closed.has_changed().is_err()
+    }
+
+    /// Run without a PTY. Dropping this future closes only this channel, even
+    /// when another exec or file subsystem shares the same SSH transport.
+    pub async fn exec(
+        &self,
+        command: String,
+        mut output: impl FnMut(bool, &[u8]) + Send + 'static,
+    ) -> Result<u32> {
+        let (mut answer, reply) = oneshot::channel();
+        let connection = self.clone();
+        self.transport.executor.spawn(async move {
+            let client = connection.transport.client.clone();
+            let mut opening = std::pin::pin!(client.channel_open_session());
+            let opened = tokio::select! {
+                biased;
+                result=&mut opening=>result,
+                _=answer.closed()=>{
+                    drop(connection);
+                    if let Ok(channel)=opening.await{let _=channel.close().await;}
+                    return;
+                }
+            };
+            let mut channel = match opened {
+                Ok(channel) => channel,
+                Err(e) => {
+                    let _ = answer.send(Err(e.into()));
+                    return;
+                }
+            };
+            let exchange = async {
+                channel.exec(true, command.into_bytes()).await?;
+                channel.eof().await?;
+                let mut code = None;
+                use russh::ChannelMsg;
+                while let Some(msg) = channel.wait().await {
+                    match msg {
+                        ChannelMsg::Data { data } => output(false, &data),
+                        ChannelMsg::ExtendedData { data, .. } => output(true, &data),
+                        ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status),
+                        ChannelMsg::Close => break,
+                        ChannelMsg::Failure => anyhow::bail!("SSH exec request rejected"),
+                        _ => {}
+                    }
+                }
+                code.context("SSH channel closed without exit status")
+            };
+            let result = tokio::select! {
+                biased;
+                _=answer.closed()=>None,
+                result=exchange=>Some(result),
+            };
+            let _ = channel.close().await;
+            if let Some(result) = result {
+                let _ = answer.send(result);
+            }
+        });
+        reply.await.context("SSH executor stopped")?
+    }
+
+    /// Open a separate shell channel on this connection without reauthenticating.
+    pub fn open_shell(&self) -> Session {
+        let (session, backend) = terust_session::channel();
+        self.transport
+            .executor
+            .spawn(self.clone().run_shell(backend, "xterm-256color"));
+        session
+    }
+
+    /// Start a loopback listener that uses this authenticated SSH transport.
+    pub async fn forward_local(
+        &self,
+        bind: SocketAddr,
+        destination: Endpoint,
+    ) -> Result<LocalForward> {
+        validate_local_forward(bind, &destination)?;
+        self.forward(bind, ForwardTarget::Local(destination)).await
+    }
+
+    pub async fn forward_remote(&self, bind: SocketAddr, destination: Endpoint) -> Result<Forward> {
+        self.forward(bind, ForwardTarget::Remote(destination)).await
+    }
+
+    pub async fn forward_dynamic(&self, bind: SocketAddr) -> Result<Forward> {
+        self.forward(bind, ForwardTarget::Dynamic).await
+    }
+
+    pub async fn forward(&self, bind: SocketAddr, target: ForwardTarget) -> Result<Forward> {
+        let connection = self.clone();
+        self.transport
+            .executor
+            .spawn(Forward::listen(
+                connection,
+                self.transport.client.clone(),
+                self.transport.closed.clone(),
+                self.transport.routes.clone(),
+                bind,
+                target,
+            ))
+            .await
+            .context("SSH executor stopped")?
+    }
+
+    pub(super) async fn open_sftp_with<T, F, Fut>(&self, init: F) -> Result<SftpConnection<T>>
+    where
+        T: Send + 'static,
+        F: FnOnce(russh::Channel<client::Msg>) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<T>> + Send + 'static,
+    {
+        let connection = self.clone();
+        let (mut answer, reply) = oneshot::channel();
+        self.transport.executor.spawn(async move {
+            if answer.is_closed() {
+                return;
+            }
+            let client = connection.transport.client.clone();
+            let mut opening = std::pin::pin!(client.channel_open_session());
+            let channel = tokio::select! {
+                biased;
+                result = &mut opening => result,
+                _ = answer.closed() => {
+                    drop(connection);
+                    if let Ok(channel) = opening.await {
+                        let _ = channel.close().await;
+                    }
+                    return;
+                }
+            };
+            let result = match channel {
+                Ok(channel) => SftpConnection::start(connection, channel, &mut answer, init).await,
+                Err(error) => Err(error).context("Could not open the SFTP channel"),
+            };
+            let _ = answer.send(result);
+        });
+        reply.await.context("SSH executor stopped")?
+    }
+
+    pub(super) async fn run_shell(self, backend: Backend, term: &'static str) {
+        if backend.events.is_closed() {
+            return;
+        }
+        // Keep the pending channel request alive until it can be closed, even if
+        // its view closes before confirmation. Other channels may still be using SSH.
+        let client = self.transport.client.clone();
+        let mut opening = std::pin::pin!(client.channel_open_session());
+        let channel = tokio::select! {
+            biased;
+            result = &mut opening => result,
+            _ = backend.events.closed() => {
+                drop(self);
+                if let Ok(channel) = opening.await {
+                    let _ = channel.close().await;
+                }
+                return;
+            }
+        };
+        let result = match channel {
+            Ok(channel) => shell::run(channel, &backend, term).await,
+            Err(error) => Err(error.into()),
+        };
+        let exit = if self.transport.timed_out.load(Ordering::Acquire)
+            && !matches!(result, Ok(ExitReason::Exited(_)))
+        {
+            ExitReason::TimedOut
+        } else {
+            result.unwrap_or_else(|err| ExitReason::Failed(format!("{err:#}")))
+        };
+        let _ = backend.events.send(Event::Finished(exit)).await;
+    }
+}

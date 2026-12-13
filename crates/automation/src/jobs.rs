@@ -1,0 +1,479 @@
+use super::*;
+use terust_session::{Command, ExitReason};
+use terust_vault::{LogInfo, mcp::Record};
+use tokio::sync::oneshot;
+
+const CAP: usize = 256 * 1024;
+pub(super) enum Operation {
+    Command(String),
+    Snippet(i64, String),
+    Files,
+    Shell,
+}
+impl Operation {
+    pub fn parse(engine: &Engine, g: &Grant, op: &str, args: &Value) -> Result<Self> {
+        let p = &g.policy;
+        match op {
+            "exec" => {
+                ensure!(
+                    matches!(p.access, Access::Ask | Access::Full),
+                    "execution_not_authorized"
+                );
+                let command = string(args, "command")?;
+                ensure!(
+                    !command.trim().is_empty() && command.len() <= 8192 && !command.contains('\0'),
+                    "invalid_command"
+                );
+                Ok(Self::Command(command.into()))
+            }
+            "run_snippet" => {
+                let id = number(args, "snippet_id")?;
+                let snippet = engine
+                    .vault
+                    .snippets()?
+                    .into_iter()
+                    .find(|s| s.id == id && p.allows(s))
+                    .context("snippet_not_authorized")?;
+                Ok(Self::Snippet(id, snippet.script))
+            }
+            "open_session" => {
+                ensure!(p.access == Access::Full, "full_access_required");
+                Ok(Self::Shell)
+            }
+            "list_directory" | "read_file" | "file_stat" | "download_file" => {
+                ensure!(p.files != Files::Disabled, "files_not_authorized");
+                Ok(Self::Files)
+            }
+            "write_file" | "upload_file" | "rename_file" => {
+                ensure!(p.files == Files::Write, "files_not_authorized");
+                Ok(Self::Files)
+            }
+            _ => bail!("unknown_tool"),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Output {
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+    truncated: bool,
+    total: usize,
+}
+impl Output {
+    fn append(&mut self, stderr: bool, data: &[u8], tail: bool) {
+        let dest = if stderr {
+            &mut self.stderr
+        } else {
+            &mut self.stdout
+        };
+        self.total += data.len();
+        if tail {
+            dest.extend_from_slice(data);
+            if dest.len() > CAP {
+                dest.drain(..dest.len() - CAP);
+                self.truncated = true;
+            }
+        } else {
+            let n = data.len().min(CAP - dest.len());
+            dest.extend_from_slice(&data[..n]);
+            self.truncated |= n < data.len();
+        }
+    }
+    fn text(&self) -> String {
+        let mut transcript = terust_terminal::Transcript::default();
+        transcript.feed(&self.stdout);
+        if !self.stderr.is_empty() {
+            transcript.feed(b"\r\n");
+            transcript.feed(&self.stderr);
+        }
+        transcript.snapshot()
+    }
+}
+
+struct State {
+    status: &'static str,
+    logged_command: Option<zeroize::Zeroizing<String>>,
+    approval: Option<(String, oneshot::Sender<bool>)>,
+    input: Option<terust_session::CommandSender>,
+    output: Output,
+    result: Option<Value>,
+    elapsed: Option<i64>,
+}
+pub(super) struct Job {
+    id: u64,
+    pub grant: Grant,
+    op: String,
+    start: Instant,
+    pub stop: CancellationToken,
+    state: Mutex<State>,
+    epoch: Option<i64>,
+}
+
+impl Job {
+    fn new(id: u64, grant: Grant, op: &str, epoch: Option<i64>) -> Self {
+        Self {
+            id,
+            grant,
+            op: op.into(),
+            start: Instant::now(),
+            stop: CancellationToken::new(),
+            epoch,
+            state: Mutex::new(State {
+                status: "starting",
+                logged_command: None,
+                approval: None,
+                input: None,
+                output: Output::default(),
+                result: None,
+                elapsed: None,
+            }),
+        }
+    }
+    fn duration(&self, s: &State) -> i64 {
+        s.elapsed
+            .unwrap_or_else(|| self.start.elapsed().as_millis() as i64)
+    }
+    pub fn finished(&self) -> bool {
+        self.state.lock().unwrap().result.is_some()
+    }
+    pub fn summary(&self) -> Value {
+        let s = self.state.lock().unwrap();
+        json!({"task_id":self.id,"host_id":self.grant.host.id.0,"operation":self.op,"status":s.status,"duration_ms":self.duration(&s)})
+    }
+    pub fn activity(&self, epoch: Option<i64>) -> Activity {
+        let s = self.state.lock().unwrap();
+        let preview = if epoch.is_some() && self.epoch == epoch {
+            let b = &s.output.stdout;
+            let mut t = terust_terminal::Transcript::default();
+            t.feed(&b[b.len().saturating_sub(2048)..]);
+            t.snapshot()
+        } else {
+            String::new()
+        };
+        Activity {
+            id: self.id,
+            host: self.grant.host.id.0,
+            label: label(&self.grant),
+            operation: self.op.clone(),
+            status: s.status.into(),
+            duration: self.duration(&s),
+            preview,
+            approval: s.approval.as_ref().map(|a| a.0.clone()),
+        }
+    }
+    pub fn decide(&self, allow: bool) {
+        if let Some((_, sender)) = self.state.lock().unwrap().approval.take() {
+            let _ = sender.send(allow);
+        }
+    }
+    pub fn command(&self, op: &str, args: &Value) -> Result<Value> {
+        if op != "get_task" && op != "cancel_task" {
+            ensure!(self.op == "open_session", "not_a_session");
+        }
+        if matches!(op, "cancel_task" | "close_session") {
+            self.stop.cancel();
+            return Ok(json!({"cancelled":!self.finished()}));
+        }
+        let mut v = self.summary();
+        let s = self.state.lock().unwrap();
+        if op == "session_write" {
+            let input = string(args, "input")?;
+            ensure!(input.len() <= 32768, "input_too_large");
+            s.input
+                .as_ref()
+                .context("session_not_ready")?
+                .try_send(Command::Write(input.as_bytes().to_vec()))
+                .map_err(|_| anyhow::anyhow!("session_busy"))?;
+            return Ok(json!({"queued":true}));
+        }
+        if let Some(result) = s.result.as_ref().and_then(Value::as_object) {
+            v.as_object_mut().unwrap().extend(result.clone());
+        }
+        let out = &s.output;
+        let start = out.total.saturating_sub(out.stdout.len());
+        let offset = if op == "session_read" {
+            args["cursor"].as_u64().unwrap_or(0) as usize
+        } else {
+            0
+        };
+        let index = if op == "session_read" {
+            offset.saturating_sub(start).min(out.stdout.len())
+        } else {
+            0
+        };
+        v["stdout"] = json!(String::from_utf8_lossy(&out.stdout[index..]));
+        v["stderr"] = json!(String::from_utf8_lossy(&out.stderr));
+        // A directory can be truncated even when the process streams are empty.
+        v["truncated"] = json!(out.truncated || v["truncated"] == true);
+        if self.op == "open_session" {
+            v["cursor"] = json!(out.total);
+        }
+        Ok(v)
+    }
+    async fn approve(&self, engine: &Engine, command: &str) -> Result<()> {
+        for _ in 0..10 {
+            if engine.online.load(Ordering::Acquire) {
+                break;
+            }
+            sleep(Duration::from_millis(100)).await;
+        }
+        ensure!(engine.online.load(Ordering::Acquire), "approval_required");
+        let target = &self.grant.host.profile.target;
+        let (tx, rx) = oneshot::channel();
+        {
+            let mut s = self.state.lock().unwrap();
+            s.status = "awaiting_approval";
+            s.approval = Some((
+                format!("{}@{}\n\n{}", target.username, target.endpoint, command),
+                tx,
+            ));
+        }
+        let allowed = tokio::time::timeout(Duration::from_secs(90), rx)
+            .await
+            .context("approval_expired")?
+            .unwrap_or(false);
+        ensure!(allowed, "approval_denied");
+        Ok(())
+    }
+    async fn execute(
+        self: &Arc<Self>,
+        engine: &Engine,
+        operation: Operation,
+        args: &Value,
+    ) -> Result<Value> {
+        if self.grant.policy.access == Access::Ask
+            && let Operation::Command(command) = &operation
+        {
+            self.approve(engine, command).await?;
+        }
+        self.state.lock().unwrap().status = "connecting";
+        let work =
+            async {
+                let conn = engine.connect(&self.grant).await?;
+                engine.verify(&self.grant)?;
+                self.state.lock().unwrap().status = "running";
+                if let Operation::Snippet(id, code) = &operation {
+                    ensure!(
+                        engine.vault.snippets()?.iter().any(|s| s.id == *id
+                            && s.script == *code
+                            && self.grant.policy.allows(s)),
+                        "snippet_changed"
+                    );
+                }
+                match operation {
+                    Operation::Snippet(_, command) | Operation::Command(command) => {
+                        if self.epoch.is_some() {
+                            self.state.lock().unwrap().logged_command =
+                                Some(zeroize::Zeroizing::new(command.clone()));
+                        }
+                        let job = self.clone();
+                        let exit = conn
+                            .exec(command, move |stderr, data| {
+                                job.state.lock().unwrap().output.append(stderr, data, false)
+                            })
+                            .await
+                            .context("exec_failed")?;
+                        Ok(json!({"exit_code":exit}))
+                    }
+                    Operation::Files => files::run(conn, &self.grant.policy, &self.op, args).await,
+                    Operation::Shell => {
+                        let session = conn.open_shell();
+                        self.state.lock().unwrap().status = "opening";
+                        loop {
+                            match session.events().recv().await.context("disconnected")? {
+                                Event::Data(data) => {
+                                    self.state.lock().unwrap().output.append(false, &data, true)
+                                }
+                                Event::Connected => {
+                                    let mut s = self.state.lock().unwrap();
+                                    s.status = "running";
+                                    s.input = Some(session.input());
+                                }
+                                Event::Finished(ExitReason::Exited(code)) => {
+                                    return Ok(json!({"exit_code":code}));
+                                }
+                                _ => bail!("disconnected"),
+                            }
+                        }
+                    }
+                }
+            };
+        let seconds = args["timeout"]
+            .as_u64()
+            .unwrap_or(if self.op == "open_session" { 3600 } else { 30 });
+        ensure!((1..=86400).contains(&seconds), "invalid_timeout");
+        tokio::time::timeout(Duration::from_secs(seconds), work)
+            .await
+            .context("timed_out")?
+    }
+    fn finish(&self, engine: &Engine, result: Result<Value>) {
+        if let Some(slot) = engine.slots.lock().unwrap().get(&self.grant.host.id.0)
+            && slot.grant == self.grant
+        {
+            *slot.last.lock().unwrap() = Instant::now();
+        }
+        let (status, mut value) = match result {
+            Ok(value) => ("completed", value),
+            Err(e) => {
+                let code = e.to_string();
+                let reason = match code.as_str() {
+                    "timed_out"
+                    | "cancelled"
+                    | "approval_required"
+                    | "approval_denied"
+                    | "approval_expired"
+                    | "access_revoked"
+                    | "client_revoked"
+                    | "authentication_required"
+                    | "host_key_changed"
+                    | "connection_failed"
+                    | "exec_failed"
+                    | "disconnected"
+                    | "invalid_timeout"
+                    | "snippet_changed"
+                    | "file_too_large"
+                    | "symlink_denied"
+                    | "outside_directory"
+                    | "invalid_root"
+                    | "path_unavailable"
+                    | "overwrite_required"
+                    | "invalid_destination"
+                    | "not_utf8"
+                    | "invalid_base64"
+                    | "invalid_arguments"
+                    | "not_regular_file"
+                    | "sftp_unavailable" => code.as_str(),
+                    _ => "operation_failed",
+                };
+                ("failed", json!({"error":reason}))
+            }
+        };
+        let (duration, body, truncated) = {
+            let mut s = self.state.lock().unwrap();
+            s.approval = None;
+            s.input = None;
+            let text = if let Some(command) = s.logged_command.take() {
+                let mut transcript = terust_terminal::Transcript::default();
+                transcript.feed(command.as_bytes());
+                Some(format!("$ {}\n{}", transcript.snapshot(), s.output.text()))
+            } else if self.epoch.is_some() && s.output.total > 0 {
+                Some(s.output.text())
+            } else {
+                None
+            };
+            (self.duration(&s), text, s.output.truncated)
+        };
+        let output = self.epoch.zip(body.as_deref()).map(|(epoch, text)| {
+            let target = &self.grant.host.profile.target;
+            let mut detail = format!("{}@{} · {}", target.username, target.endpoint, self.op);
+            if let Some(exit) = value["exit_code"].as_u64() {
+                detail.push_str(&format!(" · Exit code {exit}"));
+            }
+            if truncated {
+                detail.push_str(" · Output truncated");
+            }
+            (
+                epoch,
+                LogInfo {
+                    scope: format!("mcp:{}", self.grant.id),
+                    account: engine.client.label.clone(),
+                    device: "MCP".into(),
+                    host: label(&self.grant),
+                    detail,
+                    ..Default::default()
+                },
+                text,
+            )
+        });
+        let outcome = value["error"].as_str().unwrap_or(
+            if value["exit_code"].as_u64().is_some_and(|n| n != 0) {
+                "nonzero_exit"
+            } else {
+                status
+            },
+        );
+        if engine
+            .vault
+            .mcp_record(Record {
+                host_label: &label(&self.grant),
+                client: engine.client.id,
+                host: self.grant.host.id.0,
+                grant_id: self.grant.id,
+                operation: &self.op,
+                outcome,
+                duration,
+                output,
+            })
+            .is_err()
+        {
+            value["audit_warning"] = json!(true);
+        }
+        engine.revision.fetch_add(1, Ordering::Relaxed);
+        let mut s = self.state.lock().unwrap();
+        s.status = status;
+        s.elapsed = Some(duration);
+        s.result = Some(value);
+    }
+}
+
+impl Engine {
+    pub(super) async fn submit(
+        self: &Arc<Self>,
+        grant: Grant,
+        operation: Operation,
+        op: &str,
+        args: Value,
+        cancel: CancellationToken,
+    ) -> Result<Value> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let job = Arc::new(Job::new(id, grant, op, self.vault.mcp_log_epoch()?));
+        {
+            let mut jobs = self.jobs.lock().unwrap();
+            ensure!(
+                jobs.values()
+                    .filter(|j| j.grant.host.id == job.grant.host.id && !j.finished())
+                    .count()
+                    < 4,
+                "host_busy"
+            );
+            while jobs.len() >= 32 {
+                let old = jobs
+                    .iter()
+                    .find(|(_, j)| j.finished())
+                    .map(|(id, _)| *id)
+                    .context("client_busy")?;
+                jobs.remove(&old);
+            }
+            jobs.insert(id, job.clone());
+        }
+        let background = args["background"] == true || op == "open_session";
+        let (tx, mut rx) = oneshot::channel();
+        let engine = self.clone();
+        let running = job.clone();
+        tokio::spawn(async move {
+            let result = tokio::select! {
+                biased;
+                _=running.stop.cancelled()=>Err(anyhow::anyhow!("cancelled")),
+                _=cancel.cancelled(),if !background=>Err(anyhow::anyhow!("cancelled")),
+                result=running.execute(&engine,operation,&args)=>result,
+            };
+            running.finish(&engine, result);
+            let _ = tx.send(());
+        });
+        if !background {
+            let guard = job.stop.clone().drop_guard();
+            let _ = (&mut rx).await;
+            guard.disarm();
+        } else if op == "open_session" {
+            for _ in 0..100 {
+                if job.finished() || job.state.lock().unwrap().input.is_some() {
+                    break;
+                }
+                sleep(Duration::from_millis(20)).await;
+            }
+        }
+        self.verify(&job.grant)?;
+        job.command("get_task", &Value::Null)
+    }
+}

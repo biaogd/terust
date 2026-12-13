@@ -1,0 +1,18 @@
+[package]
+name = "terust-ssh"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+terust-model.workspace = true
+terust-session.workspace = true
+russh.workspace = true
+russh-sftp.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "rt", "net", "macros", "time", "sync"] }
+anyhow.workspace = true
+zeroize.workspace = true
+async-channel.workspace = true
+rand = "0.10"
+tempfile.workspace = true
