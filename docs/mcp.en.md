@@ -1,0 +1,105 @@
+[Terust](../README.md) · English · [简体中文](mcp.md)
+
+# Connect an agent with MCP
+
+Terust exposes a local **stdio** server. Each client starts a separate process using the same vault as Desktop. The two use independent SSH sessions. An agent can connect while the host has no open tab. It cannot type into your existing tab or inherit its working directory. Changes to remote files or services are visible to other sessions.
+
+MCP is disabled by default. No Cloudflare account or listening TCP port is required. Clients must be able to launch a local process.
+
+## Connect Codex
+
+1. Move Terust to its intended location first. Choose **Settings → MCP → Connect Codex**. Review the destination before confirming. Terust enables MCP, creates or reuses a client and merges the server entry into the user configuration.
+2. Restart Codex and call `list_hosts`. A new client should receive an empty list. This is a successful connection with no grants.
+3. [Grant access](#grant-access) to one test host. Call `list_hosts` again and check that only the expected host appears. For a first command, request `uptime` in **Ask Before Execution** mode and check the target and command before approving once.
+4. Inspect **Vaults → Agent Activity**. When finished, change the grant to **Disabled** and save it. Revoke the whole client if you no longer use it.
+
+## Grant access
+
+Save the host and SSH username first. Select the client and host in **Settings → MCP → Host access**. You can also start at **MCP Access → Manage** in a saved host.
+
+If trust is missing, click **Verify Host**. Terust performs a key exchange without sending login credentials or opening a shell. Compare the host, port, algorithm and SHA256 fingerprint with a trusted source. Select **Trust Host** only after they match. If a synced fingerprint conflicts with the server, investigate the change first.
+
+Choose an access level, select **Save Access** and confirm. Trust and authorization are separate.
+
+| Level | Scope |
+| --- | --- |
+| Disabled | The host is hidden from this client. |
+| Snippets Only | The client may read and run the selected scripts. Changing the contents invalidates the previous approval. |
+| Ask Before Execution | Ordinary commands require a one-time Desktop decision. Approved snippets may run directly. |
+| Full Access | Allows arbitrary commands and an independent interactive shell as the SSH user. |
+
+SFTP tools and log reading have separate permissions, both off initially. Restricting SFTP cannot constrain a shell. Use a dedicated remote account with only the permissions required. **Apply to Group** overwrites the selected group's existing grants as one operation. New or moved hosts require separate approval.
+
+The agent does not use an interactive Desktop login. Preapproved tasks can run with Desktop closed when credentials are available without a prompt. Keep Desktop open for approvals. Changes to the endpoint, effective port, authentication method or trusted fingerprint can require another grant.
+
+## Other agents
+
+Open **Settings → MCP → Other agents** and create a separate client with **Add Client**. Use **Install…** for a supported client, or configure another stdio application manually.
+
+1. In **Manual setup**, use **Copy Instructions** for a token-free template. Check the local executable path and keep `mcp` as its only argument. Preserve `TERUST_DATA_DIR` if provided.
+2. Enable MCP and confirm which client's name appears in **Manual setup**. Use **Copy Token** to fill `TERUST_MCP_TOKEN` directly in that client's private configuration. The example below is a placeholder for clients using `mcpServers`.
+3. Restart the agent, call `list_hosts` and grant access separately. Sharing a token also shares grants and revocation.
+
+```json
+{
+  "mcpServers": {
+    "terust": {
+      "command": "/Applications/Terust.app/Contents/MacOS/Terust",
+      "args": ["mcp"],
+      "env": { "TERUST_MCP_TOKEN": "REPLACE_PRIVATELY" }
+    }
+  }
+}
+```
+
+Only **Copy Instructions** is intended to be shared with an agent in chat. **Copy JSON**, TOML and tokens can contain credentials. Keep them out of projects, screenshots and support requests.
+
+| Client | User configuration used by Terust |
+| --- | --- |
+| Codex | `~/.codex/config.toml` or `CODEX_HOME/config.toml` |
+| Cursor | `~/.cursor/mcp.json` |
+| Claude Code | `~/.claude.json` |
+
+## Connection status and errors
+
+**Configured** means the saved configuration is valid. **Connected** means a client process is active. Neither grants host access. After moving the app or restoring a vault, choose **Check again → Repair** when offered. Verify the path and restart the client. A malformed file, symlink or conflicting entry needs review before repair.
+
+| Result | Next step |
+| --- | --- |
+| `approval_required` or `approval_denied` | Open Desktop to review new requests. Respect a rejected request. |
+| `authentication_required` | Check credentials in Desktop. Interactive-only authentication cannot run unattended. |
+| `host_key_changed` | Independently verify the server key and review the grant again. |
+| `host_not_authorized` or `snippet_not_authorized` | Check the client, host and selected snippet contents. |
+| `timed_out` or `cancelled` | Check remote state before retrying. A detached process may still be running. |
+
+## Tools and activity
+
+| Purpose | MCP tools |
+| --- | --- |
+| Inventory | `list_hosts`, `get_host`, `list_groups`, `list_tags`, `get_connection_status` |
+| Tasks | `exec`, `list_tasks`, `get_task`, `cancel_task`, `disconnect` |
+| Scripts | `list_snippets`, `get_snippet`, `run_snippet` |
+| Interactive sessions | `open_session`, `session_write`, `session_read`, `close_session` |
+| Files | `list_directory`, `file_stat`, `read_file`, `download_file`, `write_file`, `upload_file`, `rename_file` |
+| Logs | `list_logs`, `get_log`, `bookmark_log`, `comment_log` |
+
+Use the integer IDs returned by the list tools. Set `background: true` for a long task and use `task_id` to poll it. Normal commands default to 30 seconds, interactive sessions to one hour, and approvals to 90 seconds. Output is capped at 256 KiB per stream. Use the byte cursor for interactive reads. Files use absolute remote paths, with 512 KiB per read or write. Directory listings return at most 500 entries. Check `truncated`.
+
+**Agent Activity → Recent activity** shows the last 100 summaries. Select a row to inspect the target, operation, result and duration. A terminal icon indicates saved content. **Settings → Logs → Personal** enables encrypted local command and output retention for future tasks. The latest 100 content records are retained across clients, plus older bookmarks. Missing output cannot be recovered. File bodies are excluded. A log grant covers only that client's current grant on that host.
+
+Tool results are returned to the calling app and can reach its model provider. Treat remote output as untrusted data. Revoking a client invalidates its token. Remove the stale entry from the corresponding private configuration.
+
+## Command line
+
+The same executable accepts one-shot commands. Each invocation needs a private `TERUST_MCP_TOKEN` in its environment and the matching `TERUST_DATA_DIR` if you use a custom directory. Do not put a token in shell history. Adjust the app path to your installation. Use the IDs of an authorized test host and approved snippet in place of 12 and 3.
+
+```sh
+app="/Applications/Terust.app/Contents/MacOS/Terust"
+"$app" hosts list
+"$app" exec 12 "df -h"
+"$app" snippet run 12 3
+```
+
+The last two commands perform real work on the remote host. Check the target and snippet before running either command. The same client permissions and Desktop approval rules apply.
+
+[Desktop guide](guide.md) · [Security](../SECURITY.md)

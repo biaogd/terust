@@ -1,0 +1,64 @@
+[Terust](README.md) · English · [简体中文](#中文贡献指南)
+
+# Contributing
+
+Start with a small, reproducible change. For bugs, include your macOS version, CPU architecture, Terust revision, the steps you took and the expected and observed results. For a new workflow, describe the problem and the proposed interaction before starting a large change. Follow [Security](SECURITY.md) for private reports.
+
+## Set up a checkout
+
+Use Apple Silicon macOS with Xcode Command Line Tools and Rust 1.100.0. Node.js 24 and npm are needed for Worker tests. Run commands from the checkout root. The first command opens a separate test vault.
+
+```sh
+TERUST_DATA_DIR="$(mktemp -d)" cargo run --locked -p terust
+```
+
+Quit the trial before running integration tests. Use disposable hosts and data. The data directory override does not change your shell history, SSH files or other apps' MCP configuration.
+
+## Where changes belong
+
+| Area | Source location |
+| --- | --- |
+| Desktop UI, keyboard handling and macOS menus | `apps/desktop/src` |
+| Domain types, local storage, imports and migrations | `crates/model`, `crates/vault`, `crates/import` |
+| Terminal, session transport and file transfers | `crates/terminal`, `crates/session`, `crates/pty`, `crates/ssh` |
+| Agent tools, policy and execution | `crates/mcp`, `crates/automation` |
+| Encrypted sync and storage backend | `crates/sync`, `sync-server/cloudflare` |
+
+The repository's architecture notes in `docs/architecture.md` are in Chinese. Keep old vault fixtures working when changing storage. Check both PTY and SSH consumers when changing session events. Include a regression test for the behavior that changed.
+
+## Verify a change
+
+See the [release guide](docs/release.md) for tag checks, DMG packaging, signing and draft review.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked --no-fail-fast -- --test-threads=1
+npm ci --prefix sync-server/cloudflare --ignore-scripts
+node sync-server/cloudflare/test.mjs
+./scripts/build-app.sh
+codesign --verify --strict target/Terust.app
+```
+
+The macOS tests launch temporary loopback SSH servers. The Worker test runs a disposable local D1 instance and explicitly runs the two-device test that Cargo skips by default. It does not require Cloudflare credentials. For dependency changes, also run the [dependency checks](SECURITY.md#dependency-checks) and review the license inventory.
+
+## Submit a pull request
+
+- Explain the user-visible effect, tests run and remaining limitations. Document any migration or sync compatibility impact.
+- Update both README languages and relevant guides. The [desktop guide](docs/guide.md) contains the examples used in screenshots. Use synthetic data and inspect both pixels and metadata.
+- Keep private data, credentials, third-party screenshots and build output out of the diff. Confirm the terms for any new assets. Terust's original code is licensed under [GPL-3.0-only](LICENSE).
+
+Local builds have no default update feed. A maintainer can set `TERUST_UPDATE_URL` at build time or launch time to an HTTPS endpoint returning JSON such as `{"tag_name":"v0.1.0"}`. **Check for Update** checks on demand and does not install anything.
+
+## 中文贡献指南
+
+版本标签、DMG 构建、签名和草稿审核见[发布指南](docs/release.md#安装与校验)。
+
+从一个可复现的问题开始。请写明 macOS 版本、处理器架构、Terust 版本或提交号、操作步骤、预期与实际结果。较大的交互调整建议先说明使用场景。安全问题请按[安全说明](SECURITY.md#安全说明)私下报告。
+
+1. 在 Apple Silicon Mac 上安装 Xcode Command Line Tools 和 Rust 1.100.0。执行[试用命令](#set-up-a-checkout)创建独立 Vault。这个变量不会隔离其他应用的 MCP 配置、SSH 文件或终端历史。
+2. 根据源码中的 `docs/architecture.md` 选择相应的 crate。存储变更用旧 Vault 样本验证，会话事件变更同时检查 PTY、SSH 和桌面消费者。为修复补充回归测试。
+3. 退出试用版后依次执行[验证命令](#verify-a-change)。同步测试使用 Node.js 24、npm、临时 Worker 和 D1，不需要真实云账号。依赖变化还要执行[依赖审计](SECURITY.md#依赖审计)并核对许可清单。
+4. 提交合并请求时说明影响、测试结果、已知限制及迁移要求。同步更新中英文文档。截图使用虚构数据，检查画面与元数据。不要提交构建产物、第三方产品截图、密钥、邀请或个人配置。
+
+开发版默认没有发布源。维护者可以在构建或启动时设置 `TERUST_UPDATE_URL`，让它指向返回 `{"tag_name":"v0.1.0"}` 等 JSON 的 HTTPS 地址。只有点击 **Check for Update** 时才会检查版本，应用不会自动安装更新。

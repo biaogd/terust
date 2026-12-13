@@ -294,14 +294,17 @@ impl HostsPage {
             self.vault.check_host_revision(host.id, host.revision)?;
         }
         let editor = Editor::new(
-            host,
-            self.group.as_deref(),
-            &password,
-            &telnet_password,
-            port,
-            host.and_then(|host| self.tags.by_host.get(&host.id))
-                .cloned()
-                .unwrap_or_default(),
+            editor::EditorSeed {
+                host,
+                group: self.group.as_deref(),
+                password: &password,
+                telnet_password: &telnet_password,
+                ssh_port: port,
+                tags: host
+                    .and_then(|host| self.tags.by_host.get(&host.id))
+                    .cloned()
+                    .unwrap_or_default(),
+            },
             w,
             cx,
         );

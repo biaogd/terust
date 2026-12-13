@@ -399,12 +399,15 @@ impl Settings {
                         let bundled = std::env::current_exe().ok().and_then(|exe| {
                             Some(exe.parent()?.parent()?.join("Resources").join(path))
                         });
-                        let file = bundled.filter(|f| f.is_file()).unwrap_or_else(|| {
-                            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                                .join("../..")
-                                .join(path)
+                        let file = bundled.filter(|f| f.is_file()).or_else(|| {
+                            // A distributed binary must not embed the builder's checkout path.
+                            option_env!("TERUST_DISTRIBUTION").is_none().then(|| {
+                                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                                    .join("../..")
+                                    .join(path)
+                            })
                         });
-                        if file.is_file()
+                        if let Some(file) = file.filter(|f| f.is_file())
                             && let Ok(url) = reqwest::Url::from_file_path(file)
                         {
                             cx.open_url(url.as_str());

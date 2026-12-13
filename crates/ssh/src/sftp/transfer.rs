@@ -519,13 +519,13 @@ async fn local_copy(
         let canonical_source = fs::canonicalize(source)
             .await
             .unwrap_or_else(|_| source.to_path_buf());
-        if let Some(parent) = target.parent() {
-            if let Ok(canonical_parent) = fs::canonicalize(parent).await {
-                ensure!(
-                    !canonical_parent.starts_with(&canonical_source),
-                    "Cannot copy a folder into itself"
-                );
-            }
+        if let Some(parent) = target.parent()
+            && let Ok(canonical_parent) = fs::canonicalize(parent).await
+        {
+            ensure!(
+                !canonical_parent.starts_with(&canonical_source),
+                "Cannot copy a folder into itself"
+            );
         }
         let mut stack = vec![(source.to_path_buf(), target.to_path_buf())];
         while let Some((src_dir, dst_dir)) = stack.pop() {

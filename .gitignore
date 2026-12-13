@@ -8,6 +8,8 @@
 *.local.jsonc
 *.pem
 *.p12
+*.p8
+*.keychain-db
 *.pfx
 *.key
 id_rsa

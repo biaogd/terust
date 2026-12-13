@@ -212,10 +212,10 @@ impl Selection {
 
     pub(super) fn retain(&mut self, mut keep: impl FnMut(usize) -> bool) {
         self.items.retain(|&index| keep(index));
-        if let Some(anchor) = self.anchor {
-            if !self.items.contains(&anchor) {
-                self.anchor = self.items.iter().next().copied();
-            }
+        if let Some(anchor) = self.anchor
+            && !self.items.contains(&anchor)
+        {
+            self.anchor = self.items.iter().next().copied();
         }
     }
 

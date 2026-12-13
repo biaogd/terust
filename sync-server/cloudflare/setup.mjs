@@ -17,10 +17,9 @@ SELECT 1,'${digest}',unixepoch()+172800 WHERE NOT EXISTS(SELECT 1 FROM vault)
 RETURNING expires`;
 const result = JSON.parse(
   execFileSync(
-    "npx",
+    process.execPath,
     [
-      "--yes",
-      "wrangler@4.173.1",
+      "node_modules/wrangler/bin/wrangler.js",
       "d1",
       "execute",
       "DB",

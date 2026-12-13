@@ -580,7 +580,7 @@ fn eligible_parents(groups: &[HostGroup], self_name: Option<&str>) -> Vec<(Strin
         .filter(|g| !excluded.contains(&g.name))
         .map(|g| (g.name.clone(), group_path_label(groups, &g.name)))
         .collect();
-    options.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+    options.sort_by_cached_key(|(_, path)| path.to_lowercase());
     options
 }
 

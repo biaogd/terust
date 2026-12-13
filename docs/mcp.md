@@ -1,3 +1,5 @@
+[Terust](../README.zh-CN.md) · [English](mcp.en.md) · 简体中文
+
 # Terust MCP
 
 Terust 的本地 MCP 服务与 Desktop 共用 Vault、Keychain 和已信任主机。每个 Agent 启动自己的 stdio 子进程。Desktop 的标签页、当前目录和输入流保持独立。不同连接对同一台服务器的文件和服务所做的改动仍会彼此影响。
@@ -21,6 +23,8 @@ Terust 的本地 MCP 服务与 Desktop 共用 Vault、Keychain 和已信任主�
 
 只有能启动本机子进程的客户端可以使用此入口。应用不监听 TCP 端口，不需要服务器、云账号或 Cloudflare。在客户端提供的进程环境中使用 `TERUST_MCP_TOKEN`。自定义数据目录时，生成的配置也会包含 `TERUST_DATA_DIR`。
 
+首次验证时，可以只让 Agent 调用 `list_hosts`。授权前列表为空，授权后应只列出预期主机。若要验证单次审批，可在测试主机选择 **Ask Before Execution**，请求执行 `uptime` 并在 Desktop 核对目标和命令。测试完设为 **Disabled** 并保存。
+
 ## 在 MCP 页面核对主机
 
 **Connected** 表示客户端已连接本机 MCP。主机信任和客户端授权分别保存。**Verify Host** 只对选中端点执行 SSH 密钥交换，最多等待 15 秒，不发送登录凭据，不打开终端。请用服务器管理员提供的指纹等可信来源核对。
@@ -35,6 +39,20 @@ Terust 的本地 MCP 服务与 Desktop 共用 Vault、Keychain 和已信任主�
 2. 请 Agent 将模板合并到它自己的私有用户配置中。不同应用的外层字段可能不同，启动命令使用界面显示的可执行文件路径，参数是单独的 `mcp`，传输类型是 `stdio`。如果模板包含 `TERUST_DATA_DIR`，一并保留。
 3. 启用 MCP，为这个 Agent 创建或选择专属客户端。核对 **Manual setup** 标题旁的名称，点 **Copy Token** 并确认，自行在私有配置的 `TERUST_MCP_TOKEN` 中替换占位符。若客户端直接接受 `mcpServers` 格式，可改用 **Copy JSON** 复制完整配置。只有 **Copy Instructions** 适合发给 Agent。
 4. 重启 Agent，调用 `list_hosts`。返回空列表表示连接成功，当前客户端尚无可见主机。按需在对应客户端的 **Host access** 中授权。复用同一令牌的 Agent 共享权限和撤销状态。
+
+使用 `mcpServers` 的客户端可以参考以下结构。请使用实际安装路径。在客户端的私有配置里替换令牌占位符，自定义数据目录时按界面说明补上 `TERUST_DATA_DIR`。
+
+```json
+{
+  "mcpServers": {
+    "terust": {
+      "command": "/Applications/Terust.app/Contents/MacOS/Terust",
+      "args": ["mcp"],
+      "env": { "TERUST_MCP_TOKEN": "REPLACE_PRIVATELY" }
+    }
+  }
+}
+```
 
 ## 检查和修复 Codex
 
@@ -89,12 +107,15 @@ SFTP 和日志读取独立授权，默认关闭。允许脚本即允许读取内
 - `list_directory` 按 SFTP 服务端的批次读取，跳过 `.` 和 `..`。收到包含第 501 项的批次后关闭目录，返回前 500 项和 `truncated: true`。恰好 500 项时返回 `truncated: false`。
 - `list_logs` 按任务结束时写入日志的顺序从新到旧返回，每页最多 100 条。第一次只传 `host_id`，后续将返回的 `next_cursor` 作为同一主机的 `cursor`，直到 `next_cursor` 为 `null`。仍在当前授权下保留的书签可以翻页查找，也可以用 `log_id` 直接读取或编辑。撤销主机授权后再授权，旧授权下的日志不会转给新授权。
 
-同一可执行文件提供以下 CLI 命令。它们使用相同的客户端环境变量和权限。每次调用独立启动，主机和脚本 ID 请替换为已授权的实际值。
+## 命令行
+
+同一可执行文件提供以下 CLI 命令。每次调用独立启动，使用相同的客户端环境变量和权限。不要把令牌写进 Shell 历史。请替换实际应用路径、主机和脚本 ID。最后两条命令会在远端执行，请先核对目标和脚本内容。
 
 ```sh
-Terust hosts list
-Terust exec 12 "df -h"
-Terust snippet run 12 3
+app="/Applications/Terust.app/Contents/MacOS/Terust"
+"$app" hosts list
+"$app" exec 12 "df -h"
+"$app" snippet run 12 3
 ```
 
 ## 常见错误
@@ -104,3 +125,6 @@ Terust snippet run 12 3
 - `host_key_changed` 表示实际 SSH 指纹与授权不符。请通过可靠渠道核实后在 Desktop 处理，重新授权。
 - `host_not_authorized`、`snippet_not_authorized` 表示目标不在当前授权内，或配置已变化。
 - `timed_out`、`cancelled` 等操作失败通过工具错误返回。远程命令非零退出也会保留退出码与两个输出流。
+
+
+[桌面使用指南](guide.zh-CN.md) · [安全说明](../SECURITY.md#安全说明)

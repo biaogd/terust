@@ -11,14 +11,14 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use terust_model::{KeyEntry, KeyId};
+use terust_model::{KeyDetails, KeyEntry, KeyId};
 use terust_ssh::PrivateKeyInfo;
 use zeroize::Zeroizing;
 
 const MAX_KEY_BYTES: u64 = 256 * 1024;
 
 pub(super) enum KeyDraft {
-    Form(KeyForm),
+    Form(Box<KeyForm>),
     Generate(KeyGeneration),
 }
 
@@ -128,20 +128,18 @@ impl HostsPage {
 
     fn build_key_form(
         &mut self,
-        id: Option<KeyId>,
-        label_value: &str,
-        private_value: &str,
-        public_value: &str,
-        certificate_value: &str,
+        details: Option<&KeyDetails>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> KeyForm {
-        let label = field(label_value, "", w, cx);
+        let id = details.map(|key| key.id);
+        let label = field(details.map_or("", |key| &key.label), "", w, cx);
         let passphrase = field("", "", w, cx);
         passphrase.update(cx, |input, cx| input.set_masked(true, w, cx));
+        let private_value = details.map_or("", |key| key.private_key.as_str());
         let private_key = multiline_field(private_value, w, cx);
-        let public_key = multiline_field(public_value, w, cx);
-        let certificate = multiline_field(certificate_value, w, cx);
+        let public_key = multiline_field(details.map_or("", |key| &key.public_key), w, cx);
+        let certificate = multiline_field(details.map_or("", |key| &key.certificate), w, cx);
 
         let (info, private_error) = inspect_private_text(private_value);
 
@@ -240,10 +238,10 @@ impl HostsPage {
         if !self.close_key_drawer(w, cx) {
             return;
         }
-        let form = self.build_key_form(None, "", "", "", "", w, cx);
+        let form = self.build_key_form(None, w, cx);
         form.private_key.focus_handle(cx).focus(w);
         self.selected_key = None;
-        self.key_draft = Some(KeyDraft::Form(form));
+        self.key_draft = Some(KeyDraft::Form(Box::new(form)));
         self.error = None;
         cx.notify();
     }
@@ -535,18 +533,10 @@ impl HostsPage {
                 return;
             }
         };
-        let form = self.build_key_form(
-            Some(id),
-            &details.label,
-            &details.private_key,
-            &details.public_key,
-            &details.certificate,
-            w,
-            cx,
-        );
+        let form = self.build_key_form(Some(&details), w, cx);
         form.private_key.focus_handle(cx).focus(w);
         self.selected_key = Some(id);
-        self.key_draft = Some(KeyDraft::Form(form));
+        self.key_draft = Some(KeyDraft::Form(Box::new(form)));
         self.error = None;
         cx.notify();
     }

@@ -36,7 +36,7 @@ anyhow = "1"
 gpui = { version = "=0.2.2", default-features = false, features = ["runtime_shaders", "font-kit"] }
 alacritty_terminal = "0.26"
 portable-pty = "0.9"
-rusqlite = { version = "0.38", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 async-channel = "2"
 unicode-width = "0.2"
 tempfile = "3"

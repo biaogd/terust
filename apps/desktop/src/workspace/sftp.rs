@@ -418,7 +418,7 @@ impl FileBrowser {
                 .for_files(title.clone())
         });
         cx.subscribe_in(&login, w, move |page, current, action, w, cx| {
-            if page.remote[index].login.as_ref() != Some(&current) {
+            if page.remote[index].login.as_ref() != Some(current) {
                 return;
             }
             match action {

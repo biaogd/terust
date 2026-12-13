@@ -87,11 +87,11 @@ impl Workspace {
             return;
         }
         let view = self.tab_view(drag.id);
-        if let (Some(split), Some(view)) = (self.splits.get_mut(&owner), view) {
-            if split.companion.is_none() {
-                split.companion = Some(drag.id);
-                self.activate(Some(view), w, cx);
-            }
+        if let (Some(split), Some(view)) = (self.splits.get_mut(&owner), view)
+            && split.companion.is_none()
+        {
+            split.companion = Some(drag.id);
+            self.activate(Some(view), w, cx);
         }
     }
 
@@ -111,10 +111,10 @@ impl Workspace {
             if self.saved_split == Some(before) {
                 self.saved_split = Some(after);
             }
-        } else if let Some(owner) = self.split_owner(before) {
-            if let Some(split) = self.splits.get_mut(&owner) {
-                split.companion = Some(after);
-            }
+        } else if let Some(owner) = self.split_owner(before)
+            && let Some(split) = self.splits.get_mut(&owner)
+        {
+            split.companion = Some(after);
         }
     }
 

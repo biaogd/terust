@@ -1,6 +1,10 @@
+[Terust](../README.zh-CN.md) · [English](sync.md) · 简体中文
+
 # 无账号的个人同步
 
 一个 Cloudflare Worker 和一份 D1 数据库服务一个人的多台设备。每个使用者可以部署自己的实例，Terust 不运营公共服务，不需要注册 Terust 账号。默认仅使用本机 Vault，第一次开启同步须在桌面明确确认。没有部署自己的服务时仍可使用全部本机功能。
+
+第一次使用请先[部署自己的同步实例](#自行部署-cloudflare)，再回到这里。已经有管理设备时，直接从第 4 步开始配对。同步不是备份，操作前请先保留独立副本。
 
 ## 在 Mac 上启用
 
@@ -26,7 +30,7 @@
 - 确认恢复时先在本机试导入并回滚，再加密保存新设备身份与签名请求。恢复码本身不写入日志或恢复记录。如果确认响应丢失，重新启动或点击 **Retry recovery** 可重试同一份请求。服务端明确返回版本冲突时需要重新核对恢复信息。恢复期间的本地编辑会参与合并，遇到冲突保留两边的版本。
 
 - 原管理设备丢失时，在未连接的客户端粘贴恢复码并选择 **Recover**。确认后该设备成为新的管理设备，所有旧设备都要重新配对。此操作会更换同步数据密钥。之前下载的内容无法从旧设备远程擦除，必要时还需轮换相关 SSH 凭据。
-- 恢复码只恢复对现有密文的访问，不能重建被删除的数据库。没有任何可用设备和恢复码时无法解密。另行备份本机数据、钥匙串及 D1。升级会把 SQLite 迁移到 v25，旧版客户端无法直接打开 v25 数据库。
+- 恢复码只恢复对现有密文的访问，不能重建被删除的数据库。没有任何可用设备和恢复码时无法解密。另行备份本机数据、钥匙串及 D1。当前客户端会把旧库迁移到 v26，旧版客户端可能无法打开升级后的数据库。
 - 删除目标与新增引用并发时，确认前不改动本地记录。保留有目标的一侧会恢复关联，保留删除的一侧会解除关联，保留新增脚本和转发规则本身。拉取已经落库后，即使本地变更上传失败，也会刷新桌面并保留失败提示。
 - 每台设备使用独立随机种子，经 HKDF 分离 Ed25519 签名和 X25519 收件密钥。独立的恢复密钥签署管理设备证书。管理设备签署授权清单，用 [HPKE](https://www.rfc-editor.org/rfc/rfc9180.html) 为各设备和恢复公钥封装随机 256 位数据密钥。客户端使用 XChaCha20-Poly1305 加密快照及增量，关联版本、前序哈希、身份和清单。设备种子与同步基线经本机钥匙串中的 Vault 密钥加密后存入 SQLite。
 - Worker 使用 HTTPS。读请求需当前设备或恢复密钥签名，允许 90 秒时钟偏差。写请求须签名并匹配当前链头。服务器可见来源 IP、设备公钥、版本、流量和时间，无法仅凭 D1 内容解密业务记录。已保存的检查点可以发现部分回滚，无法防止恶意服务阻断或对新设备隐瞒最新版本。协议尚未经过独立安全审计。
@@ -42,13 +46,13 @@
 | Port Forwarding | Local、Remote、Dynamic 规则和中间主机关联 | 不同步监听状态，不自动启动。主机删除后保留规则并提示重选 |
 | 仅本机 | 终端全局偏好、分屏布局、运行中会话、转发监听、文件队列、剪贴板、临时验证码和命令历史不参与同步 | 收到配置不会自动启动连接、Shell、转发或执行脚本 |
 
-[本机适配](../crates/vault/src/sync.rs)为主机、密钥、片段包、片段和规则映射稳定随机 ID。两个独立建立的同名主机保留为两条记录。分组和标签按名称关联。远端指纹保存在候选表，本机可在首次 SSH 连接或 [MCP 主机验证](mcp.md#在-mcp-页面核对主机)时核对并确认。远端指纹变化或移除会撤销相应本机旧信任，不会自动信任新指纹。
+本机适配为主机、密钥、片段包、片段和规则映射稳定随机 ID。两个独立建立的同名主机保留为两条记录。分组和标签按名称关联。远端指纹保存在候选表，本机可在首次 SSH 连接或 [MCP 主机验证](mcp.md#在-mcp-页面核对主机)时核对并确认。远端指纹变化或移除会撤销相应本机旧信任，不会自动信任新指纹。
 
 Vault v21 读取旧片段时，默认无所属包、无执行目标，写出时省略这两个空字段。旧客户端无法解析新增的片段包记录及非空关联字段，首次使用前应升级全部同步设备。服务端继续存放加密数据，无需迁移 D1。
 
-[同步引擎](../crates/sync/src/lib.rs)用上次已确认的基线、本机状态和远端状态做三方合并。可合并不重叠的名称、标签和显示偏好。冲突时保留两边版本，用户选择对本次全部冲突保留本机或远端。原始记录发生变化时须重新检查。首次加入有重叠且不同的记录时会中止，先核对冲突再加入。涉及本机专属凭据和端点变化时可能需先手工解除本机关联。建议用空 Vault 加入，非空 Vault 合并前自行备份。
+同步引擎用上次已确认的基线、本机状态和远端状态做三方合并。可合并不重叠的名称、标签和显示偏好。冲突时保留两边版本，用户选择对本次全部冲突保留本机或远端。原始记录发生变化时须重新检查。首次加入有重叠且不同的记录时会中止，先核对冲突再加入。涉及本机专属凭据和端点变化时可能需先手工解除本机关联。建议用空 Vault 加入，非空 Vault 合并前自行备份。
 
-[Worker](../sync-server/cloudflare/worker.mjs) 使用单例 D1 状态行和最近一份增量。每次更新上传完整加密检查点，并在增量较小时一并上传加密差异。落后一版可下载差异，跨多版下载快照。客户端先验签再解密，事务内再次核对本机版本。并发提交失败返回 409，下次同步重试。服务端不提供历史版本浏览、设备回执或自动异机备份。单个快照编码后上限为 1,500,000 字节，最多 32 台设备。空间和请求受 [D1 限制](https://developers.cloudflare.com/d1/platform/limits/) 和所选 Cloudflare 套餐约束。
+Worker 使用单例 D1 状态行和最近一份增量。每次更新上传完整加密检查点，并在增量较小时一并上传加密差异。落后一版可下载差异，跨多版下载快照。客户端先验签再解密，事务内再次核对本机版本。并发提交失败返回 409，下次同步重试。服务端不提供历史版本浏览、设备回执或自动异机备份。单个快照编码后上限为 1,500,000 字节，最多 32 台设备。空间和请求受 [D1 限制](https://developers.cloudflare.com/d1/platform/limits/) 和所选 Cloudflare 套餐约束。
 
 ## 自行部署 Cloudflare
 
@@ -56,21 +60,38 @@ Vault v21 读取旧片段时，默认无所属包、无执行目标，写出时�
 
 ```sh
 cd sync-server/cloudflare
-npx wrangler@4.173.1 login
-npx wrangler@4.173.1 d1 create terust-sync --no-update-config
+npm ci --ignore-scripts
+./node_modules/.bin/wrangler login
+./node_modules/.bin/wrangler d1 create terust-sync --no-update-config
 ```
 
-根据 [wrangler.jsonc](../sync-server/cloudflare/wrangler.jsonc) 新建忽略提交的 `wrangler.local.jsonc`，在第一项 `d1_databases` 内增加 `database_id`，填入刚创建的数据库 UUID。绑定名保留 `DB`。再执行下列命令。
+复制模板创建本机配置。已存在的文件不会被覆盖。
 
 ```sh
-npx wrangler@4.173.1 d1 migrations apply DB --remote -c wrangler.local.jsonc
-npx wrangler@4.173.1 deploy -c wrangler.local.jsonc
+cp -n wrangler.jsonc wrangler.local.jsonc
 ```
 
-使用部署输出的真实 Worker 地址替换下方域名。先检查 `/health`，再生成邀请。
+编辑被 Git 忽略的 `wrangler.local.jsonc`，在第一项 `d1_databases` 内增加 `database_id`，填入刚创建的数据库 UUID。绑定名保留 `DB`。再执行下列命令。
 
 ```sh
-node setup.mjs https://terust-sync.<your-subdomain>.workers.dev
+./node_modules/.bin/wrangler d1 migrations apply DB --remote -c wrangler.local.jsonc
+./node_modules/.bin/wrangler deploy -c wrangler.local.jsonc
 ```
 
-[初始化脚本](../sync-server/cloudflare/setup.mjs)只将随机邀请的 SHA-256 摘要及有效期写入空实例，完整邀请保存在部署电脑的 `~/Library/Application Support/Terust Sync/Setup.txt`，权限为 0600。有效期 48 小时，使用后数据库触发器立即清除摘要。空实例可以重新执行脚本，旧邀请立即失效。已初始化的实例不能用脚本重置。
+把下方的示例地址换成你刚部署的 Worker HTTPS 地址，只保留协议和域名。健康检查应返回 `service` 为 `terust-sync`，`version` 为 `1`。核对后再生成邀请。
+
+```sh
+origin='https://terust-sync.example.workers.dev'
+curl -fsS "$origin/health"
+```
+
+确认响应符合预期后，在同一终端生成邀请。
+
+```sh
+node setup.mjs "$origin"
+```
+
+初始化脚本只将随机邀请的 SHA-256 摘要及有效期写入空实例，完整邀请保存在部署电脑的 `~/Library/Application Support/Terust Sync/Setup.txt`，权限为 0600。有效期 48 小时，使用后数据库触发器立即清除摘要。空实例可以重新执行脚本，旧邀请立即失效。已初始化的实例不能用脚本重置。
+
+
+[桌面使用指南](guide.zh-CN.md) · [MCP 接入](mcp.md)

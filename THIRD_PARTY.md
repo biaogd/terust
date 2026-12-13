@@ -5,20 +5,21 @@ Terust's original software is licensed under [GPL-3.0-only](LICENSE). The deskto
 ## Assets
 
 - The [application icon](apps/desktop/macos/Terust.png) was generated for Terust with AI assistance. It retains its provenance metadata. The project includes it under the same terms as the code to the extent rights are held by the contributors.
-- The [terminal palettes](apps/desktop/src/terminal/themes.rs) use Terust's color ramps. Older theme names are lookup keys for saved configurations. No third-party theme files or font binaries are bundled. Font choices refer to fonts installed on the user's system.
-- The [desktop icons](apps/desktop/src/icons.rs) are inline vector shapes. Do not add vendor logos, screenshots, fonts or other third-party assets without documenting their origin and permission to redistribute them.
+- The terminal palettes in `apps/desktop/src/terminal/themes.rs` use Terust's color ramps. Older theme names are lookup keys for saved configurations. No third-party theme files or font binaries are bundled. Font choices refer to fonts installed on the user's system.
+- The desktop icons in `apps/desktop/src/icons.rs` are inline vector shapes. Do not add vendor logos, screenshots, fonts or other third-party assets without documenting their origin and permission to redistribute them.
+- The [desktop guide](docs/guide.md) and READMEs use Terust window captures made with a separate in-memory vault, fictional hosts and simulated terminal output. They show the application's own views. No external service was queried for the displayed results.
 
 ## Source dependency inventory
 
-The table lists **909 external Rust package versions** resolved from [Cargo.lock](Cargo.lock), including build, test and platform-specific dependencies. Crates are fetched separately by Cargo. Each link points to the exact upstream release. License expressions are preserved as declared, including older slash notation. To reproduce this inventory with Cargo, select packages with a non-null `source` from `cargo metadata --format-version 1 --locked` and compare the `name`, `version` and `license` fields.
+The table lists **903 external Rust package versions** resolved from `Cargo.lock`, including build, test and platform-specific dependencies. Crates are fetched separately by Cargo. Each link points to the exact upstream release. License expressions are preserved as declared, including older slash notation. To reproduce this inventory with Cargo, select packages with a non-null `source` from `cargo metadata --format-version 1 --locked` and compare the `name`, `version` and `license` fields.
 
 - For `self_cell`, use the Apache-2.0 option. For `r-efi`, use MIT. Honor all parts of expressions joined by `AND`, including ring's Apache-2.0 and ISC notices and Unicode data notices.
 - Keep the MPL-2.0 notices and corresponding source for `cbindgen`, `dwrote` and `option-ext` wherever applicable. These upstream crates have not been modified here.
-- The Cloudflare setup and test scripts invoke Wrangler separately using npm. The source tree does not include Wrangler, Node.js or their dependencies.
+- The Cloudflare scripts use a local Wrangler installation. See `sync-server/cloudflare/package-lock.json` for versions, integrity hashes and licenses. The source tree does not include Wrangler, Node.js or their dependencies.
 
-## Before distributing binaries
+## Binary distribution
 
-This inventory describes source dependencies. For each target, collect the actual linked and embedded components' license texts, attribution and NOTICE files, including native code and data bundled within crates. Check the root certificates in `webpki-roots`, Unicode data, bundled SQLite and cryptography notices. Supply the matching complete corresponding source and build instructions with each release. Refresh the inventory whenever the lockfile changes.
+[Release packaging](docs/release.md) includes the application license, a target-specific THIRD-PARTY-NOTICES.txt file and matching project and dependency source archives. The notices use cargo-about and supplemental upstream files. Standard license text may be substituted where a crate omits a license file. Check upstream attribution, bundled native code and data before publication, including root certificates, Unicode data, SQLite and cryptography. Refresh this inventory whenever the lockfile changes.
 
 | Crate | Version | Upstream license expression |
 | --- | --- | --- |
@@ -28,7 +29,6 @@ This inventory describes source dependencies. For each target, collect the actua
 | [aead](https://crates.io/crates/aead/0.6.1) | 0.6.1 | `MIT OR Apache-2.0` |
 | [aes](https://crates.io/crates/aes/0.8.4) | 0.8.4 | `MIT OR Apache-2.0` |
 | [aes](https://crates.io/crates/aes/0.9.4) | 0.9.4 | `MIT OR Apache-2.0` |
-| [aes-gcm](https://crates.io/crates/aes-gcm/0.10.3) | 0.10.3 | `Apache-2.0 OR MIT` |
 | [aes-gcm](https://crates.io/crates/aes-gcm/0.11.1) | 0.11.1 | `Apache-2.0 OR MIT` |
 | [ahash](https://crates.io/crates/ahash/0.8.16) | 0.8.16 | `MIT OR Apache-2.0` |
 | [aho-corasick](https://crates.io/crates/aho-corasick/1.1.5) | 1.1.5 | `Unlicense OR MIT` |
@@ -121,6 +121,7 @@ This inventory describes source dependencies. For each target, collect the actua
 | [chacha20](https://crates.io/crates/chacha20/0.9.1) | 0.9.1 | `Apache-2.0 OR MIT` |
 | [chacha20](https://crates.io/crates/chacha20/0.10.2) | 0.10.2 | `MIT OR Apache-2.0` |
 | [chacha20poly1305](https://crates.io/crates/chacha20poly1305/0.10.1) | 0.10.1 | `Apache-2.0 OR MIT` |
+| [chacha20poly1305](https://crates.io/crates/chacha20poly1305/0.11.0) | 0.11.0 | `Apache-2.0 OR MIT` |
 | [chrono](https://crates.io/crates/chrono/0.4.45) | 0.4.45 | `MIT OR Apache-2.0` |
 | [cipher](https://crates.io/crates/cipher/0.4.4) | 0.4.4 | `MIT OR Apache-2.0` |
 | [cipher](https://crates.io/crates/cipher/0.5.2) | 0.5.2 | `MIT OR Apache-2.0` |
@@ -171,11 +172,9 @@ This inventory describes source dependencies. For each target, collect the actua
 | [csv-core](https://crates.io/crates/csv-core/0.1.13) | 0.1.13 | `Unlicense/MIT` |
 | [ctor](https://crates.io/crates/ctor/0.4.3) | 0.4.3 | `Apache-2.0 OR MIT` |
 | [ctor-proc-macro](https://crates.io/crates/ctor-proc-macro/0.0.6) | 0.0.6 | `Apache-2.0 OR MIT` |
-| [ctr](https://crates.io/crates/ctr/0.9.2) | 0.9.2 | `MIT OR Apache-2.0` |
 | [ctr](https://crates.io/crates/ctr/0.10.1) | 0.10.1 | `MIT OR Apache-2.0` |
 | [ctutils](https://crates.io/crates/ctutils/0.4.9) | 0.4.9 | `Apache-2.0 OR MIT` |
 | [cursor-icon](https://crates.io/crates/cursor-icon/1.2.0) | 1.2.0 | `MIT OR Apache-2.0 OR Zlib` |
-| [curve25519-dalek](https://crates.io/crates/curve25519-dalek/4.1.3) | 4.1.3 | `BSD-3-Clause` |
 | [curve25519-dalek](https://crates.io/crates/curve25519-dalek/5.1.0) | 5.1.0 | `BSD-3-Clause` |
 | [curve25519-dalek-derive](https://crates.io/crates/curve25519-dalek-derive/0.1.1) | 0.1.1 | `MIT/Apache-2.0` |
 | [dashmap](https://crates.io/crates/dashmap/6.2.1) | 6.2.1 | `MIT` |
@@ -202,7 +201,7 @@ This inventory describes source dependencies. For each target, collect the actua
 | [dunce](https://crates.io/crates/dunce/1.0.5) | 1.0.5 | `CC0-1.0 OR MIT-0 OR Apache-2.0` |
 | [dwrote](https://crates.io/crates/dwrote/0.11.5) | 0.11.5 | `MPL-2.0` |
 | [dyn-clone](https://crates.io/crates/dyn-clone/1.0.20) | 1.0.20 | `MIT OR Apache-2.0` |
-| [ecdsa](https://crates.io/crates/ecdsa/0.17.0) | 0.17.0 | `Apache-2.0 OR MIT` |
+| [ecdsa](https://crates.io/crates/ecdsa/0.17.1) | 0.17.1 | `Apache-2.0 OR MIT` |
 | [ed25519](https://crates.io/crates/ed25519/3.0.0) | 3.0.0 | `Apache-2.0 OR MIT` |
 | [ed25519-dalek](https://crates.io/crates/ed25519-dalek/3.0.0) | 3.0.0 | `BSD-3-Clause` |
 | [either](https://crates.io/crates/either/1.19.0) | 1.19.0 | `MIT OR Apache-2.0` |
@@ -233,7 +232,6 @@ This inventory describes source dependencies. For each target, collect the actua
 | [fax](https://crates.io/crates/fax/0.2.7) | 0.2.7 | `MIT` |
 | [fdeflate](https://crates.io/crates/fdeflate/0.3.7) | 0.3.7 | `MIT OR Apache-2.0` |
 | [ff](https://crates.io/crates/ff/0.14.0) | 0.14.0 | `MIT/Apache-2.0` |
-| [fiat-crypto](https://crates.io/crates/fiat-crypto/0.2.9) | 0.2.9 | `MIT OR Apache-2.0 OR BSD-1-Clause` |
 | [fiat-crypto](https://crates.io/crates/fiat-crypto/0.3.0) | 0.3.0 | `MIT OR Apache-2.0 OR BSD-1-Clause` |
 | [filedescriptor](https://crates.io/crates/filedescriptor/0.8.3) | 0.8.3 | `MIT` |
 | [filetime](https://crates.io/crates/filetime/0.2.30) | 0.2.30 | `MIT/Apache-2.0` |
@@ -274,7 +272,6 @@ This inventory describes source dependencies. For each target, collect the actua
 | [getrandom](https://crates.io/crates/getrandom/0.2.17) | 0.2.17 | `MIT OR Apache-2.0` |
 | [getrandom](https://crates.io/crates/getrandom/0.3.4) | 0.3.4 | `MIT OR Apache-2.0` |
 | [getrandom](https://crates.io/crates/getrandom/0.4.4) | 0.4.4 | `MIT OR Apache-2.0` |
-| [ghash](https://crates.io/crates/ghash/0.5.1) | 0.5.1 | `Apache-2.0 OR MIT` |
 | [ghash](https://crates.io/crates/ghash/0.6.0) | 0.6.0 | `Apache-2.0 OR MIT` |
 | [gif](https://crates.io/crates/gif/0.14.2) | 0.14.2 | `MIT OR Apache-2.0` |
 | [gimli](https://crates.io/crates/gimli/0.32.3) | 0.32.3 | `MIT OR Apache-2.0` |
@@ -308,9 +305,8 @@ This inventory describes source dependencies. For each target, collect the actua
 | [half](https://crates.io/crates/half/2.7.1) | 2.7.1 | `MIT OR Apache-2.0` |
 | [hashbrown](https://crates.io/crates/hashbrown/0.14.5) | 0.14.5 | `MIT OR Apache-2.0` |
 | [hashbrown](https://crates.io/crates/hashbrown/0.15.5) | 0.15.5 | `MIT OR Apache-2.0` |
-| [hashbrown](https://crates.io/crates/hashbrown/0.16.1) | 0.16.1 | `MIT OR Apache-2.0` |
 | [hashbrown](https://crates.io/crates/hashbrown/0.17.2) | 0.17.2 | `MIT OR Apache-2.0` |
-| [hashlink](https://crates.io/crates/hashlink/0.11.1) | 0.11.1 | `MIT OR Apache-2.0` |
+| [hashlink](https://crates.io/crates/hashlink/0.12.3) | 0.12.3 | `MIT OR Apache-2.0` |
 | [heck](https://crates.io/crates/heck/0.4.1) | 0.4.1 | `MIT OR Apache-2.0` |
 | [heck](https://crates.io/crates/heck/0.5.0) | 0.5.0 | `MIT OR Apache-2.0` |
 | [hermit-abi](https://crates.io/crates/hermit-abi/0.5.3) | 0.5.3 | `MIT OR Apache-2.0` |
@@ -323,7 +319,7 @@ This inventory describes source dependencies. For each target, collect the actua
 | [hmac](https://crates.io/crates/hmac/0.12.1) | 0.12.1 | `MIT OR Apache-2.0` |
 | [hmac](https://crates.io/crates/hmac/0.13.0) | 0.13.0 | `MIT OR Apache-2.0` |
 | [home](https://crates.io/crates/home/0.5.12) | 0.5.12 | `MIT OR Apache-2.0` |
-| [hpke](https://crates.io/crates/hpke/0.13.0) | 0.13.0 | `MIT/Apache-2.0` |
+| [hpke](https://crates.io/crates/hpke/0.15.3) | 0.15.3 | `MIT/Apache-2.0` |
 | [html5ever](https://crates.io/crates/html5ever/0.27.0) | 0.27.0 | `MIT OR Apache-2.0` |
 | [http](https://crates.io/crates/http/1.6.0) | 1.6.0 | `MIT OR Apache-2.0` |
 | [http-body](https://crates.io/crates/http-body/1.1.0) | 1.1.0 | `MIT` |
@@ -386,8 +382,8 @@ This inventory describes source dependencies. For each target, collect the actua
 | [libloading](https://crates.io/crates/libloading/0.8.9) | 0.8.9 | `ISC` |
 | [libm](https://crates.io/crates/libm/0.2.16) | 0.2.16 | `MIT` |
 | [libredox](https://crates.io/crates/libredox/0.1.25) | 0.1.25 | `MIT` |
-| [libsqlite3-sys](https://crates.io/crates/libsqlite3-sys/0.36.0) | 0.36.0 | `MIT` |
-| [libz-sys](https://crates.io/crates/libz-sys/1.1.32) | 1.1.32 | `MIT OR Apache-2.0` |
+| [libsqlite3-sys](https://crates.io/crates/libsqlite3-sys/0.41.0) | 0.41.0 | `MIT` |
+| [libz-sys](https://crates.io/crates/libz-sys/1.1.33) | 1.1.33 | `MIT OR Apache-2.0` |
 | [linux-raw-sys](https://crates.io/crates/linux-raw-sys/0.4.15) | 0.4.15 | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` |
 | [linux-raw-sys](https://crates.io/crates/linux-raw-sys/0.12.1) | 0.12.1 | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` |
 | [litemap](https://crates.io/crates/litemap/0.8.3) | 0.8.3 | `Unicode-3.0` |
@@ -475,7 +471,7 @@ This inventory describes source dependencies. For each target, collect the actua
 | [ordered-stream](https://crates.io/crates/ordered-stream/0.2.0) | 0.2.0 | `MIT OR Apache-2.0` |
 | [p256](https://crates.io/crates/p256/0.14.0) | 0.14.0 | `Apache-2.0 OR MIT` |
 | [p384](https://crates.io/crates/p384/0.14.0) | 0.14.0 | `Apache-2.0 OR MIT` |
-| [p521](https://crates.io/crates/p521/0.14.0) | 0.14.0 | `Apache-2.0 OR MIT` |
+| [p521](https://crates.io/crates/p521/0.14.1) | 0.14.1 | `Apache-2.0 OR MIT` |
 | [pageant](https://crates.io/crates/pageant/0.2.5) | 0.2.5 | `Apache-2.0` |
 | [parking](https://crates.io/crates/parking/2.2.1) | 2.2.1 | `Apache-2.0 OR MIT` |
 | [parking_lot](https://crates.io/crates/parking_lot/0.12.5) | 0.12.5 | `MIT OR Apache-2.0` |
@@ -511,7 +507,6 @@ This inventory describes source dependencies. For each target, collect the actua
 | [pollster](https://crates.io/crates/pollster/0.2.5) | 0.2.5 | `Apache-2.0/MIT` |
 | [poly1305](https://crates.io/crates/poly1305/0.8.0) | 0.8.0 | `Apache-2.0 OR MIT` |
 | [poly1305](https://crates.io/crates/poly1305/0.9.1) | 0.9.1 | `Apache-2.0 OR MIT` |
-| [polyval](https://crates.io/crates/polyval/0.6.2) | 0.6.2 | `Apache-2.0 OR MIT` |
 | [polyval](https://crates.io/crates/polyval/0.7.3) | 0.7.3 | `Apache-2.0 OR MIT` |
 | [portable-atomic](https://crates.io/crates/portable-atomic/1.13.0) | 1.13.0 | `Apache-2.0 OR MIT` |
 | [portable-atomic-util](https://crates.io/crates/portable-atomic-util/0.2.8) | 0.2.8 | `Apache-2.0 OR MIT` |
@@ -575,8 +570,8 @@ This inventory describes source dependencies. For each target, collect the actua
 | [roxmltree](https://crates.io/crates/roxmltree/0.20.0) | 0.20.0 | `MIT OR Apache-2.0` |
 | [roxmltree](https://crates.io/crates/roxmltree/0.21.2) | 0.21.2 | `MIT OR Apache-2.0` |
 | [rsa](https://crates.io/crates/rsa/0.10.0) | 0.10.0 | `MIT OR Apache-2.0` |
-| [rsqlite-vfs](https://crates.io/crates/rsqlite-vfs/0.1.1) | 0.1.1 | `MIT` |
-| [rusqlite](https://crates.io/crates/rusqlite/0.38.0) | 0.38.0 | `MIT` |
+| [rsqlite-vfs](https://crates.io/crates/rsqlite-vfs/0.2.0) | 0.2.0 | `MIT` |
+| [rusqlite](https://crates.io/crates/rusqlite/0.44.0) | 0.44.0 | `MIT` |
 | [russh](https://crates.io/crates/russh/0.66.1) | 0.66.1 | `Apache-2.0` |
 | [russh-cryptovec](https://crates.io/crates/russh-cryptovec/0.66.0) | 0.66.0 | `Apache-2.0` |
 | [russh-sftp](https://crates.io/crates/russh-sftp/4.0.0) | 4.0.0 | `Apache-2.0` |
@@ -662,7 +657,7 @@ This inventory describes source dependencies. For each target, collect the actua
 | [spirv](https://crates.io/crates/spirv/0.3.0+sdk-1.3.268.0) | 0.3.0+sdk-1.3.268.0 | `Apache-2.0` |
 | [spki](https://crates.io/crates/spki/0.8.1) | 0.8.1 | `Apache-2.0 OR MIT` |
 | [sponge-cursor](https://crates.io/crates/sponge-cursor/0.1.0) | 0.1.0 | `MIT OR Apache-2.0` |
-| [sqlite-wasm-rs](https://crates.io/crates/sqlite-wasm-rs/0.5.5) | 0.5.5 | `MIT` |
+| [sqlite-wasm-rs](https://crates.io/crates/sqlite-wasm-rs/0.7.0) | 0.7.0 | `MIT` |
 | [ssh-cipher](https://crates.io/crates/ssh-cipher/0.4.0-rc.0) | 0.4.0-rc.0 | `Apache-2.0 OR MIT` |
 | [ssh-encoding](https://crates.io/crates/ssh-encoding/0.4.0-rc.2) | 0.4.0-rc.2 | `Apache-2.0 OR MIT` |
 | [ssh-key](https://crates.io/crates/ssh-key/0.7.0-rc.13) | 0.7.0-rc.13 | `Apache-2.0 OR MIT` |
@@ -888,7 +883,7 @@ This inventory describes source dependencies. For each target, collect the actua
 | [x11-clipboard](https://crates.io/crates/x11-clipboard/0.9.3) | 0.9.3 | `MIT` |
 | [x11rb](https://crates.io/crates/x11rb/0.13.2) | 0.13.2 | `MIT OR Apache-2.0` |
 | [x11rb-protocol](https://crates.io/crates/x11rb-protocol/0.13.2) | 0.13.2 | `MIT OR Apache-2.0` |
-| [x25519-dalek](https://crates.io/crates/x25519-dalek/2.0.1) | 2.0.1 | `BSD-3-Clause` |
+| [x25519-dalek](https://crates.io/crates/x25519-dalek/3.0.0) | 3.0.0 | `BSD-3-Clause` |
 | [xattr](https://crates.io/crates/xattr/0.2.3) | 0.2.3 | `MIT/Apache-2.0` |
 | [xcb](https://crates.io/crates/xcb/1.7.1) | 1.7.1 | `MIT` |
 | [xcursor](https://crates.io/crates/xcursor/0.3.12) | 0.3.12 | `MIT` |

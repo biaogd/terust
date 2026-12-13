@@ -54,10 +54,7 @@ impl HostsPage {
             prompt: Some("Choose CSV".into()),
         });
         import.parsing = Some(cx.spawn_in(w, async move |page, cx| {
-            let result = selected
-                .await
-                .context("Choose an import file")
-                .and_then(|paths| Ok(paths?));
+            let result = selected.await.context("Choose an import file").flatten();
             let _ = page.update_in(cx, |page, w, cx| match result {
                 Ok(Some(paths)) if !paths.is_empty() => page.read_import(paths[0].clone(), w, cx),
                 Ok(_) => {

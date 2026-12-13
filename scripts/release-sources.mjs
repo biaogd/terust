@@ -1,0 +1,103 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { copyFileSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+export const digest = bytes => createHash("sha256").update(bytes).digest("hex");
+const target = "aarch64-apple-darwin";
+const run = (cmd, args) => execFileSync(cmd, args, {
+  encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "inherit"],
+});
+
+// Include the complete public project, never the development comparison archive.
+export function sourceFile(file) {
+  if (file.split("/").some(p => !p || p === "." || p === "..")) return false;
+  return /^(?:Cargo\.(?:toml|lock)|LICENSE|\.gitignore|(?:README(?:\.zh-CN)?|CHANGELOG|CONTRIBUTING|SECURITY|THIRD_PARTY)\.md)$/.test(file)
+    || /^\.github\/(?:dependabot|workflows\/(?:ci|release))\.yml$/.test(file)
+    || /^(?:apps\/desktop|crates\/[a-z-]+)\/(?:Cargo\.toml|build\.rs|(?:src|tests|migrations)\/[\w/-]+\.(?:rs|sql))$/.test(file)
+    || /^apps\/desktop\/macos\/(?:Info\.plist|Terust\.png)$/.test(file)
+    || /^docs\/(?:architecture|guide(?:\.zh-CN)?|mcp(?:\.en)?|sync(?:-design)?|release)\.md$/.test(file)
+    || /^docs\/screenshots\/(?:terminal|hosts|snippets|forwarding)\.jpg$/.test(file)
+    || /^scripts\/(?:about\.toml|build-app\.sh|check-dependencies\.mjs|release(?:-sources|\.test)?\.mjs|sign-macos\.sh)$/.test(file)
+    || /^releases\/v[0-9.]+(?:-(?:alpha|beta|rc)\.\d+)?\.md$/.test(file)
+    || /^sync-server\/cloudflare\/(?:package(?:-lock)?\.json|wrangler\.jsonc|(?:setup|test|worker)\.mjs|migrations\/[\w-]+\.sql)$/.test(file);
+}
+
+function archive(folder, name, destination) {
+  execFileSync("/usr/bin/tar", [
+    "--no-mac-metadata", "--no-xattrs", "--no-acls", "--uid", "0", "--gid", "0",
+    "--uname", "root", "--gname", "wheel", "-czf", destination, "-C", folder, name,
+  ], { env: { ...process.env, COPYFILE_DISABLE: "1" }, stdio: "inherit" });
+}
+
+export function projectSources(work, out, version, tagged) {
+  const name = `Terust-${version}`;
+  const files = run("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]).split("\0").filter(Boolean);
+  if (!files.includes("Cargo.lock") || !files.includes("apps/desktop/src/main.rs")) {
+    throw new Error("Run from a Git checkout with the complete source tree");
+  }
+  const localDev = !tagged && files.includes("AGENTS.md");
+  for (const file of files) {
+    if (file === "ROADMAP.md" && localDev) continue;
+    if (file !== "ROADMAP.md" && !sourceFile(file)) {
+      if (!tagged && /^(?:AGENTS\.md$|scripts\/compare-hosts\.sh$|docs\/(?:parity|acceptance)\/)/.test(file)) continue;
+      throw new Error("Unreviewed release source path: " + file);
+    }
+    if (!lstatSync(file).isFile()) throw new Error("Expected regular file: " + file);
+    const dest = join(work, name, file);
+    mkdirSync(dirname(dest), { recursive: true });
+    copyFileSync(file, dest);
+  }
+  if (localDev) copyFileSync("CHANGELOG.md", join(work, name, "ROADMAP.md"));
+  archive(work, name, join(out, name + "-source.tar.gz"));
+}
+
+// Collect the exact normal/build graph and ship the unmodified crates as a separate
+// archive. cargo-about can supply standard license text for crates lacking a file.
+export function dependencySources(work, out, version) {
+  const about = run("cargo", ["about", "--version"]).trim();
+  if (about !== "cargo-about 0.9.3") throw new Error("Install cargo-about 0.9.3");
+  const report = JSON.parse(run("cargo", ["about", "generate", "--frozen", "--fail",
+    "--config", "scripts/about.toml", "--format", "json"]));
+  const required = new Set(run("cargo", ["tree", "--locked", "--offline", "--target", target,
+    "-p", "terust", "-e", "normal,build", "--prefix", "none", "--color", "never", "--format", "{p}"])
+    .trim().split("\n").map(line => line.split(" (")[0]));
+  const checksums = new Map();
+  for (const item of readFileSync("Cargo.lock", "utf8").split("[[package]]")) {
+    const field = name => item.match(new RegExp("^" + name + ' = "([^"]+)"', "m"))?.[1];
+    if (field("checksum")) checksums.set(field("name") + "-" + field("version"), field("checksum"));
+  }
+  const name = `Terust-${version}-crates`;
+  const dir = join(work, name);
+  mkdirSync(dir);
+  const label = pkg => pkg.name + " v" + pkg.version;
+  const sections = ["Terust " + version + " · Third-party notices · " + target];
+  const licensed = new Set();
+  for (const license of report.licenses) {
+    if (!license.text.trim()) throw new Error("Empty license text: " + license.id);
+    const packages = license.used_by.map(entry => label(entry.crate)).sort();
+    for (const pkg of packages) licensed.add(pkg);
+    sections.push([license.name + " (" + license.id + ")", packages.join(", "), license.text].join("\n\n"));
+  }
+
+  for (const { package: pkg } of report.crates) {
+    if (!required.delete(label(pkg))) throw new Error("Unexpected license row: " + label(pkg));
+    if (!licensed.has(label(pkg))) throw new Error("No license for " + label(pkg));
+    if (!pkg.source) continue;
+    const base = pkg.name + "-" + pkg.version;
+    const root = dirname(pkg.manifest_path);
+    const cache = dirname(root).replace("/registry/src/", "/registry/cache/");
+    const bytes = readFileSync(join(cache, base + ".crate"));
+    if (digest(bytes) !== checksums.get(base)) throw new Error("Unverified crate source: " + base);
+    writeFileSync(join(dir, base + ".crate"), bytes);
+    for (const file of readdirSync(root).sort()) {
+      if (!/^(?:notice|copyright|license(?:-boringssl|-other-bits|-whatwg))(?:\.(?:md|txt))?$/i.test(file)) continue;
+      if (lstatSync(join(root, file)).isFile()) sections.push(base + "/" + file + "\n" + readFileSync(join(root, file), "utf8"));
+    }
+  }
+  if (required.size) throw new Error("Missing licenses: " + [...required].join(", "));
+  archive(work, name, join(out, name + ".tar.gz"));
+  const notices = sections.join("\n\n" + "=".repeat(72) + "\n\n") + "\n";
+  writeFileSync(join(out, "THIRD-PARTY-NOTICES.txt"), notices);
+  console.log("Included license texts and", readdirSync(dir).length, "verified dependency archives");
+}

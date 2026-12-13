@@ -104,13 +104,12 @@ pub fn wrap(root: &str, id: &str, recipient: &str, key: &Key) -> Result<Envelope
     let pk = <K as Kem>::PublicKey::from_bytes(&decode(recipient)?)
         .ok()
         .context("Invalid receiving key")?;
-    let (enc, secret) = hpke::single_shot_seal::<A, H, K, _>(
+    let (enc, secret) = hpke::single_shot_seal::<A, H, K>(
         &hpke::OpModeS::Base,
         &pk,
         root.as_bytes(),
         key.as_ref(),
         id.as_bytes(),
-        &mut rand::rng(),
     )
     .ok()
     .context("Cannot wrap key")?;
@@ -157,4 +156,21 @@ pub fn decrypt<T: serde::de::DeserializeOwned>(key: &Key, context: &str, value: 
             .context("Cannot authenticate records")?,
     );
     Ok(serde_json::from_slice(&bytes)?)
+}
+
+#[test]
+fn unlocks_v1_envelope_created_with_hpke_013() -> Result<()> {
+    // Synthetic fixture made before upgrading. Re-sealing here would hide wire changes.
+    let device = Identity([7; 32]);
+    let envelope: Envelope = serde_json::from_str(
+        r#"{
+            "recipient":"QZo0i4NEjQl-rXKxpCDwHZy-CHxQCSwL24K0qiE4bEE",
+            "enc":"WN8p9slnX3BGGxcdOAYLHOX1sJjTt8RhQhDUtAWUZxc",
+            "sealed":"emXnBJX7Qd7r3nvoPUxx71UBMpjYXCho0IJlf2LEaz0OwHFSL91gvLoIEnMepHV1"
+        }"#,
+    )?;
+    assert_eq!(device.recipient(), envelope.recipient);
+    assert_eq!(*device.unlock("fixture-v1", &envelope)?, [9; 32]);
+    assert!(device.unlock("another-root", &envelope).is_err());
+    Ok(())
 }

@@ -159,17 +159,25 @@ pub(super) fn password_field(
     })
 }
 
+pub(super) struct EditorSeed<'a> {
+    pub host: Option<&'a Host>,
+    pub group: Option<&'a str>,
+    pub password: &'a str,
+    pub telnet_password: &'a str,
+    pub ssh_port: Option<u16>,
+    pub tags: Vec<String>,
+}
+
 impl Editor {
-    pub(super) fn new(
-        host: Option<&Host>,
-        group: Option<&str>,
-        password: &str,
-        telnet_password: &str,
-        ssh_port: Option<u16>,
-        tags: Vec<String>,
-        w: &mut Window,
-        cx: &mut Context<HostsPage>,
-    ) -> Self {
+    pub(super) fn new(seed: EditorSeed<'_>, w: &mut Window, cx: &mut Context<HostsPage>) -> Self {
+        let EditorSeed {
+            host,
+            group,
+            password,
+            telnet_password,
+            ssh_port,
+            tags,
+        } = seed;
         let authentication =
             host.map_or(Authentication::Password, |h| h.profile.target.auth.clone());
         let show_password = authentication == Authentication::Password || !password.is_empty();

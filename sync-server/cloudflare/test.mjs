@@ -12,16 +12,16 @@ const port = 15000 + Math.floor(Math.random() * 30000);
 const origin = "http://127.0.0.1:" + port;
 const token = randomBytes(32).toString("base64url");
 const digest = createHash("sha256").update(token).digest("base64url");
-const cli = ["--yes", "wrangler@4.173.1"];
+const cli = ["node_modules/wrangler/bin/wrangler.js"];
 const local = ["--local", "--persist-to", dir];
 process.env.WRANGLER_SEND_METRICS = "false";
 process.env.WRANGLER_HIDE_BANNER = "true";
 const d1 = (...args) =>
-  execFileSync("npx", [...cli, "d1", ...args, ...local], { encoding: "utf8" });
+  execFileSync(process.execPath, [...cli, "d1", ...args, ...local], { encoding: "utf8" });
 d1("migrations", "apply", "DB");
 d1("execute", "DB", "--command", `INSERT INTO setup VALUES(1,'${digest}',unixepoch()+900)`);
 const worker = spawn(
-  "npx",
+  process.execPath,
   [
     ...cli,
     "dev",

@@ -1,3 +1,37 @@
+[Terust](README.md) · English · [简体中文](#安全说明)
+
+# Security
+
+## Report a vulnerability
+
+If private reporting is enabled, select **Security → Report a vulnerability**. Otherwise ask for a private contact channel without describing the vulnerability in public. Include the revision, platform, expected behavior and a minimal reproduction with fictional data.
+
+Never attach a vault, private key, full client configuration, pairing invitation, recovery code, raw session transcript or unreviewed screenshot. Revoke or rotate exposed credentials promptly. Deleting a file from the latest commit does not remove it from older revisions.
+
+## Local data and integrations
+
+- Verify SSH fingerprints independently. Start each agent with the narrowest necessary [host and file permissions](docs/mcp.en.md#grant-access). Tool results may reach the agent's provider.
+- Back up data separately from the recovery code. Compare device IDs on both screens. Use a separate [Worker and D1 instance](docs/sync.md) for each person's vault. Keep deployment-specific values in the ignored `wrangler.local.jsonc`.
+- Review saved snippets and terminal output before sharing diagnostics. Snippets can sync even when credential sync is disabled. The sync protocol has not had an independent audit.
+
+## Dependency checks
+
+From a clean checkout with Rust 1.100.0 and Node.js 24, run the following checks. CI also scans Git history, checks workflows and repeats dependency scans weekly.
+
+```sh
+cargo install cargo-audit --locked --version 0.23.0
+node scripts/check-dependencies.mjs
+npm audit --prefix sync-server/cloudflare --include=dev --ignore-scripts --audit-level=moderate
+```
+
+Vulnerabilities, yanked crates, unreviewed RustSec soundness warnings and moderate or higher npm findings fail the checks. Unmaintained crates remain visible for review. Only the two documented [git2 test warnings](#依赖审计) are allowed for git2 0.20.4. The Apple Silicon macOS normal and build dependency graph must exclude git2.
+
+After changing Cargo.lock, run `node scripts/check-dependencies.mjs --print-inventory` and check each change against [THIRD_PARTY.md](THIRD_PARTY.md). Use `npm ci --ignore-scripts` in `sync-server/cloudflare` to test locked Worker dependencies. Run the [pre-publication checks](#源码发布前) on a clean checkout. Gitleaks cannot inspect the text in a screenshot.
+
+---
+
+[返回 Terust](README.zh-CN.md) · [English](#security) · 简体中文
+
 # 安全说明
 
 ## 报告问题
@@ -12,6 +46,21 @@
 - 通过独立渠道核对 SSH 主机指纹。仅向可信 Agent 授予必要的主机、文件和日志权限。详见[MCP 权限](docs/mcp.md)。
 - Snippets 和终端输出可能包含敏感数据。分享脚本、启用日志或同步前先检查内容。
 - 怀疑令牌或密钥泄露时，先撤销或轮换相关凭据，再排查副本和使用记录。只从最新提交删除文件无法清除旧历史。
+
+## 依赖审计
+
+在仓库根目录使用 Rust 1.100.0、Node.js 24 和 cargo-audit 0.23.0 执行以下检查。CI 每周重新拉取 RustSec 公告，检查 Cargo.lock、npm 锁文件和 Git 历史。Dependabot 每周检查 Cargo、npm 与 GitHub Actions 的可用更新。
+
+```sh
+cargo install cargo-audit --locked --version 0.23.0
+node scripts/check-dependencies.mjs
+npm audit --prefix sync-server/cloudflare --include=dev --ignore-scripts --audit-level=moderate
+```
+
+- RustSec 漏洞、撤回版本和未评估的健全性警告会使检查失败。停止维护的包会逐条显示，需评估替换路径。npm 中危及以上问题会使检查失败。
+- GPUI 0.2.2 的测试功能依赖 git2 0.20.4。仅允许该版本的 [RUSTSEC-2026-0183](https://rustsec.org/advisories/RUSTSEC-2026-0183.html) 与 [RUSTSEC-2026-0184](https://rustsec.org/advisories/RUSTSEC-2026-0184.html) 测试依赖提示。脚本同时检查 Apple Silicon macOS 的常规与构建依赖，发现 git2 即失败。升级 GPUI 时请复查此例外。
+- 更新 Cargo.lock 后，运行 `node scripts/check-dependencies.mjs --print-inventory` 查看清单。检查每个新增包的来源和许可，同步更新 THIRD_PARTY.md 的行数与内容。
+- 同步服务的安装和回归使用 `npm ci --ignore-scripts`。更新 Wrangler 时请同时评估其间接依赖、完整性哈希和本地双设备测试结果。
 
 ## 源码发布前
 

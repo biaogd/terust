@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { checkPrivatePaths, checkVersion, checksums } from "./release.mjs";
+import { sourceFile } from "./release-sources.mjs";
+
+test("Cargo version, tag and build number must agree", () => {
+  for (const v of ["0.1.0", "12.3.4", "1.0.0-rc.2", "0.2.0-beta.1", "1.2.3-alpha.4"]) {
+    checkVersion(v, "v" + v, "9999");
+  }
+  for (const bad of ["latest", "0.1", "1.0.0+local", "01.1.0", "0.1.0/other", "1.0.0-rc.0"]) {
+    assert.throws(() => checkVersion(bad, "v" + bad, "1"));
+  }
+  for (const tag of ["v0.1.1", "0.1.0", "v0.1.0-beta.3", "v0.1.0/../../x"]) {
+    assert.throws(() => checkVersion("0.1.0", tag, "1"));
+  }
+  for (const bad of ["", "0", "01", "1.0", "10000", " 10"]) {
+    assert.throws(() => checkVersion("0.1.0", "v0.1.0", bad));
+  }
+});
+
+test("source archive has no implicit inclusion of private or generated files", () => {
+  for (const file of ["Cargo.lock", "apps/desktop/src/main.rs", "crates/vault/migrations/026_recent_connections.sql",
+    "docs/screenshots/terminal.jpg", "sync-server/cloudflare/wrangler.jsonc", "releases/v0.1.0.md",
+    ".github/workflows/release.yml", "scripts/release.test.mjs"]) {
+    assert.ok(sourceFile(file), file);
+  }
+  for (const file of [".git/config", ".env", "Setup.txt", "id_ed25519", "certificate.p12", "keys/AuthKey.p8",
+    "docs/screenshots/private.jpg", "docs/parity/session.png", "docs/acceptance/mcp.md", "docs/private/data.md",
+    "sync-server/cloudflare/wrangler.local.jsonc", "sync-server/cloudflare/.dev.vars", "target/release/terust",
+    "apps/desktop/src/../secrets.rs", "apps/desktop/src/.hidden.rs", "apps/desktop/src//invalid.rs"]) {
+    assert.equal(sourceFile(file), false, file);
+  }
+});
+
+test("embedded home or checkout paths stop packaging", () => {
+  checkPrivatePaths(Buffer.from("/terust/crates/vault"), ["/example/home"]);
+  assert.throws(() => checkPrivatePaths(Buffer.from("x\0/example/home/build"), ["/example/home"]));
+});
+
+test("checksums cover assets, detect tampering and cannot be silently replaced", t => {
+  const dir = mkdtempSync(join(tmpdir(), "terust-release-test-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "b.dmg"), "payload");
+  writeFileSync(join(dir, "a.txt"), "hello");
+  checksums(dir);
+  assert.deepEqual(readFileSync(join(dir, "SHA256SUMS"), "utf8").trim().split("\n")
+    .map(row => row.slice(66)), ["a.txt", "b.dmg"]);
+  assert.throws(() => checksums(dir));
+  writeFileSync(join(dir, "b.dmg"), "changed");
+  const verify = spawnSync("shasum", ["-a", "256", "-c", "SHA256SUMS"], { cwd: dir });
+  assert.equal(verify.status, 1);
+});
+
+test("signing helper refuses to touch a local keychain outside the tag job", () => {
+  const r = spawnSync("bash", ["scripts/sign-macos.sh"], { env: { PATH: process.env.PATH } });
+  assert.equal(r.status, 1);
+});
