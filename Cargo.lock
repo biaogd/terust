@@ -7354,7 +7354,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "encoding_rs",
- "nix 0.31.4",
+ "nix 0.32.0",
  "portable-pty",
  "serial2",
  "terust-session",
