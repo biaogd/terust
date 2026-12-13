@@ -119,6 +119,7 @@ impl SshConnection {
         );
         let fingerprint = verifier.fingerprint.clone();
         let routes = verifier.routes.clone();
+        let socket = super::transport::ReadAhead::new(socket, config.window_size);
         let mut client = client::connect_stream(Arc::new(config), socket, verifier).await?;
         auth::authenticate(&mut client, &target, password, events, private_keys).await?;
         let fingerprint = fingerprint
