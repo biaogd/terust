@@ -13,4 +13,4 @@ serial2 = { version = "0.2", features = ["unix"] }
 encoding_rs = "0.8"
 
 [dev-dependencies]
-nix = { version = "0.31", features = ["term"] }
+nix = { version = "0.32", features = ["term"] }
