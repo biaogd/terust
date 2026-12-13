@@ -14,7 +14,7 @@ Open a terminal, move files over SFTP and forward ports from one window. Terust 
 
 ## Install on macOS
 
-For a published release, use the Apple Silicon DMG and verify it with the [installation checklist](docs/release.md#install-and-verify). A filename ending in `-adhoc.dmg` identifies a local preview without Apple notarization. Build from source if a signed release is unavailable.
+Download the Apple Silicon DMG and `SHA256SUMS` from [Terust v0.1.0](https://github.com/biaogd/terust/releases/tag/v0.1.0). Follow the [installation checklist](docs/release.md#install-and-verify) before opening the image. This preview uses an ad hoc signature and has no Apple notarization. If macOS blocks it, you can build from source below.
 
 ## Run from source
 

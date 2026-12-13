@@ -14,7 +14,7 @@
 
 ## 安装 macOS 版本
 
-已发布的 Apple Silicon 版本请按[安装与校验步骤](docs/release.md#安装与校验)核对 DMG。文件名以 `-adhoc.dmg` 结尾的是本地测试包，未经 Apple 公证。没有正式签名的版本时，可从源码构建。
+前往 [Terust v0.1.0](https://github.com/biaogd/terust/releases/tag/v0.1.0) 下载 Apple Silicon 版 DMG 和 `SHA256SUMS`，打开镜像前请按[安装与校验步骤](docs/release.md#安装与校验)核对文件。此预览版采用临时签名，未经 Apple 公证。如果 macOS 阻止打开，可按下方步骤从源码构建。
 
 ## 从源码运行
 

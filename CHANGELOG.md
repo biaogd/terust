@@ -1,8 +1,8 @@
 [Terust](README.md) · [简体中文](#中文版)
 
-# Terust 0.1.0 · Development
+# Terust 0.1.0 · First preview · 2026-12-13
 
-Tested on Apple Silicon macOS. Build from source using the [desktop guide](docs/guide.md).
+The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includes an Apple Silicon DMG with an ad hoc signature and no Apple notarization. See the [desktop guide](docs/guide.md) to build from source.
 
 - Open SSH sessions, organize hosts and groups, transfer files and use local, remote or dynamic forwarding.
 - Keep data on this Mac or pair devices through a personal Cloudflare Worker and D1 database.
@@ -12,9 +12,9 @@ Tested on Apple Silicon macOS. Build from source using the [desktop guide](docs/
 
 ## 中文版
 
-**Terust 0.1.0 开发版**
+**Terust 0.1.0 首个预览版 · 2026-12-13**
 
-当前验证平台为 Apple Silicon macOS。
+[首个版本](https://github.com/biaogd/terust/releases/tag/v0.1.0)提供 Apple Silicon 版 DMG，采用临时签名，未经 Apple 公证。也可以按[桌面指南](docs/guide.zh-CN.md)从源码构建。
 
 - 可以分组管理 SSH 主机，在终端和 SFTP 间切换，使用本地、远程及动态端口转发。
 - 默认将数据保存在本机。个人同步需要自托管 Cloudflare Worker 和 D1，每个实例供一个人的设备配对。
