@@ -628,7 +628,7 @@ The table lists **903 external Rust package versions** resolved from `Cargo.lock
 | [serde_urlencoded](https://crates.io/crates/serde_urlencoded/0.7.1) | 0.7.1 | `MIT/Apache-2.0` |
 | [serde_yaml](https://crates.io/crates/serde_yaml/0.9.34+deprecated) | 0.9.34+deprecated | `MIT OR Apache-2.0` |
 | [serdect](https://crates.io/crates/serdect/0.4.3) | 0.4.3 | `Apache-2.0 OR MIT` |
-| [serial2](https://crates.io/crates/serial2/0.2.39) | 0.2.39 | `BSD-2-Clause OR Apache-2.0` |
+| [serial2](https://crates.io/crates/serial2/0.2.40) | 0.2.40 | `BSD-2-Clause OR Apache-2.0` |
 | [sha1](https://crates.io/crates/sha1/0.11.0) | 0.11.0 | `MIT OR Apache-2.0` |
 | [sha1_smol](https://crates.io/crates/sha1_smol/1.0.1) | 1.0.1 | `BSD-3-Clause` |
 | [sha2](https://crates.io/crates/sha2/0.10.9) | 0.10.9 | `MIT OR Apache-2.0` |
