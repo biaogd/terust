@@ -7351,7 +7351,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-channel 2.5.0",
- "base64 0.22.1",
+ "base64 0.23.1",
  "ring",
  "serde",
  "serde_json",
@@ -7441,7 +7441,7 @@ name = "terust-sync"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chacha20poly1305 0.10.1",
  "hpke",
  "rand 0.9.5",
