@@ -805,15 +805,26 @@ async fn local_shell_respects_selected_terminal_emulation() -> Result<()> {
 }
 
 async fn exercise_shell(session: &Session) -> Result<()> {
+    // Wait until the shell has finished restoring the terminal after Vim
+    // and is inside the same foreground command that will query its size.
+    session.send(SessionCommand::Write(
+        b"printf 'RESIZE_%s\\n' READY; read -r input; printf 'RESULT=%s/%s\\n' \"$input\" 42; stty size; exit 7\r".to_vec(),
+    ))?;
+    let mut bytes = Vec::new();
+    let marker = b"RESIZE_READY";
+    while !bytes.windows(marker.len()).any(|s| s == marker) {
+        match next(session).await? {
+            Event::Data(chunk) => bytes.extend(chunk),
+            Event::Finished(status) => anyhow::bail!("Shell ended before resize: {status:?}"),
+            _ => {}
+        }
+        ensure!(bytes.len() < 65536, "Unexpected shell output before resize");
+    }
     session.send(SessionCommand::Resize {
         columns: 91,
         rows: 33,
     })?;
-    // The expected marker never appears as a literal in the echoed command.
-    session.send(SessionCommand::Write(
-        b"printf 'RESULT=%s/%s\\n' ready 42; stty size; exit 7\r".to_vec(),
-    ))?;
-    let mut bytes = Vec::new();
+    session.send(SessionCommand::Write(b"ready\r".to_vec()))?;
     loop {
         match next(session).await? {
             Event::Data(chunk) => bytes.extend(chunk),

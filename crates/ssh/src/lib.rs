@@ -5,6 +5,7 @@ pub mod forwarding;
 mod keys;
 pub mod sftp;
 mod shell;
+mod transport;
 
 use anyhow::{Context, Result};
 use async_channel::Sender;
