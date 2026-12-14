@@ -219,6 +219,14 @@ const MONO_FALLBACKS: &[&str] = &["Consolas", "Cascadia Mono", "Cascadia Code", 
 #[cfg(not(any(target_os = "linux", windows)))]
 const MONO_FALLBACKS: &[&str] = &["Menlo", "Monaco", "PT Mono", "Courier New", "Courier"];
 
+pub(crate) const UI_MONO: &str = MONO_FALLBACKS[0];
+
+pub(crate) const META_LABEL: &str = if cfg!(target_os = "macos") {
+    "Use Option as Meta key"
+} else {
+    "Use Alt as Meta key"
+};
+
 pub(crate) fn resolve_font_family(requested: &str, cx: &App) -> String {
     resolve_installed(requested, &cx.text_system().all_font_names())
 }

@@ -690,7 +690,7 @@ impl FileBrowser {
             return;
         }
         let key = event.keystroke.key.as_str();
-        let platform = event.keystroke.modifiers.platform;
+        let platform = event.keystroke.modifiers == Modifiers::secondary_key();
         if platform && key == "a" {
             self.select_all_on(side, cx);
             cx.stop_propagation();
@@ -701,7 +701,7 @@ impl FileBrowser {
             cx.stop_propagation();
             return;
         }
-        if (platform && key == "backspace") || key == "delete" {
+        if (cfg!(target_os = "macos") && platform && key == "backspace") || key == "delete" {
             self.start_delete_selected(side, w, cx);
             cx.stop_propagation();
             return;

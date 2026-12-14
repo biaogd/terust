@@ -592,7 +592,7 @@ impl SnippetLibrary {
                         if e.click_count() == 2 {
                             s.activate(key, w, cx)
                         } else {
-                            s.select(key, e.modifiers().platform || e.modifiers().shift, w, cx)
+                            s.select(key, e.modifiers().secondary() || e.modifiers().shift, w, cx)
                         }
                     }))
                     .on_mouse_down(
@@ -764,7 +764,7 @@ impl SnippetLibrary {
                         .w_full()
                         .min_w_0()
                         .text_size(px(12.))
-                        .font_family("Menlo")
+                        .font_family(crate::terminal::themes::UI_MONO)
                         .overflow_hidden()
                         .when(!open, |s| s.whitespace_nowrap())
                         .child(preview),

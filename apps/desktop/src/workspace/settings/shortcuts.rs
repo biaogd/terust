@@ -2,15 +2,33 @@ use super::*;
 use gpui_component::input;
 use preferences::Profile;
 
+const PLATFORM: &str = if cfg!(windows) {
+    "Win"
+} else if cfg!(target_os = "linux") {
+    "Super"
+} else {
+    "⌘"
+};
+const ALT: &str = if cfg!(target_os = "macos") {
+    "⌥"
+} else {
+    "Alt"
+};
+const SHIFT: &str = if cfg!(target_os = "macos") {
+    "⇧"
+} else {
+    "Shift"
+};
+
 // IDs remain stable when display labels change.
 const KEYS: &[(&str, &str, &str, &str)] = &[
     ("copy", "Copy from Terminal", "cmd-c", "ctrl-shift-c"),
     ("paste", "Paste to Terminal", "cmd-v", "ctrl-shift-v"),
     ("select", "Select All in Terminal", "cmd-a", "ctrl-shift-a"),
     ("hosts", "Open Hosts Page", "", ""),
-    ("new-tab", "New Tab", "cmd-t", ""),
-    ("palette", "Command Palette", "cmd-k", ""),
-    ("jump", "Jump To", "cmd-j", ""),
+    ("new-tab", "New Tab", "cmd-t", "ctrl-shift-t"),
+    ("palette", "Command Palette", "cmd-k", "ctrl-shift-k"),
+    ("jump", "Jump To", "cmd-j", "ctrl-shift-j"),
     ("local", "Open Local Terminal", "cmd-l", "ctrl-shift-l"),
     (
         "serial",
@@ -34,7 +52,8 @@ fn binding<'a>(p: &'a Preferences, id: &str) -> &'a str {
     if let Some(custom) = p.bindings.get(&format!("{:?}/{id}", p.profile)) {
         return custom;
     }
-    KEYS.iter()
+    let default = KEYS
+        .iter()
         .find(|entry| entry.0 == id)
         .map(|entry| {
             if p.profile == Profile::Mac {
@@ -43,7 +62,16 @@ fn binding<'a>(p: &'a Preferences, id: &str) -> &'a str {
                 entry.3
             }
         })
-        .unwrap_or("")
+        .unwrap_or("");
+    // An existing PC user may already have assigned one of the new defaults.
+    if p.profile == Profile::Pc
+        && p.bindings
+            .iter()
+            .any(|(name, key)| name.starts_with("Pc/") && key == default)
+    {
+        return "";
+    }
+    default
 }
 fn stroke(s: &str) -> Option<Keystroke> {
     if s.is_empty() {
@@ -73,10 +101,10 @@ pub(in crate::workspace) fn shortcut_hint(id: &str, cx: &App) -> String {
     };
     let m = key.modifiers;
     [
-        (m.platform, "⌘"),
+        (m.platform, PLATFORM),
         (m.control, "Ctrl"),
-        (m.alt, "⌥"),
-        (m.shift, "⇧"),
+        (m.alt, ALT),
+        (m.shift, SHIFT),
         (true, key.key.as_str()),
     ]
     .into_iter()
@@ -91,9 +119,9 @@ fn keycaps(p: Colors, key: &str) -> Div {
     };
     let mut caps = row().gap(px(9.));
     for (show, label) in [
-        (k.modifiers.platform, "⌘"),
+        (k.modifiers.platform, PLATFORM),
         (k.modifiers.control, "CTRL"),
-        (k.modifiers.alt, "⌥"),
+        (k.modifiers.alt, ALT),
         (k.modifiers.shift, "SHIFT"),
         (true, k.key.as_str()),
     ] {
@@ -163,13 +191,13 @@ impl Settings {
                 let mut key = row().gap_2().w(px(210.));
                 for label in [
                     if prefs.profile == Profile::Mac {
-                        "⌘"
+                        PLATFORM
                     } else {
                         "CTRL"
                     },
-                    "⌥",
+                    ALT,
                 ] {
-                    if label == "⌥" && keys != "arrows" {
+                    if label == ALT && keys != "arrows" {
                         continue;
                     }
                     key = key.child(
@@ -253,6 +281,16 @@ impl Settings {
         }
         let disabled = matches!(k.key.as_str(), "backspace" | "delete");
         let prefs = preferences::get(cx);
+        #[cfg(not(target_os = "macos"))]
+        let reserved = [
+            "ctrl-,",
+            "ctrl-shift-n",
+            "ctrl-0",
+            "ctrl-=",
+            "ctrl-+",
+            "ctrl--",
+        ];
+        #[cfg(target_os = "macos")]
         let reserved = [
             "cmd-,",
             "cmd-n",
@@ -275,10 +313,9 @@ impl Settings {
                 && !k.modifiers.alt)
             || (k.modifiers.alt && matches!(k.key.as_str(), "up" | "down" | "left" | "right"));
         if !disabled && ((!k.modifiers.platform && !k.modifiers.control) || conflict) {
-            self.error = Some(
-                "Use a free shortcut with Command or Control. Delete disables it. Esc cancels."
-                    .into(),
-            );
+            self.error = Some(format!(
+                "Use a free shortcut with {PLATFORM} or Ctrl. Delete disables it. Esc cancels."
+            ));
             cx.notify();
             return;
         }
@@ -316,7 +353,10 @@ impl Workspace {
             .context_stack
             .iter()
             .any(|context| context.contains("Input"));
-        let terminal = self.active.is_some() && !self.sftp_visible && self.editing_host.is_none();
+        let terminal = self.active.is_some()
+            && !self.sftp_visible
+            && self.editing_host.is_none()
+            && !self.new_tab_visible();
         let primary = if prefs.profile == Profile::Pc {
             Modifiers {
                 control: true,
@@ -367,9 +407,19 @@ impl Workspace {
             .iter()
             .find(|(id, ..)| permitted(id) && matches_key(key, binding(prefs, id)))
         else {
-            return KEYS
-                .iter()
-                .any(|(id, _, mac, _)| permitted(id) && matches_key(key, mac));
+            if !cfg!(target_os = "macos")
+                && !terminal
+                && self.editing_host.is_none()
+                && matches_key(key, "ctrl-f")
+            {
+                self.find(w, cx);
+                return true;
+            }
+            // Only macOS installs menu equivalents that need suppressing.
+            return cfg!(target_os = "macos")
+                && KEYS
+                    .iter()
+                    .any(|(id, _, mac, _)| permitted(id) && matches_key(key, mac));
         };
         match id {
             "new-tab" => self.new_tab(w, cx),
@@ -443,5 +493,33 @@ impl Workspace {
         if let Some(tab) = tabs.get(index) {
             self.navigate_tab(*tab, w, cx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Preferences, Profile, binding};
+
+    #[test]
+    fn native_defaults_do_not_override_saved_profiles_or_keys() {
+        let fresh: Preferences = serde_json::from_str("{}").unwrap();
+        assert_eq!(
+            fresh.profile,
+            if cfg!(target_os = "macos") {
+                Profile::Mac
+            } else {
+                Profile::Pc
+            }
+        );
+        for (name, expected) in [("Disabled", ""), ("Mac", "cmd-t"), ("Pc", "ctrl-shift-t")] {
+            let p: Preferences =
+                serde_json::from_value(serde_json::json!({"profile":name})).unwrap();
+            assert_eq!(binding(&p, "new-tab"), expected);
+        }
+        let old: Preferences = serde_json::from_str(r#"{"profile":"Pc","bindings":{"Pc/local":"ctrl-shift-t","Pc/jump":"","Mac/local":"cmd-k"}}"#).unwrap();
+        assert_eq!(binding(&old, "new-tab"), "");
+        assert_eq!(binding(&old, "local"), "ctrl-shift-t");
+        assert_eq!(binding(&old, "jump"), "");
+        assert_eq!(binding(&old, "palette"), "ctrl-shift-k");
     }
 }

@@ -269,6 +269,10 @@ fn global_appearance_updates_open_pages_without_resetting_the_editor(cx: &mut Te
     });
 }
 
+pub(super) fn native_key(mac: &'static str, pc: &'static str) -> &'static str {
+    if cfg!(target_os = "macos") { mac } else { pc }
+}
+
 #[gpui::test]
 fn mac_menu_routes_commands_to_focused_page_and_terminal(cx: &mut TestAppContext) {
     use crate::{
@@ -282,6 +286,11 @@ fn mac_menu_routes_commands_to_focused_page_and_terminal(cx: &mut TestAppContext
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let ssh = SshClient::new(runtime.handle().clone(), Arc::new(vault.clone()));
     cx.update(gpui_component::init);
+    // Also exercise explicitly saved Mac profiles on Windows and Linux.
+    vault
+        .save_desktop_preferences(r#"{"profile":"Mac"}"#)
+        .unwrap();
+    cx.update(|cx| crate::preferences::install(vault.clone(), cx));
     cx.update(menus::install);
     let mut other = None;
     cx.add_window(|w, cx| {
@@ -322,7 +331,7 @@ fn mac_menu_routes_commands_to_focused_page_and_terminal(cx: &mut TestAppContext
     assert_eq!(font(w), original + 1);
     w.dispatch_action(menus::Decrease);
     assert_eq!(font(w), original);
-    w.simulate_keystrokes("cmd-=");
+    w.simulate_keystrokes("secondary-=");
     assert_eq!(font(w), original + 1);
     w.dispatch_action(menus::Reset);
     assert_eq!(font(w), original);
@@ -430,7 +439,7 @@ fn mac_menu_routes_commands_to_focused_page_and_terminal(cx: &mut TestAppContext
         );
         assert_eq!(view.read(cx).effective_font_size(), original + 1);
     });
-    panel.simulate_keystrokes("cmd-w");
+    panel.simulate_keystrokes("secondary-w");
     panel.run_until_parked();
     assert_eq!(cx.windows().len(), 2);
     let mut main = gpui::VisualTestContext::from_window(
@@ -460,6 +469,106 @@ fn mac_menu_routes_commands_to_focused_page_and_terminal(cx: &mut TestAppContext
         assert!(!prefs.reconnect && prefs.bell);
         assert_eq!(prefs.bindings["Mac/serial"], recorded);
     });
+}
+
+#[gpui::test]
+fn pc_shortcuts_keep_control_bytes_and_clipboard_separate(cx: &mut TestAppContext) {
+    use crate::{
+        menus, preferences,
+        terminal::{SessionKind, Terminal},
+    };
+    use gpui::{ClipboardItem, Focusable, px, size};
+    use terust_session::{Command, Event};
+    let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let ssh = SshClient::new(runtime.handle().clone(), Arc::new(vault.clone()));
+    cx.update(gpui_component::init);
+    cx.update(|cx| {
+        preferences::install(vault.clone(), cx);
+        preferences::change(cx, |p| p.profile = preferences::Profile::Pc).unwrap();
+        menus::install(cx);
+    });
+    let (session, backend) = terust_session::channel();
+    let mut active = None;
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let hosts = cx.new(|cx| HostsPage::new(vault.clone(), vec![], vec![], w, cx));
+        let t = cx.new(|cx| Terminal::new(session, "QA".into(), SessionKind::Local, w, cx));
+        active = Some(t.clone());
+        let view = cx.new(|cx| {
+            let mut ws = Workspace::new(hosts, ssh, w, cx);
+            ws.tabs.push(("QA".into(), t.clone()));
+            ws.activate(Some(t), w, cx);
+            ws
+        });
+        menus::register(&view, w, cx);
+        Root::new(view, w, cx)
+    });
+    let t = active.unwrap();
+    w.simulate_resize(size(px(960.), px(640.)));
+    backend
+        .events
+        .try_send(Event::Data(b"copy test".to_vec()))
+        .unwrap();
+    w.run_until_parked();
+    let written = || {
+        std::iter::from_fn(|| backend.commands.try_recv().ok())
+            .filter_map(|c| match c {
+                Command::Write(bytes) => Some(bytes),
+                _ => None,
+            })
+            .flatten()
+            .collect::<Vec<_>>()
+    };
+    w.simulate_keystrokes("ctrl-c ctrl-d ctrl-f ctrl-l ctrl-n ctrl-q ctrl-v ctrl-w ctrl-z");
+    w.run_until_parked();
+    assert_eq!(written(), [3, 4, 6, 12, 14, 17, 22, 23, 26]);
+    w.simulate_keystrokes("ctrl-shift-a ctrl-shift-c");
+    w.run_until_parked();
+    w.update(|_, cx| {
+        assert_eq!(
+            cx.read_from_clipboard().unwrap().text().unwrap().trim(),
+            "copy test"
+        );
+        cx.write_to_clipboard(ClipboardItem::new_string("paste test".into()));
+    });
+    w.simulate_keystrokes("ctrl-shift-v");
+    w.run_until_parked();
+    assert_eq!(written(), b"paste test");
+    w.simulate_keystrokes("ctrl-shift-f");
+    w.run_until_parked();
+    w.update(|w, cx| assert!(t.read(cx).search.focus_handle(cx).is_focused(w)));
+    w.simulate_keystrokes("secondary-v");
+    w.run_until_parked();
+    w.update(|_, cx| assert_eq!(t.read(cx).search.read(cx).value(), "paste test"));
+    assert!(written().is_empty());
+    w.simulate_keystrokes("escape ctrl-shift-t");
+    w.run_until_parked();
+    assert_eq!(w.window_title().as_deref(), Some("Terust - New Tab"));
+    w.simulate_keystrokes("ctrl-shift-tab");
+    w.run_until_parked();
+    assert_eq!(w.window_title().as_deref(), Some("Terust - QA"));
+    w.simulate_keystrokes("ctrl-tab");
+    w.run_until_parked();
+    assert_eq!(w.window_title().as_deref(), Some("Terust - New Tab"));
+    w.simulate_keystrokes("ctrl-shift-w");
+    w.run_until_parked();
+    assert_eq!(w.window_title().as_deref(), Some("Terust - QA"));
+    assert!(written().is_empty());
+    w.update(|_, cx| {
+        preferences::change(cx, |p| p.profile = preferences::Profile::Disabled).unwrap()
+    });
+    w.simulate_keystrokes("ctrl-shift-t");
+    w.run_until_parked();
+    assert_eq!(w.window_title().as_deref(), Some("Terust - QA"));
+    if !cfg!(target_os = "macos") {
+        let button = w.debug_bounds("open-settings").unwrap();
+        w.simulate_click(button.center(), Modifiers::default());
+        w.run_until_parked();
+        w.update(|_, cx| assert_eq!(cx.windows().len(), 2));
+    }
+    w.simulate_keystrokes("secondary-,");
+    w.run_until_parked();
+    w.update(|_, cx| assert_eq!(cx.windows().len(), 2));
 }
 
 #[gpui::test]
@@ -515,7 +624,7 @@ fn terminal_find_uses_scrollback_without_sending_keys_to_shell(cx: &mut TestAppC
         })
     };
     let original = input_colors(w);
-    w.simulate_keystrokes("cmd-f");
+    w.simulate_keystrokes(native_key("cmd-f", "ctrl-shift-f"));
     w.run_until_parked();
     assert_eq!(
         w.debug_bounds("terminal-tools").unwrap().size,
@@ -552,7 +661,7 @@ fn terminal_find_uses_scrollback_without_sending_keys_to_shell(cx: &mut TestAppC
     assert_eq!(resize(), None);
     click(w, "terminal-tools-toggle");
     assert_eq!(resize(), Some((157, 41)));
-    w.simulate_keystrokes("cmd-f");
+    w.simulate_keystrokes(native_key("cmd-f", "ctrl-shift-f"));
     w.run_until_parked();
     w.update(|_, cx| assert_eq!(active.read(cx).search.read(cx).value(), "probe-one"));
     w.simulate_input("missing");
@@ -570,7 +679,7 @@ fn terminal_find_uses_scrollback_without_sending_keys_to_shell(cx: &mut TestAppC
     assert_eq!(typed, b"ok");
 
     click(w, "session-tab-1");
-    w.simulate_keystrokes("cmd-f");
+    w.simulate_keystrokes(native_key("cmd-f", "ctrl-shift-f"));
     w.run_until_parked();
     w.simulate_input("second");
     w.update(|_, cx| assert_eq!(active.read(cx).search.read(cx).value(), "missing"));
@@ -579,7 +688,7 @@ fn terminal_find_uses_scrollback_without_sending_keys_to_shell(cx: &mut TestAppC
             .all(|command| matches!(command, Command::Resize { .. }))
     );
     click(w, "session-tab-0");
-    w.simulate_keystrokes("cmd-f");
+    w.simulate_keystrokes(native_key("cmd-f", "ctrl-shift-f"));
     w.run_until_parked();
     w.update(|w, cx| {
         assert_eq!(active.read(cx).search.read(cx).value(), "missing");
@@ -733,7 +842,7 @@ fn dragging_a_tab_into_a_horizontal_split_preserves_both_sessions(cx: &mut TestA
     w.simulate_click(split_tab, Modifiers::default());
     w.run_until_parked();
     w.update(|_, cx| assert_eq!(workspace.read(cx).active.as_ref(), Some(&second)));
-    w.simulate_keystrokes("cmd-w");
+    w.simulate_keystrokes(native_key("cmd-w", "ctrl-shift-w"));
     w.run_until_parked();
     w.update(|_, cx| {
         let view = workspace.read(cx);
@@ -811,7 +920,7 @@ fn opening_sftp_keeps_the_current_terminal_open(cx: &mut TestAppContext) {
         assert!(view.sftp_visible && view.active.is_some());
         assert_eq!(view.tabs.len(), 1);
     });
-    w.simulate_keystrokes("cmd-w");
+    w.simulate_keystrokes(native_key("cmd-w", "ctrl-shift-w"));
     w.run_until_parked();
     w.update(|_, cx| {
         let view = workspace.read(cx);
@@ -1383,7 +1492,7 @@ fn sftp_file_actions_handle_copy_conflicts_and_tab_switches(cx: &mut TestAppCont
     });
     wait_local(w, Side::Left, &sorted_local);
     assert!(wait(w, "sftp-left-entry-1").y < wait(w, "sftp-left-entry-0").y);
-    w.simulate_keystrokes("cmd-w");
+    w.simulate_keystrokes(native_key("cmd-w", "ctrl-shift-w"));
     w.run_until_parked();
     click(w, "sftp-tab");
     let reopened = w.update(|_, cx| workspace.read(cx).sftp.clone().unwrap());
@@ -1651,9 +1760,9 @@ fn sftp_drag_and_drop_context_menu_permissions_and_shortcuts(cx: &mut TestAppCon
         !right_dir.join("created-dir").exists()
     });
 
-    // 6. Multi-selection & keyboard shortcuts: Cmd+A selects all, Escape clears, Backspace goes up.
+    // 6. Multi-selection & keyboard shortcuts: Select All selects all, Escape clears, Backspace goes up.
     click(w, "sftp-left-entry-0");
-    w.simulate_keystrokes("cmd-a");
+    w.simulate_keystrokes("secondary-a");
     w.run_until_parked();
     assert_eq!(
         w.update(|_, cx| browser.read(cx).local_selected_count(Side::Left)),
@@ -1756,7 +1865,7 @@ fn host_form_keeps_keyboard_navigation_and_uses_explicit_connect(cx: &mut TestAp
         "viewport {viewport:?}, password {password:?}"
     );
 
-    w.simulate_keystrokes("cmd-enter");
+    w.simulate_keystrokes("secondary-enter");
     assert!(vault.hosts().unwrap().is_empty());
     let connect = w.debug_bounds("editor-connect").unwrap().center();
     w.simulate_click(connect, Modifiers::default());
@@ -1773,10 +1882,10 @@ fn host_form_keeps_keyboard_navigation_and_uses_explicit_connect(cx: &mut TestAp
         "fixture-password"
     );
 
-    w.simulate_keystrokes("cmd-w e");
+    w.simulate_keystrokes(native_key("cmd-w e", "ctrl-shift-w e"));
     w.run_until_parked();
     assert!(w.debug_bounds("editor").is_some());
-    w.simulate_keystrokes("cmd-w");
+    w.simulate_keystrokes("secondary-w");
     w.run_until_parked();
     w.update(|w, cx| {
         let view = workspace.read(cx);

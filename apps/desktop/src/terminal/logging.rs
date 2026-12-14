@@ -88,7 +88,8 @@ impl Terminal {
             account: terust_platform::local_user().unwrap_or_else(|| "Personal".into()),
             device: std::env::var("HOSTNAME")
                 .or_else(|_| std::env::var("HOST"))
-                .unwrap_or_else(|_| "This Mac".into()),
+                .or_else(|_| std::env::var("COMPUTERNAME"))
+                .unwrap_or_else(|_| "This device".into()),
             host: if self.activity.host.is_empty() {
                 self.title.clone()
             } else {

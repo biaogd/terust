@@ -187,6 +187,15 @@ fn main_window(
 
 pub fn install(cx: &mut App) {
     cx.set_global(Windows::default());
+    #[cfg(not(target_os = "macos"))]
+    cx.bind_keys([
+        KeyBinding::new("ctrl-,", Settings, None),
+        KeyBinding::new("ctrl-=", Increase, Some("Terminal")),
+        KeyBinding::new("ctrl-+", Increase, Some("Terminal")),
+        KeyBinding::new("ctrl--", Decrease, Some("Terminal")),
+        KeyBinding::new("ctrl-0", Reset, Some("Terminal")),
+    ]);
+    #[cfg(target_os = "macos")]
     cx.bind_keys([
         KeyBinding::new("cmd-,", Settings, None),
         KeyBinding::new("cmd-h", Hide, None),
@@ -246,6 +255,9 @@ fn open_settings(
 
 fn open_help(cx: &mut App) {
     main_window(cx, |_, w, cx| {
+        #[cfg(not(target_os = "macos"))]
+        let help = "Open Vaults to add an SSH host, then double-click it to connect. Use SFTP to browse files.\n\nOpen Settings with Ctrl+, and select Shortcuts to view or change key bindings. For encrypted sync, choose Settings → Synchronization.";
+        #[cfg(target_os = "macos")]
         let help = concat!(
             "Open Vaults to add an SSH host, then double-click it to connect. ",
             "Use SFTP to browse files.\n\n",

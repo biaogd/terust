@@ -524,7 +524,7 @@ impl Panel {
                     match s.vault.grant_mcp(client, &targets, &policy) {
                         Ok(()) => {
                             s.reload(w, cx);
-                            s.message = Some("Access saved on this Mac.".into());
+                            s.message = Some("Access saved on this device.".into());
                             agents::refresh(cx);
                         }
                         Err(e) => s.error = Some(e.to_string()),
@@ -597,7 +597,7 @@ impl Panel {
                     .rounded(px(8.))
                     .bg(rgb(p.canvas))
                     .p_3()
-                    .font_family("Menlo")
+                    .font_family(crate::terminal::themes::UI_MONO)
                     .text_size(px(12.))
                     .line_height(px(18.))
                     .children(template.lines().map(|line| {
@@ -742,7 +742,7 @@ impl Panel {
                                     .w_full()
                                     .flex_none()
                                     .whitespace_normal()
-                                    .font_family("Menlo"),
+                                    .font_family(crate::terminal::themes::UI_MONO),
                             )
                         });
                 }

@@ -48,7 +48,7 @@ fn missing_note(audit: &Audit, enabled: bool) -> &'static str {
     if enabled {
         "No transcript is available. This activity was not recorded or its log was removed. Earlier output cannot be recovered."
     } else {
-        "No transcript is available. Enable Settings → Logs → Personal to record future commands and output on this Mac."
+        "No transcript is available. Enable Settings → Logs → Personal to record future commands and output on this device."
     }
 }
 
@@ -202,7 +202,7 @@ impl ActivityPage {
         let log = match &detail.transcript {
             Transcript::Recorded(info, text) => log.flex_1().min_h(px(190.))
                 .when(!info.detail.is_empty(), |d| d.child(div().text_color(rgb(p.muted)).w_full().whitespace_normal().child(info.detail.clone())))
-                .child(div().flex_1().min_h_0().font_family("Menlo")
+                .child(div().flex_1().min_h_0().font_family(crate::terminal::themes::UI_MONO)
                     .debug_selector(|| "activity-transcript".into())
                     .child(Input::new(text).disabled(true).appearance(false).h_full())),
             Transcript::Missing => log.flex_none().child(div().debug_selector(|| "activity-no-transcript".into())

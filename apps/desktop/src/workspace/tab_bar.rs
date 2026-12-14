@@ -290,7 +290,13 @@ impl Workspace {
             .pr_2()
             .child(
                 div()
-                    .w(px(if in_terminal { 83. } else { 82. }))
+                    .w(px(if !cfg!(target_os = "macos") {
+                        10.
+                    } else if in_terminal {
+                        83.
+                    } else {
+                        82.
+                    }))
                     .h_full()
                     .flex_shrink_0()
                     .on_mouse_down(MouseButton::Left, |_, w, _| w.start_window_move()),
@@ -318,6 +324,24 @@ impl Workspace {
             )
             .when_some(crate::sync::indicator(cx), |bar, indicator| {
                 bar.child(indicator)
+            })
+            .when(!cfg!(target_os = "macos"), |bar| {
+                bar.child(
+                    row()
+                        .id("open-settings")
+                        .debug_selector(|| "open-settings".into())
+                        .h(px(30.))
+                        .px_3()
+                        .flex_none()
+                        .cursor_pointer()
+                        .rounded_md()
+                        .text_color(rgb(chrome))
+                        .hover(move |s| s.bg(rgb(if in_terminal { p.hover } else { p.active_tab })))
+                        .child("Settings")
+                        .on_click(|_, w, cx| {
+                            w.dispatch_action(Box::new(crate::menus::Settings), cx)
+                        }),
+                )
             })
             .when(self.active.is_some() && !self.sftp_visible, |bar| {
                 bar.child(

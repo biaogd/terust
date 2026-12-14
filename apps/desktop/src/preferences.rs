@@ -48,8 +48,9 @@ impl Emulation {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Profile {
     Disabled,
-    #[default]
+    #[cfg_attr(target_os = "macos", default)]
     Mac,
+    #[cfg_attr(not(target_os = "macos"), default)]
     Pc,
 }
 
@@ -81,7 +82,7 @@ impl Default for Preferences {
             autocomplete: false,
             history: false,
             logs: false,
-            profile: Profile::Mac,
+            profile: Profile::default(),
             bindings: BTreeMap::new(),
             associations: BTreeMap::new(),
         }

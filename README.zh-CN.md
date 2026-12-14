@@ -47,7 +47,7 @@ open target/release/Terust.app
 cargo run --locked -p terust
 ```
 
-从 Hosts 工具栏点 **Terminal** 打开本地 ConPTY 终端，默认使用 `ComSpec` 指定的 Shell。Vault 位于 `%LOCALAPPDATA%\Terust`，通过当前 Windows 账户的 DPAPI 保护设备密钥。换电脑时请用同步配对。SFTP 保留远端 Unix 权限编辑，本地禁用 Unix 权限编辑，并拒绝无法安全保存到 Windows 的文件名。安装包和平台默认快捷键适配仍在计划中。
+从 Hosts 工具栏点 **Terminal** 打开本地 ConPTY 终端，默认使用 `ComSpec` 指定的 Shell。Vault 位于 `%LOCALAPPDATA%\Terust`，通过当前 Windows 账户的 DPAPI 保护设备密钥。换电脑时请用同步配对。SFTP 保留远端 Unix 权限编辑，本地禁用 Unix 权限编辑，并拒绝无法安全保存到 Windows 的文件名。Windows 安装包仍在计划中。
 
 ### Linux
 
@@ -56,13 +56,27 @@ Ubuntu 24.04 x86_64 需要 Rust 1.100.0、X11 或 Wayland 桌面会话及可用�
 ```sh
 sudo apt-get install build-essential pkg-config cmake libfontconfig1-dev libxkbcommon-x11-dev \
   libwayland-dev libx11-xcb-dev libssl-dev libvulkan-dev mesa-vulkan-drivers \
-  fonts-dejavu-core fonts-noto-cjk gnome-keyring
+  fonts-dejavu-core fonts-noto-cjk gnome-keyring xdg-utils
 cargo run --locked -p terust
 ```
 
-从 Hosts 工具栏点 **Terminal** 打开本地终端。默认快捷键方案里的 ⌘ 在 Linux 上对应 Super 键。如果桌面环境没有拦截，按 **Super+,** 可打开设置。请使用带输入设备的图形桌面会话。未提供输入席位（`wl_seat`）的无头 Wayland 环境可能导致 GPUI 启动时崩溃。
+从 Hosts 工具栏点 **Terminal** 打开本地终端。请使用带输入设备的图形桌面会话。未提供输入席位（`wl_seat`）的无头 Wayland 环境可能导致 GPUI 启动时崩溃。
 
-保存凭据或配对同步前，请先解锁 Secret Service 的默认密钥环。Vault 存放在 `$XDG_DATA_HOME/terust`，通常为 `~/.local/share/terust`。换设备时请通过同步配对，单独复制数据库不包含设备密钥。Linux 安装包和平台默认快捷键适配仍在计划中。
+保存凭据或配对同步前，请先解锁 Secret Service 的默认密钥环。Vault 存放在 `$XDG_DATA_HOME/terust`，通常为 `~/.local/share/terust`。换设备时请通过同步配对，单独复制数据库不包含设备密钥。Linux 安装包仍在计划中。
+
+### Windows 和 Linux 桌面操作
+
+点击标签栏的 **Settings** 或按 `Ctrl+,` 打开设置，用 `Ctrl+W` 关闭设置窗口。新用户默认使用 **PC hotkeys**。已有配置会保留，可在 **Settings → Shortcuts** 切换方案或改键。
+
+| 操作 | 默认快捷键 |
+| --- | --- |
+| 新窗口、新标签、本地终端 | `Ctrl+Shift+N`、`Ctrl+Shift+T`、`Ctrl+Shift+L` |
+| 切换、反向切换、关闭标签 | `Ctrl+Tab`、`Ctrl+Shift+Tab`、`Ctrl+Shift+W` |
+| 命令面板、跳转 | `Ctrl+Shift+K`、`Ctrl+Shift+J` |
+| 终端复制、粘贴、搜索 | `Ctrl+Shift+C`、`Ctrl+Shift+V`、`Ctrl+Shift+F` |
+| 调大、调小、重置终端字号 | `Ctrl+=`、`Ctrl+-`、`Ctrl+0` |
+
+终端中 `Ctrl+C` 仍会发送给 Shell。普通输入框使用 `Ctrl+C` 和 `Ctrl+V`。SFTP 本地面板支持用系统默认应用打开常见文本、图片和 PDF，请在系统设置中更改关联。
 
 ## 日常操作
 

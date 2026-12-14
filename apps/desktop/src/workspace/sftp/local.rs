@@ -35,6 +35,57 @@ pub(super) struct LocalDirectory {
     pub entries: Vec<LocalEntry>,
 }
 
+// System openers can run programs. Limit handoff to regular local documents.
+#[cfg(any(test, not(target_os = "macos")))]
+fn check_document(path: &Path) -> Result<()> {
+    anyhow::ensure!(path.is_absolute(), "Expected a local file path");
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    anyhow::ensure!(
+        matches!(
+            ext.to_ascii_lowercase().as_str(),
+            "txt"
+                | "log"
+                | "md"
+                | "csv"
+                | "json"
+                | "toml"
+                | "yaml"
+                | "yml"
+                | "pdf"
+                | "png"
+                | "jpg"
+                | "jpeg"
+                | "gif"
+                | "webp"
+        ),
+        "Only common text, image and PDF files can be opened here"
+    );
+    let meta = path.symlink_metadata()?;
+    anyhow::ensure!(meta.is_file(), "Expected a regular file");
+    #[cfg(unix)]
+    anyhow::ensure!(meta.mode() & 0o111 == 0, "Cannot open executable files");
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        anyhow::ensure!(
+            meta.file_attributes() & 0x400 == 0,
+            "Cannot open reparse points"
+        );
+        anyhow::ensure!(
+            !path
+                .file_name()
+                .unwrap_or_default()
+                .as_encoded_bytes()
+                .contains(&b':'),
+            "Cannot open alternate streams"
+        );
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy)]
 enum LocalRead {
     Browse,
@@ -317,6 +368,24 @@ impl FileBrowser {
                         cx.notify();
                     }
                 }
+                #[cfg(not(target_os = "macos"))]
+                cx.spawn(async move |page, cx| {
+                    let result = cx
+                        .background_executor()
+                        .spawn(async move { check_document(&path).map(|()| path) })
+                        .await;
+                    let _ = page.update(cx, |page, cx| {
+                        page.local[side.index()].error = match result {
+                            Ok(path) => {
+                                cx.open_with_system(&path);
+                                None
+                            }
+                            Err(error) => Some(format!("Open file: {error}")),
+                        };
+                        cx.notify();
+                    });
+                })
+                .detach();
             }
             _ => {}
         }
@@ -801,7 +870,7 @@ impl FileBrowser {
                 pane::MenuEntry::new(
                     "sftp-menu-open-with",
                     "Open with...",
-                    !ready || open_with_target.is_none(),
+                    !cfg!(target_os = "macos") || !ready || open_with_target.is_none(),
                 )
                 .on_click(move |w, cx| {
                     if let Some(path) = &open_with_target {
@@ -1348,6 +1417,39 @@ mod tests {
     use std::fs;
     #[cfg(unix)]
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn system_opener_only_receives_regular_documents() {
+        let fixture = tempfile::tempdir().unwrap();
+        let path = fixture.path().join("一份 test & notes.TXT");
+        fs::write(&path, "fixture").unwrap();
+        super::check_document(&path).unwrap();
+        for name in [
+            "a.exe",
+            "b.txt.lnk",
+            "c.bat",
+            "d.url",
+            "e.desktop",
+            "f.sh",
+            "g",
+        ] {
+            let file = fixture.path().join(name);
+            fs::write(&file, "fixture").unwrap();
+            assert!(super::check_document(&file).is_err());
+        }
+        let folder = fixture.path().join("folder.pdf");
+        fs::create_dir(&folder).unwrap();
+        assert!(super::check_document(&folder).is_err());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let link = fixture.path().join("link.txt");
+            symlink(&path, &link).unwrap();
+            assert!(super::check_document(&link).is_err());
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(super::check_document(&path).is_err());
+        }
+    }
 
     #[test]
     fn rename_excludes_existing_files_and_dangling_links() {

@@ -1,3 +1,4 @@
+use super::super::tests::native_key;
 use super::{
     HostProfile, HostsPage, SavedSession, SshClient, SshTarget, Tab, Target, Vault, Workspace,
 };
@@ -57,7 +58,7 @@ fn new_pages_replace_in_place_and_jump_preserves_existing_sessions(cx: &mut Test
     let search = w.debug_bounds("new-tab-search").unwrap();
     assert_eq!(search.size.width, px(720.));
     assert_eq!(search.top(), px(90.));
-    w.simulate_keystrokes("cmd-t");
+    w.simulate_keystrokes(native_key("cmd-t", "ctrl-shift-t"));
     w.run_until_parked();
     click(w, "new-page-0");
     w.simulate_input("Local Terminal");
@@ -76,7 +77,7 @@ fn new_pages_replace_in_place_and_jump_preserves_existing_sessions(cx: &mut Test
         assert_eq!(ws.visible_tabs(), [Tab::Session(first), Tab::New(1)]);
         first
     });
-    w.simulate_keystrokes("cmd-4");
+    w.simulate_keystrokes("secondary-4");
     w.run_until_parked();
     w.simulate_input("local ter");
     w.run_until_parked();
@@ -91,9 +92,9 @@ fn new_pages_replace_in_place_and_jump_preserves_existing_sessions(cx: &mut Test
         assert_eq!(ws.launcher.pages.len(), 1);
     });
     let focus = w.update(|w, cx| w.focused(cx));
-    w.simulate_keystrokes("cmd-k");
+    w.simulate_keystrokes(native_key("cmd-k", "ctrl-shift-k"));
     w.run_until_parked();
-    w.simulate_keystrokes("cmd-j");
+    w.simulate_keystrokes(native_key("cmd-j", "ctrl-shift-j"));
     w.run_until_parked();
     w.update(|_, cx| assert!(ws.read(cx).launcher.jump));
     w.simulate_keystrokes("escape");
@@ -111,10 +112,10 @@ fn new_pages_replace_in_place_and_jump_preserves_existing_sessions(cx: &mut Test
         assert!(ws.launcher.input.read(cx).value().is_empty());
         assert!(ws.launcher.input.focus_handle(cx).is_focused(w));
     });
-    w.simulate_keystrokes("cmd-w");
+    w.simulate_keystrokes(native_key("cmd-w", "ctrl-shift-w"));
     w.run_until_parked();
     w.update(|_, cx| assert_eq!(ws.read(cx).current_tab(), Tab::Session(first)));
-    w.simulate_keystrokes("cmd-w");
+    w.simulate_keystrokes(native_key("cmd-w", "ctrl-shift-w"));
     w.run_until_parked();
     w.update(|_, cx| assert_eq!(ws.read(cx).current_tab(), Tab::Vaults));
 }
@@ -133,13 +134,13 @@ fn new_tab_navigation_survives_overflow_and_sftp(cx: &mut TestAppContext) {
         assert!(search.left() >= px(10.) && search.right() <= px(730.));
         assert!(plus.right() <= px(740.));
     }
-    w.simulate_keystrokes("cmd-2");
+    w.simulate_keystrokes("secondary-2");
     w.run_until_parked();
     w.update(|_, cx| assert_eq!(ws.read(cx).current_tab(), Tab::Sftp));
-    w.simulate_keystrokes("cmd-w");
+    w.simulate_keystrokes(native_key("cmd-w", "ctrl-shift-w"));
     w.run_until_parked();
     w.update(|_, cx| assert_eq!(ws.read(cx).current_tab(), Tab::New(7)));
-    w.simulate_keystrokes("cmd-3");
+    w.simulate_keystrokes("secondary-3");
     w.run_until_parked();
     click(w, "close-new-0");
     w.update(|_, cx| {
@@ -156,7 +157,7 @@ fn new_tab_navigation_survives_overflow_and_sftp(cx: &mut TestAppContext) {
     });
     w.simulate_keystrokes("escape");
     w.run_until_parked();
-    w.simulate_keystrokes("cmd-j");
+    w.simulate_keystrokes(native_key("cmd-j", "ctrl-shift-j"));
     w.run_until_parked();
     click(w, "palette-choice-0");
     w.update(|_, cx| assert_eq!(ws.read(cx).current_tab(), Tab::Vaults));

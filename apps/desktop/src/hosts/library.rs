@@ -267,7 +267,7 @@ impl HostsPage {
                         return;
                     }
                 }
-                if event.modifiers().platform {
+                if event.modifiers().secondary() {
                     s.toggle_selection(item.id);
                 } else {
                     s.select(Some(item.id));

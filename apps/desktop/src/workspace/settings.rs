@@ -172,8 +172,9 @@ impl Workspace {
                 window_min_size: Some(size(px(720.), px(460.))),
                 titlebar: Some(TitlebarOptions {
                     title: Some("Terust - Settings".into()),
-                    appears_transparent: true,
-                    traffic_light_position: Some(point(px(9.), px(9.))),
+                    appears_transparent: cfg!(target_os = "macos"),
+                    traffic_light_position: cfg!(target_os = "macos")
+                        .then_some(point(px(9.), px(9.))),
                 }),
                 ..Default::default()
             },
@@ -472,7 +473,7 @@ impl Render for Settings {
                 if w.default_prevented() {
                     return;
                 }
-                if e.keystroke.modifiers.platform && e.keystroke.key == "w" {
+                if e.keystroke.modifiers == Modifiers::secondary_key() && e.keystroke.key == "w" {
                     if s.size.focus_handle(cx).is_focused(w) {
                         s.commit_size(w, cx);
                     }
@@ -494,10 +495,11 @@ impl Render for Settings {
             }))
             .child(
                 row()
-                    .h(px(80.))
+                    .debug_selector(|| "settings-header".into())
+                    .h(px(if cfg!(target_os = "macos") { 80. } else { 52. }))
                     .flex_none()
                     .px(px(20.))
-                    .pt(px(16.))
+                    .when(cfg!(target_os = "macos"), |s| s.pt(px(16.)))
                     .bg(rgb(p.surface))
                     .border_b_1()
                     .border_color(rgb(p.edge))

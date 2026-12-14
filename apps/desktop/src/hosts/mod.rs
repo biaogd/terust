@@ -760,12 +760,7 @@ impl Render for HostsPage {
                     cx.stop_propagation();
                     return;
                 }
-                if key.modifiers
-                    == (Modifiers {
-                        platform: true,
-                        ..Modifiers::default()
-                    })
-                {
+                if key.modifiers == Modifiers::secondary_key() {
                     if page.keychain_open || page.forwarding_open || page.snippets_open {
                         return;
                     }

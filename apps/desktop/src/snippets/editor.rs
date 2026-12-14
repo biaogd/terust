@@ -201,7 +201,7 @@ impl SnippetLibrary {
                     w,
                     cx,
                 )
-                .font_family("Menlo"),
+                .font_family(crate::terminal::themes::UI_MONO),
             );
         }
         col()
@@ -437,7 +437,7 @@ impl SnippetLibrary {
                                 .hover(|s| s.bg(rgb(palette().hover)))
                                 .child(
                                     div()
-                                        .font_family("Menlo")
+                                        .font_family(crate::terminal::themes::UI_MONO)
                                         .text_size(px(12.))
                                         .truncate()
                                         .child(script.clone()),

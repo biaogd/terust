@@ -536,13 +536,13 @@ fn connection_screen_transitions_to_themed_terminal_with_zoom_and_meta(cx: &mut 
         assert_eq!(t.active_theme().background, 0x221933);
     });
 
-    // Font zoom shortcuts Cmd+=, Cmd+-, Cmd+0.
-    w.simulate_keystrokes("cmd-=");
+    // Zoom and reset using the platform shortcut.
+    w.simulate_keystrokes("secondary-=");
     w.update(|_, cx| assert_eq!(terminal.read(cx).effective_font_size(), 15));
-    w.simulate_keystrokes("cmd--");
-    w.simulate_keystrokes("cmd--");
+    w.simulate_keystrokes("secondary--");
+    w.simulate_keystrokes("secondary--");
     w.update(|_, cx| assert_eq!(terminal.read(cx).effective_font_size(), 13));
-    w.simulate_keystrokes("cmd-0");
+    w.simulate_keystrokes("secondary-0");
     w.update(|_, cx| assert_eq!(terminal.read(cx).effective_font_size(), 14));
 
     // Option-as-Meta sends ESC + key.

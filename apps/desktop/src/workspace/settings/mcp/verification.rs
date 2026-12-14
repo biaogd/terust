@@ -18,7 +18,7 @@ fn verification_details(key: &HostKey, synced: Option<&str>) -> (String, bool) {
         }
         detail.push_str("\n\nThe fingerprints match.");
     }
-    detail.push_str("\n\nCheck the fingerprint with a trusted source. Trust Host saves it to Known Hosts on this Mac. You grant agent access separately.");
+    detail.push_str("\n\nCheck the fingerprint with a trusted source. Trust Host saves it to Known Hosts on this device. You grant agent access separately.");
     (detail, true)
 }
 
@@ -82,7 +82,7 @@ impl Panel {
             return col().w_full().flex_none().child(
                 p.note(pin.to_owned())
                     .debug_selector(|| "mcp-fingerprint".into())
-                    .font_family("Menlo")
+                    .font_family(crate::terminal::themes::UI_MONO)
                     .w_full()
                     .whitespace_normal(),
             );

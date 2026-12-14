@@ -60,10 +60,13 @@ fn main() -> Result<()> {
         sync::install(vault.clone(), cx);
         preferences::install(vault.clone(), cx);
         agents::install(vault.clone(), &database, executor.clone(), cx);
+        #[cfg(target_os = "macos")]
         cx.bind_keys([
             KeyBinding::new("cmd-n", NewWindow, None),
             KeyBinding::new("cmd-q", Quit, None),
         ]);
+        #[cfg(not(target_os = "macos"))]
+        cx.bind_keys([KeyBinding::new("ctrl-shift-n", NewWindow, None)]);
         cx.on_action({
             let vault = vault.clone();
             let executor = executor.clone();
@@ -106,8 +109,9 @@ fn open_window(
             window_min_size: Some(size(px(740.), px(510.))),
             titlebar: Some(TitlebarOptions {
                 title: Some("Terust".into()),
-                appears_transparent: true,
-                traffic_light_position: Some(point(px(16.), px(15.))),
+                appears_transparent: cfg!(target_os = "macos"),
+                traffic_light_position: cfg!(target_os = "macos")
+                    .then_some(point(px(16.), px(15.))),
             }),
             ..Default::default()
         },

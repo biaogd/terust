@@ -260,7 +260,7 @@ impl Workspace {
                                 toggle_row(
                                     p,
                                     "toggle-option-meta",
-                                    "Use Option as Meta key",
+                                    crate::terminal::themes::META_LABEL,
                                     settings.option_is_meta,
                                 )
                                 .on_click(cx.listener(
@@ -320,7 +320,15 @@ impl Workspace {
         match panel {
             Some(SidePanel::Search) => {
                 if let Some(active) = &self.active {
-                    active.read(cx).search.focus_handle(cx).focus(w);
+                    let search = active.read(cx).search.clone();
+                    let hint = super::settings::shortcut_hint("find", cx);
+                    let label = if hint.is_empty() {
+                        "Search terminal".to_owned()
+                    } else {
+                        format!("Search terminal - {}", hint.replace('+', " + "))
+                    };
+                    search.update(cx, |input, cx| input.set_placeholder(label, w, cx));
+                    search.focus_handle(cx).focus(w);
                     self.select_search = true;
                 }
             }

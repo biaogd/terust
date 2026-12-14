@@ -39,6 +39,30 @@ if (( colors <= 16 )); then
 fi
 echo "Terust rendered in Xvfb ($colors colors)"
 test -s "$TERUST_DATA_DIR/vault.sqlite3"
+wait_title() {
+    for _ in {1..100}; do
+        if [[ $(xdotool getwindowname "$window") == "Terust - $1" ]]; then return; fi
+        sleep 0.1
+    done
+    echo "Expected $1, found $(xdotool getwindowname "$window")" >&2
+    return 1
+}
+xdotool windowactivate --sync "$window" key --delay 65 ctrl+shift+t
+wait_title 'New Tab'
+xdotool key --delay 65 ctrl+shift+w
+wait_title Hosts
+xdotool key --delay 65 ctrl+shift+l
+wait_title 'Local Terminal'
+xdotool key --delay 65 ctrl+shift+w
+wait_title Hosts
+xdotool key --delay 65 ctrl+comma
+settings=$(timeout 15s xdotool search --sync --onlyvisible --limit 1 --name '^Terust - Settings$')
+xdotool windowactivate --sync "$settings" key --delay 65 ctrl+w
+timeout 10s bash -c 'while xdotool search --onlyvisible --name "^Terust - Settings$"; do sleep 0.1; done'
+wait_title Hosts
+xdotool windowactivate --sync "$window" key --delay 65 ctrl+shift+n
+timeout 15s bash -c 'until [[ $(xdotool search --onlyvisible --name "^Terust - Hosts$" | wc -l) == 2 ]]; do sleep 0.1; done'
+echo "X11 opened a second window and opened and closed New Tab, Local Terminal and Settings"
 kill "$pid"
 wait "$pid" || test "$?" -eq 143
 kill "$wm"

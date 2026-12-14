@@ -39,7 +39,7 @@ The current schema is v26. Opening an older vault migrates it. Keep the backup f
 
 ![Hosts, groups and the quick-connect field](screenshots/hosts.jpg)
 
-**Changed fingerprint?** Stop and confirm the change independently. **Vaults → Known Hosts** lets you search with ⌘F, remove a verified obsolete pin, or convert an endpoint into a host without credentials. Removing a pin prompts again next time. Importing an OpenSSH `known_hosts` file creates trust records, so use a trusted file. Hashed names, patterns, revoked or CA entries and ambiguous keys are skipped.
+**Changed fingerprint?** Stop and confirm the change independently. **Vaults → Known Hosts** lets you search with ⌘F (Ctrl+F on Windows and Linux), remove a verified obsolete pin, or convert an endpoint into a host without credentials. Removing a pin prompts again next time. Importing an OpenSSH `known_hosts` file creates trust records, so use a trusted file. Hashed names, patterns, revoked or CA entries and ambiguous keys are skipped.
 
 ### Import hosts from CSV
 
@@ -55,20 +55,20 @@ A slash separates group levels. Quote comma-separated tags. The optional `Passwo
 
 ## Terminal and files
 
-Press **⌘T** or click **+** to search recent connections and open tabs. The list tracks up to 50 saved SSH hosts locally, even with logging off. **Settings → Theme** controls the app. **Settings → Terminal** controls the terminal font, color scheme, input options and emulated `TERM` for new sessions. An explicit host theme overrides the terminal default. Clearing it restores inheritance.
+Press **⌘T** (**Ctrl+Shift+T** on Windows and Linux) or click **+** to search recent connections and open tabs. The list tracks up to 50 saved SSH hosts locally, even with logging off. **Settings → Theme** controls the app. **Settings → Terminal** controls the terminal font, color scheme, input options and emulated `TERM` for new sessions. An explicit host theme overrides the terminal default. Clearing it restores inheritance.
 
-| Mac shortcut | Action |
-| --- | --- |
-| ⌘L · ⌘⌥S | Open a local shell or select a serial device |
-| ⌘K · ⌘J | Open the command palette or Jump To |
-| ⌘F · ⌘. | Search terminal output or toggle the side panel |
-| ⌘= · ⌘− · ⌘0 | Increase, decrease or reset text size |
-| ⌘P · ⌘⇧S | Open port forwarding or snippets |
-| ⌘W · ⌘, | Close a tab or open Settings |
+| Mac shortcut | Windows and Linux | Action |
+| --- | --- | --- |
+| ⌘L · ⌘⌥S | Ctrl+Shift+L · Ctrl+Alt+S | Open a local shell or select a serial device |
+| ⌘K · ⌘J | Ctrl+Shift+K · Ctrl+Shift+J | Open the command palette or Jump To |
+| ⌘F · ⌘. | Ctrl+Shift+F · Ctrl+. | Search terminal output or toggle the side panel |
+| ⌘= · ⌘− · ⌘0 | Ctrl+= · Ctrl+− · Ctrl+0 | Increase, decrease or reset text size |
+| ⌘P · ⌘⇧S | Ctrl+Shift+P · Ctrl+Shift+S | Open port forwarding or snippets |
+| ⌘W · ⌘, | Ctrl+Shift+W · Ctrl+, | Close a tab or open Settings |
 
 In **Settings → Shortcuts**, choose Mac, PC or disabled. Select an action and type the new shortcut. Esc cancels and Delete clears it. Autocomplete can suggest command names after two characters at a recognized prompt. **Import shell history** is off by default. When enabled, completion reads up to 256 KiB from the end of each local Bash and Zsh history file and keeps command names in memory.
 
-**SFTP** opens two panes. Choose a source and destination, double-click a saved host in the picker and open the destination directory first. Select files on the source side and choose **Copy to target directory**. Confirm the direction and choose **Skip** or **Replace** if a name already exists. Check the transfer queue before closing. Remove remembered file associations under **Settings → SFTP**.
+**SFTP** opens two panes. Choose a source and destination, double-click a saved host in the picker and open the destination directory first. Select files on the source side and choose **Copy to target directory**. Confirm the direction and choose **Skip** or **Replace** if a name already exists. Check the transfer queue before closing. On macOS, remove file associations under **Settings → SFTP**. Windows and Linux use system defaults for supported local documents.
 
 ## Forward a port
 

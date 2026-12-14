@@ -416,7 +416,7 @@ impl Render for ActivityPage {
                     card = card
                         .child(
                             div()
-                                .font_family("Menlo")
+                                .font_family(crate::terminal::themes::UI_MONO)
                                 .whitespace_normal()
                                 .child(visible(&cmd)),
                         )
@@ -430,7 +430,7 @@ impl Render for ActivityPage {
                 } else if selected {
                     card = card.child(
                         div()
-                            .font_family("Menlo")
+                            .font_family(crate::terminal::themes::UI_MONO)
                             .whitespace_normal()
                             .text_color(rgb(p.muted))
                             .child(if j.preview.is_empty() {

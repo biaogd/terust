@@ -494,7 +494,7 @@ impl Render for LogsPage {
                     div()
                         .min_h_0()
                         .flex_1()
-                        .font_family("Menlo")
+                        .font_family(crate::terminal::themes::UI_MONO)
                         .rounded(px(15.))
                         .bg(rgb(p.surface))
                         .p_3()

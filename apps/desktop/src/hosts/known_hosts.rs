@@ -125,11 +125,7 @@ impl HostsPage {
         cx: &mut Context<Self>,
     ) {
         let key = &e.keystroke;
-        let command = key.modifiers
-            == Modifiers {
-                platform: true,
-                ..Default::default()
-            };
+        let command = key.modifiers == Modifiers::secondary_key();
         let searching = self.known_host_search.focus_handle(cx).is_focused(w);
         if command && key.key == "f" {
             self.open_known_search(w, cx);
@@ -351,7 +347,7 @@ impl HostsPage {
             .child(div().min_w_0().flex_1().truncate().child(label(entry)))
             .on_click(cx.listener(move |s, e: &ClickEvent, w, cx| {
                 cx.stop_propagation();
-                if !e.modifiers().platform && !e.modifiers().shift {
+                if !e.modifiers().secondary() && !e.modifiers().shift {
                     s.known.selected.clear();
                 }
                 if !s.known.selected.remove(&clicked) {

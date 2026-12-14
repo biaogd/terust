@@ -184,7 +184,7 @@ impl Settings {
             ("bell", "Bell sound", prefs.bell),
             (
                 "toggle-option-meta",
-                "Use Option as Meta key",
+                crate::terminal::themes::META_LABEL,
                 current.option_is_meta,
             ),
             (

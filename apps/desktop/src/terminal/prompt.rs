@@ -160,7 +160,7 @@ impl Terminal {
                                         .border_1()
                                         .border_color(rgb(palette().edge))
                                         .bg(rgb(palette().card))
-                                        .font_family("Menlo")
+                                        .font_family(crate::terminal::themes::UI_MONO)
                                         .text_size(px(12.))
                                         .text_color(rgb(palette().ink))
                                         .child(self.log_text()),
@@ -235,7 +235,7 @@ impl Terminal {
                     .border_1()
                     .border_color(rgb(palette().edge))
                     .bg(rgb(palette().card))
-                    .font_family("Menlo")
+                    .font_family(crate::terminal::themes::UI_MONO)
                     .text_size(px(12.))
                     .text_color(rgb(palette().ink))
                     .child(self.log_text()),
@@ -429,7 +429,7 @@ impl Terminal {
                             )
                             .child(
                                 div()
-                                    .font_family("Menlo")
+                                    .font_family(crate::terminal::themes::UI_MONO)
                                     .text_size(px(12.))
                                     .text_color(rgb(palette().ink))
                                     .child(details.fingerprint.clone()),

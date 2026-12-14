@@ -39,7 +39,7 @@ open target/release/Terust.app
 
 ![主机列表、分组与快速连接栏](screenshots/hosts.jpg)
 
-**指纹变化时先停止连接。** 向管理员独立核实变更后，可在 **Vaults → Known Hosts** 用 ⌘F 搜索，移除已失效的指纹，下次连接重新核对。右键 **Convert to Host** 会创建不带凭据的主机。导入 OpenSSH `known_hosts` 会建立本机信任，请只选可信文件。程序会跳过哈希名称、通配模式、证书机构、已撤销密钥和存在歧义的记录。
+**指纹变化时先停止连接。** 向管理员独立核实变更后，可在 **Vaults → Known Hosts** 用 ⌘F（Windows 和 Linux 用 Ctrl+F） 搜索，移除已失效的指纹，下次连接重新核对。右键 **Convert to Host** 会创建不带凭据的主机。导入 OpenSSH `known_hosts` 会建立本机信任，请只选可信文件。程序会跳过哈希名称、通配模式、证书机构、已撤销密钥和存在歧义的记录。
 
 ### 从 CSV 导入主机
 
@@ -55,20 +55,20 @@ Database,db.example.com,ssh,2222,demo,Lab/East,postgres
 
 ## 终端与文件
 
-按 **⌘T** 或点击 **+** 打开新标签页，搜索主机、最近连接和已打开的标签页。最近连接最多保留 50 台已保存的 SSH 主机，仅存本机，关闭日志后仍会更新。**Settings → Theme** 控制全局外观，**Settings → Terminal** 设置字体、终端配色、输入习惯和新会话使用的 `TERM`。主机单独选定的主题优先，清除后恢复继承。
+按 **⌘T**（Windows 和 Linux 用 **Ctrl+Shift+T**） 或点击 **+** 打开新标签页，搜索主机、最近连接和已打开的标签页。最近连接最多保留 50 台已保存的 SSH 主机，仅存本机，关闭日志后仍会更新。**Settings → Theme** 控制全局外观，**Settings → Terminal** 设置字体、终端配色、输入习惯和新会话使用的 `TERM`。主机单独选定的主题优先，清除后恢复继承。
 
-| Mac 快捷键 | 操作 |
-| --- | --- |
-| ⌘L · ⌘⌥S | 打开本地终端或选择串口设备 |
-| ⌘K · ⌘J | 打开命令面板或 Jump To |
-| ⌘F · ⌘. | 搜索终端内容或切换侧栏 |
-| ⌘= · ⌘− · ⌘0 | 放大、缩小或重置字号 |
-| ⌘P · ⌘⇧S | 打开端口转发或命令片段 |
-| ⌘W · ⌘, | 关闭标签页或打开设置 |
+| Mac 快捷键 | Windows 和 Linux | 操作 |
+| --- | --- | --- |
+| ⌘L · ⌘⌥S | Ctrl+Shift+L · Ctrl+Alt+S | 打开本地终端或选择串口设备 |
+| ⌘K · ⌘J | Ctrl+Shift+K · Ctrl+Shift+J | 打开命令面板或 Jump To |
+| ⌘F · ⌘. | Ctrl+Shift+F · Ctrl+. | 搜索终端内容或切换侧栏 |
+| ⌘= · ⌘− · ⌘0 | Ctrl+= · Ctrl+− · Ctrl+0 | 放大、缩小或重置字号 |
+| ⌘P · ⌘⇧S | Ctrl+Shift+P · Ctrl+Shift+S | 打开端口转发或命令片段 |
+| ⌘W · ⌘, | Ctrl+Shift+W · Ctrl+, | 关闭标签页或打开设置 |
 
 **Settings → Shortcuts** 支持 Mac、PC 和禁用方案。点击动作后按新组合键，Esc 取消，Delete 清除。开启 Autocomplete 后，在可识别的提示符后输入至少两个字符可补全命令名。**Import shell history** 默认关闭。开启后，补全功能从本机 Bash 和 Zsh 历史文件末尾各读取最多 256 KiB，在内存中提取命令名。
 
-**SFTP** 分左右两栏。在主机选择器中双击已保存的主机，先打开目标目录，再在来源侧选中文件，选择 **Copy to target directory**。核对方向，重名时选择 **Skip** 跳过或 **Replace** 替换。关闭前检查传输队列。本地文件的打开方式可在 **Settings → SFTP** 中移除。
+**SFTP** 分左右两栏。在主机选择器中双击已保存的主机，先打开目标目录，再在来源侧选中文件，选择 **Copy to target directory**。核对方向，重名时选择 **Skip** 跳过或 **Replace** 替换。关闭前检查传输队列。macOS 可在 **Settings → SFTP** 中移除文件关联。Windows 和 Linux 使用系统默认应用打开支持的本地文档。
 
 ## 端口转发
 

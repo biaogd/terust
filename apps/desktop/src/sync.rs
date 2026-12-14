@@ -880,7 +880,13 @@ mod tests {
         assert_eq!(cx.windows().len(), 2);
         let card = settings.debug_bounds("sync-setup").unwrap();
         assert_eq!(card.size.width, px(600.));
-        assert_eq!(card.top(), px(110.));
+        let header = settings.debug_bounds("settings-header").unwrap();
+        assert_eq!(header.top(), px(0.));
+        assert_eq!(
+            header.size.height,
+            px(if cfg!(target_os = "macos") { 80. } else { 52. })
+        );
+        assert_eq!(card.top() - header.bottom(), px(30.));
         assert!(settings.debug_bounds("Synchronization").is_some());
         click(&mut settings, "Account");
         click(&mut settings, "settings-sync");
@@ -933,7 +939,7 @@ mod tests {
         settings.simulate_keystrokes("escape");
         settings.run_until_parked();
         assert_eq!(cx.windows().len(), 2);
-        settings.simulate_keystrokes("cmd-w");
+        settings.simulate_keystrokes("secondary-w");
         settings.run_until_parked();
         assert_eq!(cx.windows().len(), 1);
         w.dispatch_action(menus::Settings);

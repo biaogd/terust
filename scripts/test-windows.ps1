@@ -3,6 +3,24 @@ $ErrorActionPreference = 'Stop'
 $exe = (Resolve-Path 'target/debug/terust.exe').Path
 $scratch = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()))
 $previous = $env:TERUST_DATA_DIR
+if (-not ('TerustFrameCheck' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class TerustFrameCheck {
+    [StructLayout(LayoutKind.Sequential)]
+    struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out Rect rect);
+    public static int CaptionHeight(IntPtr window) {
+        Rect frame, client;
+        if (!GetWindowRect(window, out frame) || !GetClientRect(window, out client))
+            throw new InvalidOperationException("Cannot measure the desktop frame");
+        return (frame.Bottom - frame.Top - client.Bottom) - (frame.Right - frame.Left - client.Right);
+    }
+}
+'@
+}
 function Wait-TerustHosts([System.Diagnostics.Process]$process) {
     $deadline = [DateTime]::UtcNow.AddSeconds(45)
     do {
@@ -10,6 +28,9 @@ function Wait-TerustHosts([System.Diagnostics.Process]$process) {
         $process.Refresh()
         if ($process.HasExited) { throw "Desktop exited with code $($process.ExitCode)" }
         if ($process.MainWindowTitle -eq 'Terust - Hosts' -and $process.Responding) {
+            $caption = [TerustFrameCheck]::CaptionHeight($process.MainWindowHandle)
+            if ($caption -le 0) { throw "The native title bar is missing ($caption)" }
+            Write-Output "Windows desktop native title bar height $caption"
             $db = Get-Item (Join-Path $env:TERUST_DATA_DIR 'vault.sqlite3')
             if ($db.Length -le 0) { throw 'Empty vault' }
             return

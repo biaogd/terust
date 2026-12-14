@@ -134,6 +134,13 @@ impl Settings {
     }
 
     pub(super) fn sftp(&self, p: Colors, cx: &Context<Self>) -> Div {
+        if !cfg!(target_os = "macos") {
+            return stack().child(p.card()
+                .debug_selector(|| "settings-no-associations".into())
+                .gap_3()
+                .child(p.heading("File type associations"))
+                .child(p.note("Double-click local text files, images or PDFs in SFTP to open them with the default app. Change file associations in your system settings.")));
+        }
         let associations = &preferences::get(cx).associations;
         if associations.is_empty() {
             return stack().child(
@@ -214,7 +221,7 @@ impl Settings {
         let answer = w.prompt(
             PromptLevel::Warning,
             "Delete existing logs?",
-            Some("This removes all logs, session output, bookmarks and comments from this Mac."),
+            Some("This removes all logs, session output, bookmarks and comments from this device."),
             &["Delete", "Cancel"],
             cx,
         );
@@ -278,7 +285,7 @@ impl Settings {
                         .flex_1()
                         .min_w_0()
                         .child(
-                            p.note("Logs are encrypted on this Mac. MCP keeps the latest 100 recordings plus bookmarks.")
+                            p.note("Logs are encrypted on this device. MCP keeps the latest 100 recordings plus bookmarks.")
                                 .whitespace_normal(),
                         )
                         .child(

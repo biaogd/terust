@@ -70,7 +70,10 @@ impl Terminal {
             return;
         }
         let key = &event.keystroke;
-        let data = if key.modifiers.platform {
+        let zoom = key.modifiers.secondary()
+            && !key.modifiers.alt
+            && matches!(key.key.as_str(), "=" | "+" | "-" | "0");
+        let data = if zoom || (cfg!(target_os = "macos") && key.modifiers.platform) {
             match key.key.as_str() {
                 "a" => {
                     self.screen.select_all();
@@ -102,6 +105,8 @@ impl Terminal {
                 }
                 _ => return,
             }
+        } else if key.modifiers.platform {
+            return;
         } else if self.settings.option_is_meta
             && key.modifiers.alt
             && !key.modifiers.control

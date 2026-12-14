@@ -643,7 +643,7 @@ fn known_host_grid_list_search_and_batch_actions(cx: &mut TestAppContext) {
     click(w, "layout-list");
     assert_eq!(w.debug_bounds(first).unwrap().size.height, gpui::px(63.));
     w.update(|w, cx| assert!(page.read(cx).results_focus.is_focused(w)));
-    w.simulate_keystrokes("cmd-f");
+    w.simulate_keystrokes("secondary-f");
     w.run_until_parked();
     w.update(|w, cx| {
         assert!(
@@ -661,13 +661,7 @@ fn known_host_grid_list_search_and_batch_actions(cx: &mut TestAppContext) {
     w.run_until_parked();
     click(w, first);
     let pos = w.debug_bounds(second).unwrap().center();
-    w.simulate_click(
-        pos,
-        Modifiers {
-            platform: true,
-            ..Default::default()
-        },
-    );
+    w.simulate_click(pos, Modifiers::secondary_key());
     w.run_until_parked();
     w.update(|_, cx| assert_eq!(page.read(cx).known.selected.len(), 2));
     right_click(w, first);
@@ -693,7 +687,7 @@ fn known_host_grid_list_search_and_batch_actions(cx: &mut TestAppContext) {
         assert!(s.known.list);
         assert_eq!(s.known_host_search.read(cx).value().as_str(), "127.0.0.1");
     });
-    w.simulate_keystrokes("cmd-a");
+    w.simulate_keystrokes("secondary-a");
     w.run_until_parked();
     w.update(|_, cx| assert_eq!(page.read(cx).known.selected.len(), 2));
     right_click(w, second);
@@ -704,7 +698,7 @@ fn known_host_grid_list_search_and_batch_actions(cx: &mut TestAppContext) {
     w.run_until_parked();
     assert_eq!(vault.known_hosts().unwrap().len(), 3);
     w.update(|_, cx| assert!(page.read(cx).error.is_some()));
-    w.simulate_keystrokes("cmd-a");
+    w.simulate_keystrokes("secondary-a");
     w.run_until_parked();
     right_click(w, second);
     click(w, "remove-known-host");
@@ -1063,7 +1057,7 @@ fn duplicate_keeps_keyboard_actions_on_the_selected_record(cx: &mut TestAppConte
         });
         let page = page.unwrap();
         window.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(800.)));
-        window.simulate_keystrokes("cmd-f");
+        window.simulate_keystrokes("secondary-f");
         window.simulate_input("KeyProbe");
         if list {
             click(window, "layout");
@@ -1155,7 +1149,7 @@ fn layout_menu_reflows_filtered_hosts_and_keeps_the_selected_record(cx: &mut Tes
         Root::new(view, w, cx)
     });
     let page = page.unwrap();
-    cx.simulate_keystrokes("cmd-f");
+    cx.simulate_keystrokes("secondary-f");
     cx.simulate_input("Atlas");
     cx.run_until_parked();
     click(cx, "host-2");
@@ -1961,13 +1955,7 @@ fn removing_filtered_hosts_uses_the_confirmed_selection_only(cx: &mut TestAppCon
     assert!(w.debug_bounds("host-1").is_none());
     click(w, "host-4");
     let other = w.debug_bounds("host-3").unwrap().center();
-    w.simulate_click(
-        other,
-        Modifiers {
-            platform: true,
-            ..Modifiers::default()
-        },
-    );
+    w.simulate_click(other, Modifiers::secondary_key());
     w.run_until_parked();
     let check_selection = |w: &mut VisualTestContext| {
         w.update(|_, cx| {
@@ -2126,7 +2114,7 @@ fn filtered_edit_restores_results_focus_and_retains_query(cx: &mut TestAppContex
     click(cx, "group-0");
     assert!(cx.debug_bounds("empty-group").is_some());
     click(cx, "back");
-    cx.simulate_keystrokes("cmd-f");
+    cx.simulate_keystrokes("secondary-f");
     cx.simulate_input("terust-parity-041");
     cx.run_until_parked();
     assert!(cx.debug_bounds("no-results").is_some());

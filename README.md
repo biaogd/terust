@@ -47,7 +47,7 @@ Use a 64-bit Windows desktop with the MSVC Rust 1.100.0 toolchain, Visual Studio
 cargo run --locked -p terust
 ```
 
-Choose **Terminal** on the Hosts toolbar for the local ConPTY shell. The default shell comes from `ComSpec`. The vault lives in `%LOCALAPPDATA%\Terust` and uses DPAPI for the current Windows account. Use sync to move data between machines. SFTP keeps remote Unix permissions separate from Windows file access. Local Unix permission editing is disabled and unsupported Windows filenames are rejected. The installer and native shortcut defaults are pending.
+Choose **Terminal** on the Hosts toolbar for the local ConPTY shell. The default shell comes from `ComSpec`. The vault lives in `%LOCALAPPDATA%\Terust` and uses DPAPI for the current Windows account. Use sync to move data between machines. SFTP keeps remote Unix permissions separate from Windows file access. Local Unix permission editing is disabled and unsupported Windows filenames are rejected. The Windows installer is pending.
 
 ### Linux
 
@@ -56,13 +56,27 @@ For Ubuntu 24.04 x86_64, use Rust 1.100.0 and a desktop session with X11 or Wayl
 ```sh
 sudo apt-get install build-essential pkg-config cmake libfontconfig1-dev libxkbcommon-x11-dev \
   libwayland-dev libx11-xcb-dev libssl-dev libvulkan-dev mesa-vulkan-drivers \
-  fonts-dejavu-core fonts-noto-cjk gnome-keyring
+  fonts-dejavu-core fonts-noto-cjk gnome-keyring xdg-utils
 cargo run --locked -p terust
 ```
 
-Open **Terminal** from the Hosts toolbar. The current default shortcut profile maps ⌘ to the Super key on Linux. **Super+,** opens Settings when the desktop environment passes it through. Use a regular graphical session with input devices. A headless Wayland compositor without an input seat can cause GPUI to abort at startup.
+Open **Terminal** from the Hosts toolbar. Use a regular graphical session with input devices. A headless Wayland compositor without an input seat can cause GPUI to abort at startup.
 
-Unlock the default Secret Service collection before saving credentials or pairing sync. Terust stores the vault in `$XDG_DATA_HOME/terust` (normally `~/.local/share/terust`). To move to another device, pair it through sync. The database alone lacks the device key. Linux packages and native shortcut defaults are pending.
+Unlock the default Secret Service collection before saving credentials or pairing sync. Terust stores the vault in `$XDG_DATA_HOME/terust` (normally `~/.local/share/terust`). To move to another device, pair it through sync. The database alone lacks the device key. Linux packages are pending.
+
+### Windows and Linux controls
+
+Click **Settings** in the tab bar or press `Ctrl+,`. Close Settings with `Ctrl+W`. New users start with **PC hotkeys**. Existing profiles and custom bindings are preserved. To switch profiles or reassign shortcuts, open **Settings → Shortcuts**.
+
+| Action | Default shortcuts |
+| --- | --- |
+| New window, new tab, local terminal | `Ctrl+Shift+N`, `Ctrl+Shift+T`, `Ctrl+Shift+L` |
+| Next, previous, close tab | `Ctrl+Tab`, `Ctrl+Shift+Tab`, `Ctrl+Shift+W` |
+| Command palette, jump to | `Ctrl+Shift+K`, `Ctrl+Shift+J` |
+| Copy, paste, search in a terminal | `Ctrl+Shift+C`, `Ctrl+Shift+V`, `Ctrl+Shift+F` |
+| Increase, decrease, reset terminal font size | `Ctrl+=`, `Ctrl+-`, `Ctrl+0` |
+
+The shell still receives `Ctrl+C`. Text fields use `Ctrl+C` and `Ctrl+V`. The local SFTP pane opens common text files, images and PDFs with the system default app. Change file associations in your system settings.
 
 ## Working with servers
 

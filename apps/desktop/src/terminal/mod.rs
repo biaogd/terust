@@ -124,7 +124,7 @@ impl Terminal {
         let screen = Screen::new(INITIAL_SIZE.0, INITIAL_SIZE.1);
         let search = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("Search terminal - ⌘ + F")
+                .placeholder("Search terminal")
                 .validate(|text, _| !text.contains(['\n', '\r']))
         });
         cx.subscribe(&search, |this, _, event: &InputEvent, cx| match event {
