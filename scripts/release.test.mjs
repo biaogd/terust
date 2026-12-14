@@ -6,7 +6,27 @@ import { join } from "node:path";
 import test from "node:test";
 import { checkPrivatePaths, checkVersion, checksums } from "./release.mjs";
 import { sourceFile, sourcePaths } from "./release-sources.mjs";
+import { changes, matrix } from "./ci-matrix.mjs";
 import { invitationDirectory } from "../sync-server/cloudflare/setup-path.mjs";
+
+test("CI narrows known edits and runs every platform for uncertain changes and releases", () => {
+  const names = diff => matrix(diff).map(({ os, task }) => os + "/" + task);
+  const edits = (...files) => files.map(file => "M\0" + file + "\0").join("");
+  const all = names("");
+  assert.equal(new Set(all).size, 7);
+  assert.deepEqual(names(edits("README.md", "docs/guide.zh-CN.md")), []);
+  assert.deepEqual(names(edits("scripts/test-linux.sh")), ["ubuntu-24.04/test"]);
+  assert.deepEqual(names(edits("scripts/build-app.sh")), ["macos-15/bundle"]);
+  assert.deepEqual(names(edits("README.md", "sync-server/cloudflare/worker.mjs")),
+    ["macos-15/test", "ubuntu-24.04/test"]);
+  for (const diff of [edits("README.md", "Cargo.lock"), edits(".github/workflows/ci.yml"),
+    edits("apps/desktop/src/main.rs"), "D\0README.md\0", "M\0docs/guide.md\0M\0", "M\0README.md"]) {
+    assert.deepEqual(names(diff), all);
+  }
+  for (const event of ["workflow_dispatch", "push"]) {
+    assert.equal(changes({ GITHUB_EVENT_NAME: event, GITHUB_REF: "refs/tags/v1", PUSH_BASE: "a".repeat(40) }), "");
+  }
+});
 
 test("the invitation follows native data directories, never a test vault", () => {
   const env = { TERUST_DATA_DIR: "/mock" };
@@ -50,6 +70,7 @@ test("source archive has no implicit inclusion of private or generated files", (
   for (const file of ["Cargo.lock", "apps/desktop/src/main.rs", "crates/vault/migrations/026_recent_connections.sql",
     "docs/screenshots/terminal.jpg", "sync-server/cloudflare/wrangler.jsonc", "releases/v0.1.0.md",
     ".github/workflows/release.yml", "scripts/release.test.mjs", "scripts/test-linux.sh",
+    "scripts/ci-matrix.mjs", "scripts/test-workspace.sh",
     "crates/xattr-compat/Cargo.toml", "crates/xattr-compat/src/lib.rs"]) {
     assert.ok(sourceFile(file), file);
   }

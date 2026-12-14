@@ -72,10 +72,35 @@ jobs:
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
           PATH="$RUNNER_TEMP/bin:$PATH" RUSTUP_TOOLCHAIN="$RUST_TOOLCHAIN" node scripts/check-dependencies.mjs
 
-  windows-core:
+  plan:
     if: github.event_name != 'schedule'
-    runs-on: windows-2025
-    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        env:
+          PUSH_BASE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/ci-matrix.mjs >> "$GITHUB_OUTPUT"
+
+  rust:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: ${{ matrix.os }} / ${{ matrix.task }}
+    runs-on: ${{ matrix.os }}
+    env:
+      CI_TASK: ${{ matrix.task }}
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -83,67 +108,63 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.task == 'test' && runner.os != 'Windows'
+        with:
+          node-version: '24'
+          package-manager-cache: false
       - name: Install Rust
         run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy --no-self-update
+          components=()
+          if [[ "$CI_TASK" == clippy ]]; then components=(--component clippy --component rustfmt); fi
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal "${components[@]}" --no-self-update
           rustup override set "$RUST_TOOLCHAIN"
-      - name: Check and test portable crates
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.task }}
+          cache-bin: false
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      - name: Install Ubuntu dependencies
+        if: runner.os == 'Linux'
+        run: |
+          packages=(build-essential pkg-config cmake libfontconfig1-dev libxkbcommon-x11-dev
+                    libwayland-dev libx11-xcb-dev libssl-dev libvulkan-dev)
+          if [[ "$CI_TASK" == test ]]; then
+            packages+=(mesa-vulkan-drivers fonts-dejavu-core fonts-noto-cjk xvfb xauth openbox
+                       x11-utils xdotool imagemagick dbus-daemon gnome-keyring openssh-client
+                       openssh-server libdigest-sha-perl vim)
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends "${packages[@]}"
+          if [[ "$CI_TASK" == test ]]; then sudo install -d -m 0755 /run/sshd; fi
+      - name: Check formatting
+        if: matrix.task == 'clippy' && runner.os == 'macOS'
+        run: cargo fmt --all -- --check
+      - name: Check or test Windows portable crates
+        if: runner.os == 'Windows'
         run: |
           packages=(-p terust-platform -p terust-model -p terust-session -p terust-terminal
                     -p terust-pty -p terust-import -p terust-vault -p terust-sync)
-          cargo clippy --locked "${packages[@]}" --all-targets -- -D warnings
-          cargo test --locked "${packages[@]}" --no-fail-fast -- --test-threads=1
-
-  linux:
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - name: Install Ubuntu desktop and test dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config cmake \
-            libfontconfig1-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libssl-dev \
-            libvulkan-dev mesa-vulkan-drivers fonts-dejavu-core fonts-noto-cjk \
-            xvfb xauth openbox x11-utils xdotool imagemagick \
-            dbus-daemon gnome-keyring openssh-client openssh-server libdigest-sha-perl vim
-          sudo install -d -m 0755 /run/sshd
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy --no-self-update
-          rustup override set "$RUST_TOOLCHAIN"
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo build --locked -p terust
-      - run: npm ci --prefix sync-server/cloudflare --ignore-scripts --no-audit
+          if [[ "$CI_TASK" == clippy ]]; then
+            cargo clippy --locked "${packages[@]}" --all-targets -- -D warnings
+          else
+            bash scripts/test-workspace.sh "${packages[@]}"
+          fi
+      - name: Check workspace with Clippy
+        if: matrix.task == 'clippy' && runner.os != 'Windows'
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test Linux desktop, sessions and two-device sync with an isolated keyring
-        run: bash scripts/test-linux.sh
-
-  desktop:
-    if: github.event_name != 'schedule'
-    runs-on: macos-15
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - name: Install Rust
+        if: matrix.task == 'test' && runner.os == 'Linux'
         run: |
-          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy,rustfmt --no-self-update
-          rustup override set "$RUST_TOOLCHAIN"
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Run workspace and loopback integration tests
-        run: cargo test --workspace --locked --no-fail-fast -- --test-threads=1
+          cargo build --locked -p terust
+          npm ci --prefix sync-server/cloudflare --ignore-scripts --no-audit
+          bash scripts/test-linux.sh
+      - name: Run macOS workspace and loopback integration tests
+        if: matrix.task == 'test' && runner.os == 'macOS'
+        run: bash scripts/test-workspace.sh --workspace
       - name: Test local Worker and D1
+        if: matrix.task == 'test' && runner.os == 'macOS'
         working-directory: sync-server/cloudflare
         run: |
           npm ci --ignore-scripts --no-audit
@@ -151,10 +172,11 @@ jobs:
           node --check worker.mjs
           node test.mjs
       - name: Build and verify macOS application
+        if: matrix.task == 'bundle'
         run: |
-          ./scripts/build-app.sh
-          codesign --verify --strict target/Terust.app
-          resources=target/Terust.app/Contents/Resources
+          TERUST_BUNDLE_DIR="$RUNNER_TEMP" ./scripts/build-app.sh
+          codesign --verify --strict "$RUNNER_TEMP/Terust.app"
+          resources="$RUNNER_TEMP/Terust.app/Contents/Resources"
           for file in LICENSE README.md README.zh-CN.md CHANGELOG.md CONTRIBUTING.md THIRD_PARTY.md SECURITY.md \
             apps/desktop/macos/Terust.png docs/guide.md docs/guide.zh-CN.md docs/sync.md docs/sync-design.md \
             docs/mcp.md docs/mcp.en.md docs/release.md docs/screenshots/{terminal,hosts,forwarding,snippets}.jpg; do

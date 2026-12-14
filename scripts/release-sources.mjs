@@ -18,7 +18,7 @@ export function sourceFile(file) {
     || /^apps\/desktop\/macos\/(?:Info\.plist|Terust\.png)$/.test(file)
     || /^docs\/(?:architecture|guide(?:\.zh-CN)?|mcp(?:\.en)?|sync(?:-design)?|release)\.md$/.test(file)
     || /^docs\/screenshots\/(?:terminal|hosts|snippets|forwarding)\.jpg$/.test(file)
-    || /^scripts\/(?:about\.toml|build-app\.sh|check-dependencies\.mjs|release(?:-sources|\.test)?\.mjs|sign-macos\.sh|test-linux\.sh)$/.test(file)
+    || /^scripts\/(?:about\.toml|build-app\.sh|check-dependencies\.mjs|ci-matrix\.mjs|release(?:-sources|\.test)?\.mjs|sign-macos\.sh|test-(?:linux|workspace)\.sh)$/.test(file)
     || /^releases\/v[0-9.]+(?:-(?:alpha|beta|rc)\.\d+)?\.md$/.test(file)
     || /^sync-server\/cloudflare\/(?:package(?:-lock)?\.json|wrangler\.jsonc|(?:setup|setup-path|test|worker)\.mjs|migrations\/[\w-]+\.sql)$/.test(file);
 }

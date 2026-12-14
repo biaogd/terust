@@ -46,7 +46,7 @@ wait "$wm" || test "$?" -eq 143
 trap - EXIT
 unset TERUST_DATA_DIR
 
-cargo test --workspace --locked --no-fail-fast -- --test-threads=1
+bash scripts/test-workspace.sh --workspace
 cargo test --workspace --locked --lib -- --ignored --exact logs::tests::encrypted_logs_reopen_with_the_same_device_key
 cargo test --workspace --locked --test macos_sessions --test mcp -- --ignored --test-threads=1
 TERUST_TEST_DISK_SYNC=1 node sync-server/cloudflare/test.mjs

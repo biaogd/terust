@@ -29,6 +29,10 @@ The repository's architecture notes in `docs/architecture.md` are in Chinese. Ke
 
 ## Platform checks
 
+CI runs security checks on every change. Clippy and tests run separately on each platform, alongside a macOS bundle check. Only pushes to `main` save Rust dependency caches. The job type, runner platform, toolchain and dependencies determine which cache can be reused.
+
+Edits confined to existing guides and README files skip Rust builds. Worker edits run both desktop test jobs. The rules live in `scripts/ci-matrix.mjs`. Use **Actions → CI → Run workflow** to run the full matrix on demand. Tag releases always run the full matrix.
+
 The desktop release currently targets Apple Silicon macOS. On Windows, run the shared library tests in `.github/workflows/ci.yml`, including the user-scoped DPAPI tests.
 
 On Ubuntu 24.04, install the additional test dependencies from the Linux job in that workflow in a disposable environment. Run as an ordinary user with access to `/usr/sbin/sshd`. The tests start their own loopback listeners. The script runs the workspace tests, launches the desktop in Xvfb and uses an isolated D-Bus session and temporary GNOME keyring to exercise credentials and two-device sync on disk.
@@ -48,7 +52,7 @@ For macOS, run the following checks. See the [release guide](docs/release.md) fo
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked --no-fail-fast -- --test-threads=1
+bash scripts/test-workspace.sh --workspace
 npm ci --prefix sync-server/cloudflare --ignore-scripts
 node sync-server/cloudflare/test.mjs
 ./scripts/build-app.sh
@@ -66,6 +70,8 @@ The macOS tests launch temporary loopback SSH servers. The Worker test runs a di
 Local builds have no default update feed. A maintainer can set `TERUST_UPDATE_URL` at build time or launch time to an HTTPS endpoint returning JSON such as `{"tag_name":"v0.1.0"}`. **Check for Update** checks on demand and does not install anything.
 
 ## 中文贡献指南
+
+CI 保留每次安全检查，各平台的 Clippy、测试和 macOS 应用打包并行执行。只有推送到 `main` 才写入 Rust 依赖缓存。仅修改已有指南或 README 时跳过 Rust 构建，修改 Worker 时运行两个桌面平台的测试。可通过 **Actions → CI → Run workflow** 手动跑全量检查。标签发布始终跑全量检查。
 
 版本标签、DMG 构建、签名和草稿审核见[发布指南](docs/release.md#安装与校验)。
 
