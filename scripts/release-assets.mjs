@@ -33,8 +33,8 @@ export function assemble(root, version, mode) {
     for (const name of files(version, kind, mode)) copyFileSync(join(root, kind, name), join(out, name));
   }
   const notes = join(out, "RELEASE-NOTES.md");
-  writeFileSync(notes, "Windows x64 and Ubuntu 24.04 amd64 installers are unsigned previews. " +
-    "Windows 与 Ubuntu 安装包为未签名预览版。\n\n" + readFileSync(notes, "utf8"));
+  writeFileSync(notes, "Windows x64 and Ubuntu 24.04 amd64 installers are unsigned. " +
+    "Windows 与 Ubuntu 安装包未签名。\n\n" + readFileSync(notes, "utf8"));
   checksums(out);
   verify(out, kinds.flatMap(kind => files(version, kind, mode)));
 }

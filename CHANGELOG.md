@@ -1,5 +1,11 @@
 [Terust](README.md) · [简体中文](#中文版)
 
+# Terust 0.1.2 · Signed updates and terminal completion · 2026-12-14
+
+- [Install v0.1.2](https://github.com/biaogd/terust/releases/tag/v0.1.2) manually once. Packaged builds check GitHub daily for stable versions. Open **Settings → Version** to check manually or turn off daily checks.
+- Review release notes, skip a version or cancel a download. Terust verifies the Ed25519 manifest signature, installer size and SHA-256 before installation and warns about active work before quitting.
+- Focused local and SSH terminals now send Tab and Shift+Tab to the shell. Autocomplete and history preferences are unchanged.
+
 # Terust 0.1.1 · Windows and Ubuntu installers · 2026-12-14
 
 - [Download v0.1.1](https://github.com/biaogd/terust/releases/tag/v0.1.1) for Windows x64, Ubuntu 24.04 amd64 or Apple Silicon macOS. See [installation and checksums](docs/release.md).
@@ -18,6 +24,12 @@ The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includ
 - Back up your vault before upgrading to schema v26. Keep databases, invitations, recovery codes and MCP tokens out of source control.
 
 ## 中文版
+
+**Terust 0.1.2 应用内更新与终端补全修复 · 2026-12-14**
+
+- 旧版用户请先[手动安装 v0.1.2](https://github.com/biaogd/terust/releases/tag/v0.1.2)。安装包默认每天向 GitHub 查询最新正式版，可在 **Settings → Version** 手动检查或关闭自动检查。
+- 支持查看更新说明、跳过版本、取消下载。安装前校验更新清单的 Ed25519 签名、安装包大小和 SHA-256，退出前提示正在进行的工作。
+- 本地和 SSH 终端聚焦时，Tab 与 Shift+Tab 会传给 Shell。自动建议和历史导入设置保持不变。
 
 **Terust 0.1.1 新增 Windows 和 Ubuntu 安装包 · 2026-12-14**
 

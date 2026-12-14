@@ -215,7 +215,7 @@ function main() {
     }
     verifyImage(dmg, version, values.build, Boolean(identity));
     const status = identity ? "Developer ID signed and notarized by Apple. / 已签名并通过 Apple 公证。"
-      : "Preview only. Ad hoc signature, no Apple notarization. / 仅供测试，本地签名，未经 Apple 公证。";
+      : "macOS ad hoc signature, no Apple notarization. / macOS 采用临时签名，未经 Apple 公证。";
     writeFileSync(join(out, "RELEASE-NOTES.md"), ["**" + status + "**",
       "macOS · arm64 · Build " + values.build, notes, ""].join("\n\n"));
     checksums(out);

@@ -126,7 +126,7 @@ test("update signatures bind version, release notes and all native installer has
   assert.ok(verifySignature(null, bytes, publicKey, sig));
   const data = JSON.parse(bytes);
   assert.equal(data.version, "1.2.3");
-  assert.match(data.notes, /unsigned previews/);
+  assert.match(data.notes, /installers are unsigned/);
   assert.equal(data.packages.length, 3);
   for (const file of data.packages) {
     assert.equal(file.size, readFileSync(join(dir, file.name)).length);
@@ -145,7 +145,7 @@ test("desktop preview and notarized builds verify every installer and source", t
     verify(combined, [prefix + "-Windows-x64-Setup.exe", prefix + "-Linux-amd64.deb",
       prefix + "-macOS-arm64" + (mode === "preview" ? "-adhoc" : "") + ".dmg",
       prefix + "-crates.tar.gz", prefix + "-source.tar.gz", "RELEASE-NOTES.md", "THIRD-PARTY-NOTICES.txt"]);
-    assert.match(readFileSync(join(combined, "RELEASE-NOTES.md"), "utf8"), /unsigned previews/);
+    assert.match(readFileSync(join(combined, "RELEASE-NOTES.md"), "utf8"), /installers are unsigned/);
     assert.throws(() => assemble(root, version, mode));
   }
 });

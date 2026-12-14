@@ -2,7 +2,7 @@
 
 # Desktop releases
 
-Download the installers and `SHA256SUMS` from [GitHub Releases](https://github.com/biaogd/terust/releases/latest). For v0.1.1, the **Latest** label refers to the same binaries as the earlier preview. The bundled notes and source archives retain their original wording.
+Download the installers and `SHA256SUMS` from [GitHub Releases](https://github.com/biaogd/terust/releases/latest). Install v0.1.2 manually if you use an older version. Starting with v0.1.2, the desktop client can [verify signed updates](guide.md#in-app-updates).
 
 ## macOS releases
 
@@ -12,7 +12,7 @@ Download the installers and `SHA256SUMS` from [GitHub Releases](https://github.c
 2. Download the DMG and `SHA256SUMS` from the same release. In their folder, replace the example filename with the exact one you downloaded. Compare the displayed hash with the line for that file in `SHA256SUMS`. A checksum detects a changed download. It cannot authenticate a publisher on its own.
 
 ```sh
-dmg='Terust-0.1.1-macOS-arm64-adhoc.dmg'
+dmg='Terust-0.1.2-macOS-arm64-adhoc.dmg'
 shasum -a 256 "$dmg"
 cat SHA256SUMS
 hdiutil verify "$dmg"
@@ -99,7 +99,7 @@ The hosted job creates a temporary keychain and deletes it on exit. Keep all pri
 
 ## 安装与校验
 
-请从 [GitHub Releases](https://github.com/biaogd/terust/releases/latest) 下载安装包和 `SHA256SUMS`。v0.1.1 标记为 **Latest** 后沿用原预览版安装包，已安装该版本的用户无需重装。随包发布的说明和源码归档保留原始文案。
+请从 [GitHub Releases](https://github.com/biaogd/terust/releases/latest) 下载安装包和 `SHA256SUMS`。旧版用户需要先手动安装 v0.1.2，之后可在[应用内检查更新并验证签名](guide.zh-CN.md#应用内更新)。
 
 DMG 面向 Apple Silicon Mac。在项目正式发布页核对版本和签名状态，再下载同一版本的 DMG 与 `SHA256SUMS`。名称以 `-adhoc.dmg` 结尾的安装包采用临时签名，未经 Apple 公证。macOS 可能阻止打开，请优先选择公证版，或[自行从源码构建](guide.zh-CN.md#安装与升级)。不要关闭 Gatekeeper。
 
