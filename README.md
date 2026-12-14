@@ -12,9 +12,15 @@ Open a terminal, move files over SFTP and forward ports from one window. Terust 
 
 *Terust on macOS. All screenshots use a separate test vault with fictional hosts and simulated terminal output.*
 
-## Install on macOS
+## Install Terust
 
-Download the Apple Silicon DMG and `SHA256SUMS` from [Terust v0.1.0](https://github.com/biaogd/terust/releases/tag/v0.1.0). Follow the [installation checklist](docs/release.md#install-and-verify) before opening the image. This preview uses an ad hoc signature and has no Apple notarization. If macOS blocks it, you can build from source below.
+Download your installer and [SHA256SUMS](https://github.com/biaogd/terust/releases/download/v0.1.1/SHA256SUMS) from [Terust v0.1.1](https://github.com/biaogd/terust/releases/tag/v0.1.1). [Verify the download](docs/release.md) before installing.
+
+| Platform | Download | Preview signing status |
+| --- | --- | --- |
+| macOS · Apple Silicon | [DMG](https://github.com/biaogd/terust/releases/download/v0.1.1/Terust-0.1.1-macOS-arm64-adhoc.dmg) | Ad hoc signature, no Apple notarization |
+| Windows · x64 | [Setup EXE](https://github.com/biaogd/terust/releases/download/v0.1.1/Terust-0.1.1-Windows-x64-Setup.exe) | Unsigned |
+| Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.1.1/Terust-0.1.1-Linux-amd64.deb) | Unsigned |
 
 ## Run from source
 

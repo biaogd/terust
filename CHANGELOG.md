@@ -1,5 +1,12 @@
 [Terust](README.md) · [简体中文](#中文版)
 
+# Terust 0.1.1 · Cross-platform preview · 2026-12-14
+
+- [Download v0.1.1](https://github.com/biaogd/terust/releases/tag/v0.1.1) for Windows x64, Ubuntu 24.04 amd64 or Apple Silicon macOS. See [installation and checksums](docs/release.md).
+- Windows adds ConPTY, DPAPI and local MCP named pipes. Linux supports X11 and Wayland, with Secret Service for the vault key.
+- New Windows and Linux profiles use PC hotkeys. Saved bindings are preserved. The terminal still sends Ctrl+C to the shell.
+- The release now includes shared license notices and dependency sources for all three platforms.
+
 # Terust 0.1.0 · First preview · 2026-12-13
 
 The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includes an Apple Silicon DMG with an ad hoc signature and no Apple notarization. See the [desktop guide](docs/guide.md) to build from source.
@@ -11,6 +18,13 @@ The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includ
 - Back up your vault before upgrading to schema v26. Keep databases, invitations, recovery codes and MCP tokens out of source control.
 
 ## 中文版
+
+**Terust 0.1.1 跨平台预览版 · 2026-12-14**
+
+- [下载 v0.1.1](https://github.com/biaogd/terust/releases/tag/v0.1.1)，支持 Windows x64、Ubuntu 24.04 amd64 和 Apple Silicon Mac。安装前请[校验文件](docs/release.md#安装与校验)。
+- Windows 接入 ConPTY、DPAPI 和本机 MCP 命名管道。Linux 支持 X11 和 Wayland，使用 Secret Service 保护 Vault 密钥。
+- Windows 和 Linux 新用户默认使用 PC 快捷键，保留已有配置。终端中的 Ctrl+C 仍会传给 Shell。
+- 发布包提供三平台的许可声明与对应依赖源码。
 
 **Terust 0.1.0 首个预览版 · 2026-12-13**
 

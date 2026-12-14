@@ -1,6 +1,6 @@
 # Terust
 
-当前发布范围与兼容性见[更新记录](CHANGELOG.md)。平台验证目前以 Apple Silicon macOS 为主。
+当前发布范围与兼容性见[更新记录](CHANGELOG.md)。预览安装包覆盖 Apple Silicon macOS、Windows x64 和 Ubuntu 24.04 amd64。
 
 ## 公开源码验收
 
@@ -10,4 +10,4 @@
 
 ## 发布前工作
 
-持续验证 macOS 构建和回环集成测试。分发二进制文件前，根据目标平台补齐许可证、对应源码和签名。
+持续验证三平台原生构建、回环集成测试和[安装包校验](docs/release.md#安装与校验)。正式签名分发和跨版本升级仍待验证。

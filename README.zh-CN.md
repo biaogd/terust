@@ -12,9 +12,15 @@
 
 *截图来自 macOS 上的 Terust 预览窗口，使用独立测试库、虚构主机和模拟终端输出。*
 
-## 安装 macOS 版本
+## 安装 Terust
 
-前往 [Terust v0.1.0](https://github.com/biaogd/terust/releases/tag/v0.1.0) 下载 Apple Silicon 版 DMG 和 `SHA256SUMS`，打开镜像前请按[安装与校验步骤](docs/release.md#安装与校验)核对文件。此预览版采用临时签名，未经 Apple 公证。如果 macOS 阻止打开，可按下方步骤从源码构建。
+从 [Terust v0.1.1](https://github.com/biaogd/terust/releases/tag/v0.1.1) 下载对应平台的安装包和 [SHA256SUMS](https://github.com/biaogd/terust/releases/download/v0.1.1/SHA256SUMS)，安装前请按[安装与校验步骤](docs/release.md#安装与校验)核对文件。
+
+| 平台 | 下载 | 预览版签名状态 |
+| --- | --- | --- |
+| macOS · Apple Silicon | [DMG](https://github.com/biaogd/terust/releases/download/v0.1.1/Terust-0.1.1-macOS-arm64-adhoc.dmg) | 临时签名，未经 Apple 公证 |
+| Windows · x64 | [Setup EXE](https://github.com/biaogd/terust/releases/download/v0.1.1/Terust-0.1.1-Windows-x64-Setup.exe) | 未签名 |
+| Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.1.1/Terust-0.1.1-Linux-amd64.deb) | 未签名 |
 
 ## 从源码运行
 
