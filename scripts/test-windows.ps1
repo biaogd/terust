@@ -1,6 +1,7 @@
 # Run from the checkout root after cargo build --locked -p terust.
+param([string]$Executable = 'target/debug/terust.exe', [string]$TestVault)
 $ErrorActionPreference = 'Stop'
-$exe = (Resolve-Path 'target/debug/terust.exe').Path
+$exe = (Resolve-Path -LiteralPath $Executable).Path
 $scratch = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()))
 $previous = $env:TERUST_DATA_DIR
 if (-not ('TerustFrameCheck' -as [type])) {
@@ -44,6 +45,7 @@ $second = $null
 $stderr = Join-Path $scratch.FullName 'startup.log'
 try {
     $env:TERUST_DATA_DIR = Join-Path $scratch.FullName 'Terust 测试'
+    if ($TestVault) { $env:TERUST_DATA_DIR = $TestVault }
     $process = Start-Process -FilePath $exe -PassThru -RedirectStandardError $stderr
     Wait-TerustHosts $process
     Write-Output 'Windows desktop opened Hosts and initialized the isolated vault'

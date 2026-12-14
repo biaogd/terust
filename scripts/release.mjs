@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
-  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
+  copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync,
   readlinkSync, renameSync, rmSync, rmdirSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -30,8 +30,16 @@ function checkTag(tag) {
 
 export function checkPrivatePaths(bytes, roots) {
   for (const root of roots) {
-    if (root && root !== "/" && bytes.includes(root + "/")) {
-      throw new Error("Local build path found in release output");
+    if (!root || root === "/") continue;
+    for (const prefix of new Set([root + "/", root + "\\", root.replaceAll("\\", "/") + "/"])) {
+      for (const encoding of ["utf8", "utf16le"]) {
+        const offset = bytes.indexOf(Buffer.from(prefix, encoding));
+        if (offset < 0) continue;
+        const relative = bytes.subarray(offset, offset + 400).toString(encoding).slice(prefix.length);
+        const crate = relative.match(/registry[\\/]src[\\/][^\\/]+[\\/]([\w.-]+)/)?.[1];
+        const owner = crate || (root === homedir() ? "home" : "checkout");
+        throw new Error(`Local build path found in release output (${owner}, ${encoding}, byte ${offset})`);
+      }
     }
   }
 }
@@ -110,19 +118,32 @@ export function verifyImage(dmg, version, build, notarized) {
   }
 }
 
+export function verify(folder, expected) {
+  const names = readdirSync(folder).sort();
+  requireThat(names.join("\n") === [...expected, "SHA256SUMS"].sort().join("\n"), "Unexpected release contents");
+  for (const name of names) requireThat(lstatSync(join(folder, name)).isFile(), "Expected regular files");
+  const manifest = [...expected].sort().map(name =>
+    digest(readFileSync(join(folder, name))) + "  " + name + "\n").join("");
+  requireThat(readFileSync(join(folder, "SHA256SUMS"), "utf8").replaceAll("\r\n", "\n") === manifest,
+    "Wrong file name or checksum in " + folder);
+}
+
 export function checksums(dir) {
   const rows = readdirSync(dir).sort().map(name => {
     requireThat(/^[a-zA-Z0-9._-]+$/.test(name) && name !== "SHA256SUMS", "Invalid asset name");
     return digest(readFileSync(join(dir, name))) + "  " + name;
   });
   writeFileSync(join(dir, "SHA256SUMS"), rows.join("\n") + "\n", { flag: "wx" });
-  execFileSync("shasum", ["-a", "256", "-c", "SHA256SUMS"], { cwd: dir, stdio: "inherit" });
+  if (process.platform !== "win32") {
+    execFileSync("shasum", ["-a", "256", "-c", "SHA256SUMS"], { cwd: dir, stdio: "inherit" });
+  }
 }
 
 function main() {
   const { values } = parseArgs({ options: {
     tag: { type: "string" }, tagged: { type: "boolean" }, check: { type: "boolean" },
     notarize: { type: "boolean" }, build: { type: "string", default: "1" },
+    "sources-only": { type: "boolean" },
   } });
   const version = read("cargo", "pkgid", "--locked", "-p", "terust").split(/[#@]/).at(-1);
   const tag = values.tag ?? "v" + version;
@@ -137,7 +158,8 @@ function main() {
       "Developer ID identity and notary profile are required");
   }
   if (values.check) return console.log(tag);
-  const dest = resolve("dist", tag);
+  const sourcesOnly = values["sources-only"];
+  const dest = resolve("dist", sourcesOnly ? "prepared" : tag);
   requireThat(!existsSync(dest), "Release already exists. Move it aside before rebuilding.");
   mkdirSync("dist", { recursive: true });
   const work = mkdtempSync(resolve("dist", ".prepare-"));
@@ -147,14 +169,31 @@ function main() {
     const app = join(stage, "Terust.app");
     mkdirSync(stage);
     mkdirSync(out);
+    const manifest = process.env.TERUST_PREPARED_SHA256;
+    if (sourcesOnly || !manifest) {
+      projectSources(work, out, version, values.tagged);
+      dependencySources(work, out, version);
+    } else {
+      const input = "dist/prepared";
+      requireThat(process.env.GITHUB_ACTIONS === "true" &&
+        digest(readFileSync(join(input, "SHA256SUMS"))) === manifest, "Invalid prepared sources");
+      const files = ["THIRD-PARTY-NOTICES.txt", `Terust-${version}-source.tar.gz`, `Terust-${version}-crates.tar.gz`];
+      verify(input, files);
+      for (const file of files) {
+        copyFileSync(join(input, file), join(out, file));
+      }
+    }
+    if (sourcesOnly) {
+      checksums(out);
+      renameSync(out, dest);
+      return;
+    }
     const flags = ["--remap-path-prefix=" + process.cwd() + "=/terust", "--remap-path-prefix=" + homedir() + "=/build"];
     const env = { ...process.env, TERUST_BUNDLE_DIR: stage, TERUST_BUILD_NUMBER: values.build,
       TERUST_DISTRIBUTION: "1", CARGO_ENCODED_RUSTFLAGS: flags.join("\x1f") };
     delete env.RUSTFLAGS;
     delete env.TERUST_UPDATE_URL;
     execFileSync("./scripts/build-app.sh", ["--release"], { env, stdio: "inherit" });
-    projectSources(work, out, version, values.tagged);
-    dependencySources(work, out, version);
     const notice = "THIRD-PARTY-NOTICES.txt";
     checkPrivatePaths(readFileSync(join(out, notice)), [homedir(), process.cwd()]);
     copyFileSync(join(out, notice), join(app, "Contents/Resources", notice));

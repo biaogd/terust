@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { checkPrivatePaths, checkVersion, checksums } from "./release.mjs";
+import { checkPrivatePaths, checkVersion, checksums, verify } from "./release.mjs";
+import { assemble, files } from "./release-assets.mjs";
 import { sourceFile, sourcePaths } from "./release-sources.mjs";
 import { changes, matrix } from "./ci-matrix.mjs";
 import { invitationDirectory } from "../sync-server/cloudflare/setup-path.mjs";
@@ -72,12 +73,15 @@ test("source archive has no implicit inclusion of private or generated files", (
     "docs/screenshots/terminal.jpg", "sync-server/cloudflare/wrangler.jsonc", "releases/v0.1.0.md",
     ".github/workflows/release.yml", "scripts/release.test.mjs", "scripts/test-linux.sh",
     "scripts/ci-matrix.mjs", "scripts/test-workspace.sh", "scripts/test-windows.ps1",
+    "scripts/release-assets.mjs", "scripts/package-linux.sh", "scripts/package-windows.ps1",
+    "scripts/terust.iss", "scripts/about.toml",
     "crates/xattr-compat/Cargo.toml", "crates/xattr-compat/src/lib.rs"]) {
     assert.ok(sourceFile(file), file);
   }
   for (const file of [".git/config", ".env", "Setup.txt", "id_ed25519", "certificate.p12", "keys/AuthKey.p8",
     "docs/screenshots/private.jpg", "docs/parity/session.png", "docs/acceptance/mcp.md", "docs/private/data.md",
     "sync-server/cloudflare/wrangler.local.jsonc", "sync-server/cloudflare/.dev.vars", "target/release/terust",
+    "scripts/setup.exe", "scripts/other.iss", "dist/prepared/SHA256SUMS", "scripts/secrets.ps1",
     "apps/desktop/src/../secrets.rs", "apps/desktop/src/.hidden.rs", "apps/desktop/src//invalid.rs"]) {
     assert.equal(sourceFile(file), false, file);
   }
@@ -86,6 +90,57 @@ test("source archive has no implicit inclusion of private or generated files", (
 test("embedded home or checkout paths stop packaging", () => {
   checkPrivatePaths(Buffer.from("/terust/crates/vault"), ["/example/home"]);
   assert.throws(() => checkPrivatePaths(Buffer.from("x\0/example/home/build"), ["/example/home"]));
+  for (const enc of ["utf8", "utf16le"]) {
+    for (const path of ["C:\\Users\\tester\\cargo", "C:/Users/tester/cargo"]) {
+      assert.throws(() => checkPrivatePaths(Buffer.from(path, enc), ["C:\\Users\\tester"]));
+    }
+  }
+});
+
+function fixtures(t, version, mode) {
+  const root = mkdtempSync(join(tmpdir(), "terust-release-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const platform of ["macos", "win32", "linux"]) {
+    const dir = join(root, platform);
+    mkdirSync(dir);
+    for (const asset of files(version, platform, mode)) writeFileSync(join(dir, asset), platform);
+    checksums(dir);
+  }
+  return root;
+}
+
+test("desktop preview and notarized builds verify every installer and source", t => {
+  for (const [version, mode] of [["1.2.3-rc.4", "preview"], ["1.2.3", "notarized"]]) {
+    const root = fixtures(t, version, mode);
+    assemble(root, version, mode);
+    const combined = join(root, "combined");
+    const prefix = "Terust-" + version;
+    verify(combined, [prefix + "-Windows-x64-Setup.exe", prefix + "-Linux-amd64.deb",
+      prefix + "-macOS-arm64" + (mode === "preview" ? "-adhoc" : "") + ".dmg",
+      prefix + "-crates.tar.gz", prefix + "-source.tar.gz", "RELEASE-NOTES.md", "THIRD-PARTY-NOTICES.txt"]);
+    assert.match(readFileSync(join(combined, "RELEASE-NOTES.md"), "utf8"), /unsigned previews/);
+    assert.throws(() => assemble(root, version, mode));
+  }
+});
+
+test("assembly fails closed on missing, extra, tampered, linked and mismatched files", t => {
+  const root = fixtures(t, "1.2.3", "preview");
+  const dir = join(root, "linux");
+  const deb = join(dir, "Terust-1.2.3-Linux-amd64.deb");
+  const assemblePreview = () => assemble(root, "1.2.3", "preview");
+  assert.throws(() => assemble(root, "1.2.3", "notarized"), /contents/);
+  assert.throws(() => assemble(root, "1.2.4", "preview"), /contents/);
+  assert.throws(() => files("../1", "linux"));
+  assert.throws(() => files("1.2.3", "win32", "unsigned"));
+  writeFileSync(join(dir, "secret"), "extra");
+  assert.throws(assemblePreview, /contents/);
+  rmSync(join(dir, "secret"));
+  writeFileSync(deb, "modified");
+  assert.throws(assemblePreview, /checksum/);
+  rmSync(deb);
+  assert.throws(assemblePreview, /contents/);
+  symlinkSync(join(dir, "SHA256SUMS"), deb);
+  assert.throws(assemblePreview, /regular/);
 });
 
 test("checksums cover assets, detect tampering and cannot be silently replaced", t => {

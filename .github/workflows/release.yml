@@ -15,10 +15,11 @@ concurrency:
 jobs:
   preflight:
     runs-on: macos-15
-    timeout-minutes: 10
+    timeout-minutes: 20
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       mode: ${{ steps.version.outputs.mode }}
+      manifest: ${{ steps.sources.outputs.manifest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,9 +47,98 @@ jobs:
           [[ "$mode" == preview || "$mode" == notarized ]]
           printf 'tag=%s\nmode=%s\n' "$tag" "$mode" >> "$GITHUB_OUTPUT"
 
+      - name: Install release tools
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-aarch64-apple-darwin.tar.gz -o about.tgz
+          echo '45520df8680978a6e7c4023ace0e3f311c73efc208cd68e5a7f4ed4822fa0349  about.tgz' | shasum -a 256 -c -
+          mkdir -p tools
+          tar -xzf about.tgz --strip-components 1 -C tools cargo-about-0.9.3-aarch64-apple-darwin/cargo-about
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+      - name: Prepare shared sources and notices
+        id: sources
+        env:
+          RUSTUP_TOOLCHAIN: '1.100.0'
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          cargo fetch --locked
+          args=(--sources-only --tag "$TAG")
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then args+=(--tagged); fi
+          node scripts/release.mjs "${args[@]}"
+          echo "manifest=$(shasum -a 256 dist/prepared/SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prepared
+          path: dist/prepared/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
   checks:
     needs: preflight
     uses: ./.github/workflows/ci.yml
+
+  native:
+    needs: preflight
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            kind: win32
+          - os: ubuntu-24.04
+            kind: linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      TAG: ${{ needs.preflight.outputs.tag }}
+      RUSTUP_TOOLCHAIN: '1.100.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prepared
+          path: dist/prepared
+      - name: Verify inputs and install toolchain
+        shell: bash
+        env:
+          MANIFEST: ${{ needs.preflight.outputs.manifest }}
+        run: |
+          echo "$MANIFEST  dist/prepared/SHA256SUMS" | sha256sum -c -
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release-native
+          cache-bin: false
+          cache-on-failure: true
+      - run: cargo fetch --locked
+      - name: Build and test current-user installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/package-windows.ps1 -Tag $env:TAG
+      - name: Build and test Debian package
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config cmake \
+            libfontconfig1-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libssl-dev \
+            libvulkan-dev mesa-vulkan-drivers fonts-dejavu-core fonts-noto-cjk xvfb xauth \
+            openbox x11-utils xdotool imagemagick dbus-daemon gnome-keyring desktop-file-utils
+          bash scripts/package-linux.sh "$TAG"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.kind }}
+          path: dist/${{ matrix.kind }}/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
 
   package:
     needs: [preflight, checks]
@@ -58,6 +148,7 @@ jobs:
     env:
       TAG: ${{ needs.preflight.outputs.tag }}
       RUSTUP_TOOLCHAIN: '1.100.0'
+      TERUST_PREPARED_SHA256: ${{ needs.preflight.outputs.manifest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,16 +158,16 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Install release tools
-        working-directory: ${{ runner.temp }}
-        run: |
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
-          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
-            https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-aarch64-apple-darwin.tar.gz -o about.tgz
-          echo '45520df8680978a6e7c4023ace0e3f311c73efc208cd68e5a7f4ed4822fa0349  about.tgz' | shasum -a 256 -c -
-          mkdir -p tools
-          tar -xzf about.tgz --strip-components 1 -C tools cargo-about-0.9.3-aarch64-apple-darwin/cargo-about
-          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prepared
+          path: dist/prepared
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: needs.preflight.outputs.mode == 'preview'
+        with:
+          key: release
+          cache-bin: false
       - run: cargo fetch --locked
       - name: Build preview
         if: needs.preflight.outputs.mode == 'preview'
@@ -95,14 +186,42 @@ jobs:
         run: bash scripts/sign-macos.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: terust-${{ needs.preflight.outputs.tag }}-macos-arm64
+          name: macos
           path: dist/${{ needs.preflight.outputs.tag }}/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  assemble:
+    needs: [preflight, package, native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: incoming
+      - name: Verify all packages and assemble one manifest
+        env:
+          TAG: ${{ needs.preflight.outputs.tag }}
+          MODE: ${{ needs.preflight.outputs.mode }}
+        run: node scripts/release-assets.mjs assemble "$TAG" "$MODE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: terust-${{ needs.preflight.outputs.tag }}-desktop
+          path: incoming/combined/
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
 
   draft:
-    needs: [preflight, package]
+    needs: [preflight, assemble]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -111,7 +230,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: terust-${{ needs.preflight.outputs.tag }}-macos-arm64
+          name: terust-${{ needs.preflight.outputs.tag }}-desktop
           path: assets
       - name: Verify assets and create an unpublished draft
         working-directory: assets
@@ -126,6 +245,7 @@ jobs:
           if [[ "$MODE" == preview ]]; then suffix=-adhoc; fi
           if [[ "$MODE" == preview || "$version" == *-* ]]; then flags+=(--prerelease); fi
           assets=("Terust-$version-macOS-arm64$suffix.dmg" "Terust-$version-source.tar.gz"
+            "Terust-$version-Windows-x64-Setup.exe" "Terust-$version-Linux-amd64.deb"
             "Terust-$version-crates.tar.gz" THIRD-PARTY-NOTICES.txt RELEASE-NOTES.md)
           diff -u <(printf '%s\n' "${assets[@]}" | LC_ALL=C sort) <(cut -c67- SHA256SUMS | LC_ALL=C sort)
           sha256sum --strict --check SHA256SUMS

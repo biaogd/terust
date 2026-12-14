@@ -4,14 +4,20 @@ set -euo pipefail
 [[ $(uname -s) == Linux ]]
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
-unset WAYLAND_DISPLAY ZED_HEADLESS GNOME_KEYRING_CONTROL DBUS_SESSION_BUS_ADDRESS
+unset WAYLAND_DISPLAY ZED_HEADLESS GNOME_KEYRING_CONTROL DBUS_SESSION_BUS_ADDRESS TERUST_INSTALLED_SMOKE
 export XDG_RUNTIME_DIR="$root/runtime" XDG_DATA_HOME="$root/data" XDG_CONFIG_HOME="$root/config"
 export TERUST_DATA_DIR="$root/vault"
 mkdir -m 700 "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME"
 export TERUST_TEST_BINARY="${CARGO_TARGET_DIR:-target}/debug/terust"
+if [[ ${1:-} == --installed ]]; then
+    export TERUST_TEST_BINARY=/usr/bin/terust
+    export TERUST_DATA_DIR="${2:?Missing isolated data directory}"
+    export TERUST_INSTALLED_SMOKE=1
+fi
 test -x "$TERUST_TEST_BINARY"
 if result=$(env -u DISPLAY "$TERUST_TEST_BINARY" 2>&1); then exit 1; fi
-[[ "$result" == *"Wayland or X11"* && ! -e "$TERUST_DATA_DIR" ]]
+[[ "$result" == *"Wayland or X11"* ]] || { echo 'Missing headless error' >&2; exit 1; }
+[[ ! -e "$TERUST_DATA_DIR" ]] || { echo 'Expected no vault after headless launch' >&2; exit 1; }
 if result=$(env -u DISPLAY "$TERUST_TEST_BINARY" hosts list 2>&1); then exit 1; fi
 [[ "$result" == *"Configure MCP"* ]]
 
@@ -68,6 +74,7 @@ wait "$pid" || test "$?" -eq 143
 kill "$wm"
 wait "$wm" || test "$?" -eq 143
 trap - EXIT
+if [[ ${TERUST_INSTALLED_SMOKE:-} == 1 ]]; then exit 0; fi
 unset TERUST_DATA_DIR
 
 bash scripts/test-workspace.sh --workspace

@@ -1,6 +1,8 @@
 [Terust](../README.md) · [简体中文](#安装与校验)
 
-# macOS releases
+# Desktop releases
+
+## macOS releases
 
 ## Install and verify
 
@@ -17,6 +19,16 @@ hdiutil verify "$dmg"
 3. For a notarized release, run `spctl --assess --type open --context context:primary-signature --verbose "$dmg"`. Stop on a failed check. The local preview is not expected to pass this assessment.
 4. Before upgrading, close Terust and its MCP clients. Back up the vault and retain access to the corresponding macOS Keychain. Open the DMG, drag **Terust** to **Applications**, eject the disk and launch the installed app. Check **Settings → Version**. If an agent still points into an old folder, use **Settings → MCP → Check again** and review **Repair**.
 5. Moving the app to Trash leaves the vault in place. Older versions may not open a migrated database. For rollback, use the previous app and its matching offline backup. Check sync state before reconnecting.
+
+## Windows and Ubuntu
+
+The **Release** workflow creates a `terust-v<version>-desktop` artifact for seven days. Select the exact run and commit you intend to test. The Windows and Ubuntu packages are unsigned previews, including when the DMG is notarized. Replace `VERSION` with the version in the downloaded names and compare the hash with `SHA256SUMS` before installation. Stop if it differs or if you cannot verify the source. Close Desktop and MCP clients and back up the vault before replacing a build.
+
+**Windows x64.** In PowerShell run `Get-FileHash .\Terust-VERSION-Windows-x64-Setup.exe -Algorithm SHA256`. Run the verified installer as your normal user. The Start menu entry launches `%LOCALAPPDATA%\Programs\Terust\bin\terust.exe`. Use Installed apps to uninstall. The vault stays in `%LOCALAPPDATA%\Terust`.
+
+**Ubuntu 24.04 amd64.** Run `sha256sum Terust-VERSION-Linux-amd64.deb`, then `sudo apt install ./Terust-VERSION-Linux-amd64.deb`. Open Terust from the application menu or run `terust`. Use `sudo apt remove terust` to uninstall. The vault stays under `$XDG_DATA_HOME/terust` or `~/.local/share/terust`. Use a desktop session with Vulkan and an unlocked Secret Service.
+
+After a move, verify the path in **Settings → MCP**. Uninstalling does not remove agent configuration. Keep access to your original Windows account or Linux keyring. A database backup alone cannot decrypt stored credentials.
 
 ## Build a release locally
 
@@ -36,20 +48,29 @@ The command creates `dist/vX.Y.Z/` only after the checks succeed. It refuses to 
 | --- | --- |
 | `Terust-<version>-macOS-arm64[-adhoc].dmg` | Compressed read-only disk image containing the application and Applications link |
 | `Terust-<version>-source.tar.gz` | Project sources, lockfiles, tests, build tools and public documentation |
-| `Terust-<version>-crates.tar.gz` | Original Cargo registry archives for the Apple Silicon normal and build dependencies, verified against Cargo.lock |
-| `THIRD-PARTY-NOTICES.txt` | Target-specific notices, also inside the app bundle |
+| `Terust-<version>-crates.tar.gz` | Original Cargo registry archives covering normal and build dependencies for all three targets, verified against Cargo.lock |
+| `THIRD-PARTY-NOTICES.txt` | Shared notices, also installed with each application |
 | `RELEASE-NOTES.md` | Signing status, build number and bilingual release notes |
 | `SHA256SUMS` | SHA-256 digests for all five files above |
 
 With all six files in the same folder, run `shasum -a 256 -c SHA256SUMS`. Extract the project archive and follow the README to build the app. Each `.crate` in the companion archive is a gzip-compressed tar of its source. Cargo normally downloads the selected versions itself. The companion archive does not include the compiler, development-only dependencies or npm tooling. Run the packaging script from Git, not an extracted archive.
+
+For a three-platform build, prefer the manual workflow. It runs `node scripts/release.mjs --sources-only` on Apple Silicon and shares `dist/prepared/` with native runners on the same revision. The source archive and its checksum are common to all packages. Each runner verifies the crate archive against its own Cargo build graph.
+
+To rebuild a native installer separately, use a clean checkout of that revision with the prepared directory, Node.js 24, the [desktop build dependencies](../README.md#windows) and `cargo fetch --locked`. Use the actual tag instead of `vX.Y.Z`.
+
+- Windows requires PowerShell 7.4+, LLVM (`clang-cl`), ImageMagick 7, Inno Setup 6.3+ and the Windows SDK. Run `./scripts/package-windows.ps1 -Tag vX.Y.Z`. Output goes to `dist/win32/`.
+- Ubuntu requires ImageMagick, desktop-file-utils and dpkg-dev. Run `bash scripts/package-linux.sh vX.Y.Z`. Output goes to `dist/linux/`. Prerelease suffixes use `~` inside the package version so they sort before the final version.
+
+Local packaging leaves the system installation alone. Hosted runners exercise installation, reinstallation and removal with isolated vaults. The combined artifact adds the Setup EXE and DEB to the five Mac build assets and generates a new `SHA256SUMS`.
 
 ## Version and review
 
 1. Update `workspace.package.version` in `Cargo.toml`. Use `X.Y.Z` or append `-alpha.N`, `-beta.N` or `-rc.N`. Refresh the lockfile with Cargo, update both languages in CHANGELOG.md and add `releases/vX.Y.Z.md` with the exact first line `# Terust X.Y.Z`. Include the suffix in the tag, filename and heading when applicable. Update migration warnings and the [dependency inventory](../THIRD_PARTY.md).
 2. Run the [contribution checks](../CONTRIBUTING.md#verify-a-change), including security checks. Inspect the source archive and notices. Never tag a development tree that contains internal QA material. Check public configuration templates, screenshots and author details. Confirm source and binary match.
 3. A manual **Release** workflow run builds a preview artifact with a seven-day retention period. Only pushing a matching version tag on a reviewed commit reachable from `main` triggers creation of a GitHub release draft. Test a local tag with `node scripts/release.mjs --check --tagged --tag v0.1.0`, replacing the example. Tagged runs require a clean checkout, including untracked non-ignored files.
-4. CI runs the existing workflow first. The package job uses the workflow run number as CFBundleVersion (1–9999). The numeric version goes in CFBundleShortVersionString. TerustVersion preserves the full Cargo version. The draft job rechecks the tag and asset hashes. Only that job receives repository write access. A duplicate release fails rather than overwriting assets.
-5. Review the draft on another Mac, including a fresh install, upgrade, vault access and MCP executable path. Check the five hashes, source archives and preview designation. Preview builds and suffixed versions are marked as prereleases. Stable distribution requires the notarized path below. Publish manually only after review. Keep original release assets and tags immutable.
+4. Native installers and CI run in parallel after source preparation. The macOS package waits for CI. The package job uses the workflow run number as CFBundleVersion (1–9999). The numeric version goes in CFBundleShortVersionString. TerustVersion preserves the full Cargo version. The draft job rechecks the tag and asset hashes. Only that job receives repository write access. A duplicate release fails rather than overwriting assets.
+5. Review the draft on all three systems, including a fresh install, upgrade, vault access and MCP executable path. Check the seven hashes, source archives and preview designation. Preview builds and suffixed versions are marked as prereleases. Stable distribution requires the notarized path below. Publish manually only after review. Keep original release assets and tags immutable.
 
 ## Developer ID and notarization
 
@@ -70,11 +91,20 @@ The hosted job creates a temporary keychain and deletes it on exit. Keep all pri
 
 ## 安装与校验
 
-当前安装包面向 Apple Silicon Mac。在项目正式发布页核对版本和签名状态，再下载同一版本的 DMG 与 `SHA256SUMS`。名称以 `-adhoc.dmg` 结尾的是未经公证的本地预览包。macOS 可能阻止打开，请优先选择公证版，或[自行从源码构建](guide.zh-CN.md#安装与升级)。不要关闭 Gatekeeper。
+DMG 面向 Apple Silicon Mac。在项目正式发布页核对版本和签名状态，再下载同一版本的 DMG 与 `SHA256SUMS`。名称以 `-adhoc.dmg` 结尾的是未经公证的本地预览包。macOS 可能阻止打开，请优先选择公证版，或[自行从源码构建](guide.zh-CN.md#安装与升级)。不要关闭 Gatekeeper。
 
 按[上方命令](#install-and-verify)替换实际文件名，逐字核对 DMG 的 SHA-256 和镜像完整性。校验值能发现下载损坏，不能单独证明发布者身份。正式版还需通过 Gatekeeper 检查。升级前退出 Terust 和 MCP 客户端，备份 Vault 并保留相应的 macOS 钥匙串。
 
 打开镜像，把 **Terust** 拖入 **Applications**，推出镜像，从“应用程序”启动。在 **Settings → Version** 核对版本。若应用路径发生变化，在 **Settings → MCP → Check again** 确认是否需要修复。移除应用不会清除 Vault。需要回退时请使用旧版应用和对应的升级前备份，检查同步状态后再联网。
+
+## Windows 与 Ubuntu
+
+手动运行 **Release** 后，下载对应提交的 `terust-v<版本号>-desktop` 产物，保留期七天。Windows 和 Ubuntu 安装包均为未签名预览版。将下列命令中的 VERSION 替换为实际版本，与同包的 `SHA256SUMS` 核对，来源不明或摘要不一致时停止安装。升级前请退出桌面端和 MCP 客户端并备份 Vault。
+
+- Windows x64 在 PowerShell 运行 `Get-FileHash .\Terust-VERSION-Windows-x64-Setup.exe -Algorithm SHA256`。以当前用户运行安装包，通过开始菜单打开。安装目录为 `%LOCALAPPDATA%\Programs\Terust`，从“已安装的应用”卸载后保留 `%LOCALAPPDATA%\Terust`。
+- Ubuntu 24.04 amd64 运行 `sha256sum Terust-VERSION-Linux-amd64.deb`，核对后运行 `sudo apt install ./Terust-VERSION-Linux-amd64.deb`。在应用菜单打开或运行 `terust`。用 `sudo apt remove terust` 卸载，保留 `$XDG_DATA_HOME/terust` 或 `~/.local/share/terust`。
+
+移动程序后检查 **Settings → MCP** 的路径。卸载保留已有代理配置。恢复凭据还需要原 Windows 账户或 Linux 密钥环。跨平台打包前请查看[原生构建工具和步骤](#build-a-release-locally)。
 
 ## 本地打包与版本发布
 
@@ -82,6 +112,6 @@ The hosted job creates a temporary keychain and deletes it on exit. Keep all pri
 2. 版本号由根目录 `Cargo.toml` 的 `workspace.package.version` 决定。用 Cargo 刷新锁文件，更新双语变更记录与 `releases/v版本号.md`，首行使用 `# Terust 版本号`。支持三段数字版本与 `-alpha.N`、`-beta.N`、`-rc.N` 后缀。发布前核对数据库兼容性、依赖许可证和打包清单。
 3. 手动运行 Release 工作流只生成保留七天的预览产物。向 GitHub 推送与主分支已审核提交匹配的版本标签才会触发草稿流程。工作区必须干净。检查、构建、挂载及校验均通过后才创建草稿，不会自动公开。预览包和带后缀的版本均标记为预发布。
 4. 正式分发前按[签名说明](#developer-id-and-notarization)配置身份和公证凭据。仓库变量 `TERUST_RELEASE_MODE` 默认值为 `preview`。正式标签构建使用 `notarized` 并从受保护的 `macos-signing` 环境读取密钥。公证会将应用与镜像交给 Apple，失败时中止。不得把密钥放入项目。
-5. 在另一台 Mac 核对安装、升级、授权及恢复行为，检查 DMG、项目源码、依赖源码、许可文本和发布说明共五份文件的哈希。确认无误后再人工发布草稿。已发布的版本需要修正时，请递增版本号。
+5. 在三平台分别核对安装、升级、授权及恢复行为，检查 DMG、Windows 安装包、DEB、项目源码、依赖源码、许可文本和发布说明共七份文件的哈希。确认无误后再人工发布草稿。已发布的版本需要修正时，请递增版本号。
 
 [返回中文首页](../README.zh-CN.md) · [English](#macos-releases)

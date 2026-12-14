@@ -2,7 +2,7 @@
 
 # Terust
 
-**An SSH client with a local vault, self-hosted sync and built-in MCP. Available for macOS, with experimental Windows and Linux builds from source.**
+**An SSH client with a local vault, self-hosted sync and built-in MCP. Available for macOS, with preview installers for Windows and Ubuntu.**
 
 English · [简体中文](README.zh-CN.md) · [Desktop guide](docs/guide.md) · [Sync](docs/sync.md) · [MCP](docs/mcp.en.md)
 
@@ -41,15 +41,19 @@ open target/release/Terust.app
 
 ### Windows
 
+For Windows x64, [verify the unsigned preview](docs/release.md#windows-and-ubuntu) and run `Terust-<version>-Windows-x64-Setup.exe`. Start Terust from the Start menu. The following tools are only needed to build from source.
+
 Use a 64-bit Windows desktop with the MSVC Rust 1.100.0 toolchain, Visual Studio Build Tools (Desktop development with C++), the Windows SDK and CMake. From the checkout root in PowerShell, run
 
 ```powershell
 cargo run --locked -p terust
 ```
 
-Choose **Terminal** on the Hosts toolbar for the local ConPTY shell. The default shell comes from `ComSpec`. The vault lives in `%LOCALAPPDATA%\Terust` and uses DPAPI for the current Windows account. Use sync to move data between machines. SFTP keeps remote Unix permissions separate from Windows file access. Local Unix permission editing is disabled and unsupported Windows filenames are rejected. The Windows installer is pending.
+Choose **Terminal** on the Hosts toolbar for the local ConPTY shell. The default shell comes from `ComSpec`. The vault lives in `%LOCALAPPDATA%\Terust` and uses DPAPI for the current Windows account. Use sync to move data between machines. SFTP keeps remote Unix permissions separate from Windows file access. Local Unix permission editing is disabled and unsupported Windows filenames are rejected.
 
 ### Linux
+
+Ubuntu 24.04 amd64 users can [verify and install the DEB preview](docs/release.md#windows-and-ubuntu). To compile from source, follow the steps below.
 
 For Ubuntu 24.04 x86_64, use Rust 1.100.0 and a desktop session with X11 or Wayland and a working Vulkan driver. Install the dependencies below and run Terust as your regular user from the repository root.
 
@@ -62,7 +66,7 @@ cargo run --locked -p terust
 
 Open **Terminal** from the Hosts toolbar. Use a regular graphical session with input devices. A headless Wayland compositor without an input seat can cause GPUI to abort at startup.
 
-Unlock the default Secret Service collection before saving credentials or pairing sync. Terust stores the vault in `$XDG_DATA_HOME/terust` (normally `~/.local/share/terust`). To move to another device, pair it through sync. The database alone lacks the device key. Linux packages are pending.
+Unlock the default Secret Service collection before saving credentials or pairing sync. Terust stores the vault in `$XDG_DATA_HOME/terust` (normally `~/.local/share/terust`). To move to another device, pair it through sync. The database alone lacks the device key.
 
 ### Windows and Linux controls
 

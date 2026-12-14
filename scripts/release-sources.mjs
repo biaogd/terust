@@ -4,7 +4,7 @@ import { copyFileSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFil
 import { dirname, join } from "node:path";
 
 export const digest = bytes => createHash("sha256").update(bytes).digest("hex");
-const target = "aarch64-apple-darwin";
+const targets = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"];
 const run = (cmd, args) => execFileSync(cmd, args, {
   encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "inherit"],
 });
@@ -16,6 +16,7 @@ export function sourceFile(file) {
     || /^\.github\/(?:dependabot|workflows\/(?:ci|release))\.yml$/.test(file)
     || /^(?:apps\/desktop|crates\/[a-z-]+)\/(?:Cargo\.toml|build\.rs|(?:src|tests|migrations)\/[\w/-]+\.(?:rs|sql))$/.test(file)
     || /^apps\/desktop\/macos\/(?:Info\.plist|Terust\.png)$/.test(file)
+    || /^scripts\/(?:release-assets\.mjs|package-linux\.sh|package-windows\.ps1|terust\.iss)$/.test(file)
     || /^docs\/(?:architecture|guide(?:\.zh-CN)?|mcp(?:\.en)?|sync(?:-design)?|release)\.md$/.test(file)
     || /^docs\/screenshots\/(?:terminal|hosts|snippets|forwarding)\.jpg$/.test(file)
     || /^scripts\/(?:about\.toml|build-app\.sh|check-dependencies\.mjs|ci-matrix\.mjs|release(?:-sources|\.test)?\.mjs|sign-macos\.sh|test-(?:linux|workspace)\.sh|test-windows\.ps1)$/.test(file)
@@ -61,16 +62,20 @@ export function projectSources(work, out, version, tagged) {
   archive(work, name, join(out, name + "-source.tar.gz"));
 }
 
-// Collect the exact normal/build graph and ship the unmodified crates as a separate
-// archive. cargo-about can supply standard license text for crates lacking a file.
+export function buildGraph(target) {
+  return run("cargo", ["tree", "--locked", "--offline", "--target", target,
+    "-p", "terust", "-e", "normal,build", "--prefix", "none", "--color", "never", "--format", "{p}"])
+    .trim().split(/\r?\n/).map(line => line.split(" (")[0]);
+}
+
+// Cargo evaluates build dependencies on the host. Keep the full multi-target
+// license graph and check each native runner against the archive separately.
 export function dependencySources(work, out, version) {
   const about = run("cargo", ["about", "--version"]).trim();
   if (about !== "cargo-about 0.9.3") throw new Error("Install cargo-about 0.9.3");
   const report = JSON.parse(run("cargo", ["about", "generate", "--frozen", "--fail",
     "--config", "scripts/about.toml", "--format", "json"]));
-  const required = new Set(run("cargo", ["tree", "--locked", "--offline", "--target", target,
-    "-p", "terust", "-e", "normal,build", "--prefix", "none", "--color", "never", "--format", "{p}"])
-    .trim().split("\n").map(line => line.split(" (")[0]));
+  const required = new Set(targets.flatMap(buildGraph));
   const checksums = new Map();
   for (const item of readFileSync("Cargo.lock", "utf8").split("[[package]]")) {
     const field = name => item.match(new RegExp("^" + name + ' = "([^"]+)"', "m"))?.[1];
@@ -80,7 +85,7 @@ export function dependencySources(work, out, version) {
   const dir = join(work, name);
   mkdirSync(dir);
   const label = pkg => pkg.name + " v" + pkg.version;
-  const sections = ["Terust " + version + " · Third-party notices · " + target];
+  const sections = ["Terust " + version + " · Third-party notices · " + targets.join(", ")];
   const licensed = new Set();
   for (const license of report.licenses) {
     if (!license.text.trim()) throw new Error("Empty license text: " + license.id);
@@ -90,7 +95,7 @@ export function dependencySources(work, out, version) {
   }
 
   for (const { package: pkg } of report.crates) {
-    if (!required.delete(label(pkg))) throw new Error("Unexpected license row: " + label(pkg));
+    required.delete(label(pkg));
     if (!licensed.has(label(pkg))) throw new Error("No license for " + label(pkg));
     if (!pkg.source) continue;
     const base = pkg.name + "-" + pkg.version;

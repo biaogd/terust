@@ -21,7 +21,7 @@ The table lists **897 external Rust package versions** resolved from `Cargo.lock
 
 GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux constant removed from `libc`. The local GPL-licensed package `crates/xattr-compat` provides its single required API by re-exporting `xattr::set` from the registry version listed below. No upstream source is vendored.
 
-[Release packaging](docs/release.md) includes the application license, a target-specific THIRD-PARTY-NOTICES.txt file and matching project and dependency source archives. The notices use cargo-about and supplemental upstream files. Standard license text may be substituted where a crate omits a license file. Check upstream attribution, bundled native code and data before publication, including root certificates, Unicode data, SQLite and cryptography. Refresh this inventory whenever the lockfile changes.
+[Release packaging](docs/release.md) includes the application license, a shared THIRD-PARTY-NOTICES.txt file for macOS arm64, Windows x64 and Linux amd64 and matching project and dependency source archives. The notices use cargo-about and supplemental upstream files. Standard license text may be substituted where a crate omits a license file. Check upstream attribution, bundled native code and data before publication, including root certificates, Unicode data, SQLite and cryptography. Refresh this inventory whenever the lockfile changes.
 
 | Crate | Version | Upstream license expression |
 | --- | --- | --- |
