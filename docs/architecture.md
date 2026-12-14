@@ -60,9 +60,10 @@ Vault 仍使用 v26 表结构和 AES-256-GCM 记录格式。`vault_key.account` 
 1. `hosts/editor.rs` 把表单转换成 `HostProfile`。Vault 创建记录并分配 `HostId`，编辑已有记录时按该 ID 更新。用户名、认证方式或标签改变后，服务器指纹仍归属于原地址与端口。
 2. `HostsPage` 在双击时发出 `OpenSession::Ssh`。工作区订阅该事件，调用 `SshClient::open`，为会话创建 GPUI 实体。标签使用实体 ID 标识，同一主机可以同时打开多个会话。
 3. `ssh/auth.rs` 在用户认证前验证服务器指纹。首次连接或指纹变化时，用一次性应答通道请求确认，等待期间 Vault 已释放锁。单次接受只适用于当前连接。持久化时首次信任和换钥都检查 Vault 仍符合用户看到的指纹状态。服务器提供 keyboard-interactive 时，SSH 自动应答无字段轮次，将有字段的挑战与回显规则交给桌面。服务器在公钥通过后声明部分成功并要求 keyboard-interactive 时，客户端继续完成第二因素。应答按字段顺序返回，仅用于当前认证。
-4. `SshClient::connect` 完成认证后返回 `SshConnection`。连接可以分别开多个 channel，每个 Shell 等到远端确认 PTY 和 Shell 两个请求后发出 `Connected`。现有桌面入口继续通过 `open_with_password` 为该标签拨号并打开 Shell。数据、输入和尺寸变化沿同一会话传输。拒绝认证、正常退出码和连接关闭在界面上各有对应状态。
+4. `SshClient::connect` 完成认证后返回 `SshConnection`。连接可以分别开多个 channel，每个 Shell 等到远端确认 PTY 和 Shell 两个请求后发出 `Connected`。桌面通过 `open_interactive` 为每个 SSH 终端建立独立连接并取得探测句柄。数据、输入和尺寸变化沿同一会话传输。拒绝认证、正常退出码和连接关闭在界面上各有对应状态。
 5. 桌面终端按批次取输出，调用 `Screen::feed` 更新网格，把设备状态查询等 VT 应答发回原会话。`terminal/canvas.rs` 将可见单元格映射到像素，`terminal/input.rs` 接入 macOS 文本输入与剪贴板。切换标签保留会话，关闭标签释放句柄并通知后端。
-6. 存活检查发现 SSH 服务端持续无响应时，协议层读取传输任务的超时结果，通过会话事件交给终端显示。活动 SSH 意外断开时，工作区在原标签位置自动尝试建立新会话，沿用屏幕内容并重新验证指纹。失败页可编辑原主机或手动 `Start over`。重连从 Vault 读取凭据并核对连接目标，会话中选择保存口令时在连接成功后核对原主机身份再写入。Known Hosts 的移除以地址、端口和用户确认时的旧指纹为条件。
+6. 桌面进程共用一个[系统网络监听器](../crates/platform/src/network.rs)。macOS 用 Network.framework，Windows 用 IP Helper 路由通知，Linux 订阅路由、地址和链路的 netlink 事件。每个[交互终端](../apps/desktop/src/terminal/network.rs)按 SSH 对端地址检查本机路由。网络变化时通过原连接发送 SSH 全局请求，等待最多 3 秒，不向 Shell 写入探测命令。离线时保留屏幕、暂停输入，已断开的会话等待路由恢复。
+7. 交互 SSH 每 5 秒探测静默连接，连续三次无应答后在下一周期判定超时。写入持续阻塞也有 20 秒上限。SFTP、转发和 MCP 的共享连接仍按 30 秒间隔探测。已建立的终端意外断开或超时时，工作区按 Autoreconnect 在原标签尝试一次重连，从 Vault 重新读取凭据、核对目标和指纹。只继承屏幕，不继承输入队列。失败后可编辑主机或手动 `Start over`。保存口令和移除指纹仍核对原目标。
 
 本地终端从第 2 步走 PTY 分支，之后复用相同的命令、事件、屏幕模型和绘制路径。输出队列有界，桌面每次更新按字节数和事件数让出调度机会。SSH 同时推进读写，避免粘贴等待发送窗口时阻塞远端回显。输入队列最多保留 8 MiB 和 4096 个块，整次输入预留空间后才按 64 KiB 分块入队。只保留最后一次尺寸变更。队列满时桌面提示重试，MCP 会话返回 `session_busy`。
 

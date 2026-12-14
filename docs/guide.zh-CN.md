@@ -59,6 +59,12 @@ open target/release/Terust.app
 
 **指纹变化时先停止连接。** 向管理员独立核实变更后，可在 **Vaults → Known Hosts** 用 ⌘F（Windows 和 Linux 用 Ctrl+F） 搜索，移除已失效的指纹，下次连接重新核对。右键 **Convert to Host** 会创建不带凭据的主机。导入 OpenSSH `known_hosts` 会建立本机信任，请只选可信文件。程序会跳过哈希名称、通配模式、证书机构、已撤销密钥和存在歧义的记录。
 
+### SSH 断网与恢复
+
+系统报告网络不可用时，终端显示 **Network unavailable** 并暂停输入。网络切换时，Terust 会先探测原 SSH 连接，仍有响应就继续使用。若系统显示网络可用，但服务器持续无响应，SSH 每 5 秒探测一次，通常约 20 秒判定超时。
+
+开启 **Settings → Terminal → Autoreconnect** 后，已中断的会话在路由可用时会在原标签尝试一次重连。旧输出会保留，新 Shell 无法还原远端进程状态。Terust 不会重发之前的命令或 Snippet。中断前的操作可能已经生效，请先确认结果再决定是否重新执行。重连失败或关闭自动重连时可点 **Start over**。
+
 ### 从 CSV 导入主机
 
 在 **New host** 旁的下拉菜单选择 **Import**。拖入小于 16 MiB 的 CSV，核对警告和勾选的记录，再点击 **Import**。`Hostname/IP` 是必填列，协议只接受 SSH 或留空。端口无效时会使用 22。重复的行可能生成重复主机。

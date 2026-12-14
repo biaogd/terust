@@ -59,6 +59,12 @@ If the first check fails, install the command line tools with `xcode-select --in
 
 **Changed fingerprint?** Stop and confirm the change independently. **Vaults → Known Hosts** lets you search with ⌘F (Ctrl+F on Windows and Linux), remove a verified obsolete pin, or convert an endpoint into a host without credentials. Removing a pin prompts again next time. Importing an OpenSSH `known_hosts` file creates trust records, so use a trusted file. Hashed names, patterns, revoked or CA entries and ambiguous keys are skipped.
 
+### When an SSH connection drops
+
+If the system reports a lost network path, the terminal shows **Network unavailable** and pauses input. On a network change Terust probes the existing SSH connection. A responsive session stays open. If the network still appears available but the server stops replying, SSH checks every five seconds and normally detects the loss within about 20 seconds.
+
+With **Settings → Terminal → Autoreconnect** enabled, an interrupted shell gets one new connection attempt in the same tab once a route is available. The screen history stays visible. A new shell cannot restore remote process state. Terust does not resend previous commands or snippets. Check the outcome of any interrupted command before running it again. If the attempt fails or automatic reconnection is off, use **Start over**.
+
 ### Import hosts from CSV
 
 Open the menu next to **New host → Import**. Drop a CSV file under 16 MiB, review warnings, select rows and choose **Import**. The header `Hostname/IP` is required. Only SSH or blank protocol fields are accepted. An invalid port falls back to 22. Duplicate rows can create duplicate hosts.

@@ -4,6 +4,8 @@ use gpui_component::Root;
 use std::sync::Arc;
 use terust_vault::Vault;
 
+mod network;
+
 #[gpui::test]
 fn mcp_starts_disabled_adds_unprivileged_clients_and_confirms_revocation(cx: &mut TestAppContext) {
     use crate::preferences;

@@ -315,23 +315,31 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<(String, Entity<Terminal>)> {
-        let (title, detail, session, kind) = match request {
-            OpenSession::Ssh(profile, credentials, _) => (
-                profile.label.clone(),
-                profile.target.to_string(),
-                self.ssh.for_login(credentials.keys.clone()).open_with_term(
-                    profile.target.clone(),
-                    credentials.password.clone(),
-                    crate::preferences::get(cx).term.name(),
-                ),
-                SessionKind::Ssh,
-            ),
+        let (title, detail, session, probe, kind) = match request {
+            OpenSession::Ssh(profile, credentials, _) => {
+                let (session, probe) = self
+                    .ssh
+                    .for_login(credentials.keys.clone())
+                    .open_interactive(
+                        profile.target.clone(),
+                        credentials.password.clone(),
+                        crate::preferences::get(cx).term.name(),
+                    );
+                (
+                    profile.label.clone(),
+                    profile.target.to_string(),
+                    session,
+                    Some(probe),
+                    SessionKind::Ssh,
+                )
+            }
             OpenSession::Local => {
                 match terust_pty::open_with_term(crate::preferences::get(cx).term.name()) {
                     Ok(session) => (
                         "Local Terminal".into(),
                         "Local Terminal".into(),
                         session,
+                        None,
                         SessionKind::Local,
                     ),
                     Err(err) => {
@@ -346,6 +354,9 @@ impl Workspace {
         let display_title = title.clone();
         let view = cx.new(|cx| {
             let mut terminal = Terminal::new(session, detail, kind, w, cx);
+            if let Some(probe) = probe {
+                terminal.watch_network(probe, cx);
+            }
             terminal.set_title(display_title);
             terminal.apply_settings(&settings, cx);
             terminal
@@ -463,7 +474,7 @@ impl Workspace {
                 }
                 cx.notify();
             }
-            SessionAction::Ended => cx.notify(),
+            SessionAction::Ended | SessionAction::NetworkChanged => cx.notify(),
             SessionAction::Close => {}
         }
     }

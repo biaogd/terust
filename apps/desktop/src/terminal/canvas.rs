@@ -1,4 +1,4 @@
-use super::{State, Terminal, themes::TerminalTheme};
+use super::{Terminal, themes::TerminalTheme};
 use gpui::*;
 use terust_session::Command;
 use terust_terminal::{Color, NamedColor, TextStyle};
@@ -135,7 +135,7 @@ impl Terminal {
         let brighten_bold = self.settings.brighten_bold_text;
         let selection_bg = theme.selection_background();
         let focused = self.focus.is_focused(window);
-        let active = matches!(self.state, State::Active);
+        let active = self.is_active();
 
         let cols = (f32::from(bounds.size.width) / cw).floor().max(2.) as u16;
         let rows = (f32::from(bounds.size.height) / ch).floor().max(1.) as u16;

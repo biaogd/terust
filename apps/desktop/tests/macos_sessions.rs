@@ -766,8 +766,10 @@ async fn silent_transport_times_out_then_reconnects_at_the_same_endpoint() -> Re
     cut.send(stalled).unwrap();
     wait_until_stalled.await?;
     time::pause();
-    let early = time::timeout(Duration::from_secs(60), original.events().recv()).await;
-    let expired = time::timeout(Duration::from_secs(90), original.events().recv()).await;
+    // Three unanswered probes at 5, 10 and 15 seconds. The next tick
+    // reports the loss, even when the local TCP socket is still open.
+    let early = time::timeout(Duration::from_secs(18), original.events().recv()).await;
+    let expired = time::timeout(Duration::from_secs(4), original.events().recv()).await;
     time::resume();
     assert!(
         early.is_err(),
@@ -786,6 +788,47 @@ async fn silent_transport_times_out_then_reconnects_at_the_same_endpoint() -> Re
     );
     drop(restored);
     time::timeout(Duration::from_secs(5), relay).await???;
+    Ok(())
+}
+
+#[tokio::test]
+async fn ssh_path_probe_checks_the_transport_without_shell_input() -> Result<()> {
+    use auth_server::{AuthServer, GREETING, PASSWORD, USER};
+    let server = AuthServer::start().await?;
+    let vault = Vault::open(Path::new(":memory:"))?;
+    let client = SshClient::new(tokio::runtime::Handle::current(), Arc::new(vault));
+    let (session, probe) = client.open_interactive(
+        SshTarget {
+            endpoint: Endpoint {
+                address: Ipv4Addr::LOCALHOST.to_string(),
+                port: server.port,
+            },
+            username: USER.into(),
+            auth: Authentication::Password,
+        },
+        Some(Zeroizing::new(PASSWORD.into())),
+        "xterm-256color",
+    );
+    let Event::Prompt(AuthPrompt::Trust(_, accept)) = next(&session).await? else {
+        panic!("Expected first-use host key");
+    };
+    accept.send(TrustDecision::Once).unwrap();
+    assert_shell_greeting(&session, GREETING).await?;
+    let probe = probe.await?;
+    assert!(probe.peer.ip().is_loopback());
+    for _ in 0..2 {
+        assert!(tokio::time::timeout(Duration::from_secs(5), probe.ping()).await?);
+    }
+    session.send(SessionCommand::Write(b"still connected".to_vec()))?;
+    let Event::Data(echo) = next(&session).await? else {
+        panic!("Expected original shell to echo input")
+    };
+    assert_eq!(echo, b"still connected");
+    probe.expire();
+    assert!(matches!(
+        next(&session).await?,
+        Event::Finished(ExitReason::TimedOut)
+    ));
     Ok(())
 }
 

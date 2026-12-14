@@ -60,6 +60,7 @@ fn main() -> Result<()> {
         hosts::init(cx);
         sync::install(vault.clone(), cx);
         preferences::install(vault.clone(), cx);
+        terminal::network::install(&executor, cx);
         agents::install(vault.clone(), &database, executor.clone(), cx);
         #[cfg(target_os = "macos")]
         cx.bind_keys([

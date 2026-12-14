@@ -1,11 +1,11 @@
-use super::{auth, shell};
+use super::{Purpose, auth, shell};
 use anyhow::{Context, Result, anyhow};
 use async_channel::Sender;
 use russh::{Disconnect, client};
 use std::{
     net::SocketAddr,
     sync::{
-        Arc,
+        Arc, Weak,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -34,12 +34,33 @@ pub struct SshConnection {
 }
 
 struct Transport {
+    peer: SocketAddr,
     routes: RemoteRoutes,
     executor: Handle,
     client: Arc<client::Handle<auth::Verifier>>,
     timed_out: Arc<AtomicBool>,
     closed: watch::Receiver<()>,
     identity: SshIdentity,
+}
+
+/// Keeps neither the login credentials nor the connection alive.
+pub struct ShellProbe {
+    pub peer: SocketAddr,
+    client: Weak<client::Handle<auth::Verifier>>,
+    expire: oneshot::Sender<()>,
+}
+
+impl ShellProbe {
+    pub async fn ping(&self) -> bool {
+        let Some(client) = self.client.upgrade() else {
+            return false;
+        };
+        client.send_ping().await.is_ok() && !client.is_closed()
+    }
+
+    pub fn expire(self) {
+        let _ = self.expire.send(());
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -68,11 +89,12 @@ impl SshConnection {
         target: SshTarget,
         password: Option<Zeroizing<String>>,
         events: &Sender<Event>,
+        purpose: Purpose,
     ) -> Result<Self> {
         tokio::select! {
             biased;
             _ = events.closed() => Err(anyhow!("Session closed")),
-            result = Self::authenticate(executor, known_hosts, private_keys, target, password, events) => result,
+            result = Self::authenticate(executor, known_hosts, private_keys, target, password, events, purpose) => result,
         }
     }
 
@@ -83,6 +105,7 @@ impl SshConnection {
         mut target: SshTarget,
         password: Option<Zeroizing<String>>,
         events: &Sender<Event>,
+        purpose: Purpose,
     ) -> Result<Self> {
         if target.username.is_empty() {
             let (answer, reply) = oneshot::channel();
@@ -93,8 +116,12 @@ impl SshConnection {
             target.username = reply.await.context("Username entry cancelled")?;
         }
         target.validate()?;
+        let keepalive = match purpose {
+            Purpose::Interactive => Duration::from_secs(5),
+            Purpose::Shared => Duration::from_secs(30),
+        };
         let config = client::Config {
-            keepalive_interval: Some(Duration::from_secs(30)),
+            keepalive_interval: Some(keepalive),
             keepalive_max: 3,
             ..Default::default()
         };
@@ -105,6 +132,7 @@ impl SshConnection {
         .await
         .context("Connection timed out")?
         .context("Could not reach SSH server")?;
+        let peer = socket.peer_addr()?;
         let timed_out = Arc::new(AtomicBool::new(false));
         // Dropping the dial future also wakes the host-key check running in russh's task.
         let (_handshake, cancelled) = async_channel::bounded::<()>(1);
@@ -119,7 +147,10 @@ impl SshConnection {
         );
         let fingerprint = verifier.fingerprint.clone();
         let routes = verifier.routes.clone();
-        let socket = super::transport::ReadAhead::new(socket, config.window_size);
+        let mut socket = super::transport::ReadAhead::new(socket, config.window_size);
+        if matches!(purpose, Purpose::Interactive) {
+            socket.limit_stalled_writes(keepalive * 4, timed_out.clone());
+        }
         let mut client = client::connect_stream(Arc::new(config), socket, verifier).await?;
         auth::authenticate(&mut client, &target, password, events, private_keys).await?;
         let fingerprint = fingerprint
@@ -128,6 +159,7 @@ impl SshConnection {
             .clone();
         Ok(Self {
             transport: Arc::new(Transport {
+                peer,
                 routes,
                 executor,
                 client: Arc::new(client),
@@ -213,7 +245,7 @@ impl SshConnection {
         let (session, backend) = terust_session::channel();
         self.transport
             .executor
-            .spawn(self.clone().run_shell(backend, "xterm-256color"));
+            .spawn(self.clone().run_shell(backend, "xterm-256color", None));
         session
     }
 
@@ -285,7 +317,12 @@ impl SshConnection {
         reply.await.context("SSH executor stopped")?
     }
 
-    pub(super) async fn run_shell(self, backend: Backend, term: &'static str) {
+    pub(super) async fn run_shell(
+        self,
+        backend: Backend,
+        term: &'static str,
+        probe: Option<oneshot::Sender<ShellProbe>>,
+    ) {
         if backend.events.is_closed() {
             return;
         }
@@ -305,13 +342,29 @@ impl SshConnection {
             }
         };
         let result = match channel {
-            Ok(channel) => shell::run(channel, &backend, term).await,
+            Ok(channel) => {
+                let (expire, expired) = oneshot::channel();
+                if let Some(tx) = probe {
+                    let _ = tx.send(ShellProbe {
+                        peer: self.transport.peer,
+                        client: Arc::downgrade(&client),
+                        expire,
+                    });
+                }
+                tokio::select! {
+                    biased;
+                    result = shell::run(channel, &backend, term) => result,
+                    Ok(()) = expired => Ok(ExitReason::TimedOut),
+                }
+            }
             Err(error) => Err(error.into()),
         };
         let exit = if self.transport.timed_out.load(Ordering::Acquire)
             && !matches!(result, Ok(ExitReason::Exited(_)))
         {
             ExitReason::TimedOut
+        } else if result.is_err() && client.is_closed() {
+            ExitReason::Disconnected
         } else {
             result.unwrap_or_else(|err| ExitReason::Failed(format!("{err:#}")))
         };

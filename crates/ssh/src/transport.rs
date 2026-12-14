@@ -2,7 +2,12 @@ use std::{
     collections::VecDeque,
     io,
     pin::Pin,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     task::{Context, Poll},
+    time::Duration,
 };
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
@@ -13,6 +18,13 @@ pub(super) struct ReadAhead<S> {
     socket: S,
     pending: VecDeque<u8>,
     limit: usize,
+    stall: Option<WriteLimit>,
+}
+
+struct WriteLimit {
+    duration: Duration,
+    timed_out: Arc<AtomicBool>,
+    timer: Option<Pin<Box<tokio::time::Sleep>>>,
 }
 
 impl<S> ReadAhead<S> {
@@ -20,10 +32,19 @@ impl<S> ReadAhead<S> {
         Self {
             socket,
             pending: VecDeque::new(),
+            stall: None,
             // Allow a receive window plus packet framing, with a hard bound
             // per connection regardless of the number of multiplexed shells.
             limit: window as usize + 64 * 1024,
         }
+    }
+
+    pub(super) fn limit_stalled_writes(&mut self, duration: Duration, timed_out: Arc<AtomicBool>) {
+        self.stall = Some(WriteLimit {
+            duration,
+            timed_out,
+            timer: None,
+        });
     }
 }
 
@@ -54,6 +75,21 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for ReadAhead<S> {
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
         let result = Pin::new(&mut self.socket).poll_write(cx, bytes);
+        // russh cannot poll its keepalive timer while flushing a full TCP
+        // buffer. Bound continuous backpressure without timing out idle shells.
+        if let Some(stall) = &mut self.stall {
+            if result.is_ready() {
+                stall.timer = None;
+            } else {
+                let timer = stall
+                    .timer
+                    .get_or_insert_with(|| Box::pin(tokio::time::sleep(stall.duration)));
+                if timer.as_mut().poll(cx).is_ready() {
+                    stall.timed_out.store(true, Ordering::Release);
+                    return Poll::Ready(Err(io::ErrorKind::TimedOut.into()));
+                }
+            }
+        }
         if result.is_ready() || self.pending.len() >= self.limit {
             return result;
         }
@@ -83,8 +119,27 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for ReadAhead<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
+
+    #[tokio::test]
+    async fn continuous_write_stall_is_bounded_but_progress_resets_deadline() {
+        let (socket, mut peer) = duplex(1);
+        let mut client = ReadAhead::new(socket, 1024);
+        let expired = Arc::new(AtomicBool::new(false));
+        client.limit_stalled_writes(Duration::from_millis(100), expired.clone());
+        client.write_all(&[1]).await.unwrap();
+        let mut cx = Context::from_waker(std::task::Waker::noop());
+        assert!(Pin::new(&mut client).poll_write(&mut cx, &[2]).is_pending());
+        peer.read_u8().await.unwrap();
+        client.write_all(&[2]).await.unwrap();
+        assert!(client.stall.as_ref().unwrap().timer.is_none());
+        let error = tokio::time::timeout(Duration::from_secs(3), client.write_all(&[3]))
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(expired.load(Ordering::Acquire));
+    }
 
     #[tokio::test]
     async fn blocked_write_stops_reading_at_the_limit() {

@@ -4,6 +4,7 @@
 
 ## 公开源码验收
 
+- [桌面 SSH 网络恢复](apps/desktop/src/workspace/tests/network.rs)沿用 macOS Termius 10.4.1 的原标签重连方式，系统离线提示与超时阈值为 Terust 扩展。[三平台测试](https://github.com/biaogd/terust/actions/runs/49287903122)验证系统监听器启动与释放、模拟网络变化下的回环 SSH 重连、输入隔离和关闭自动重连。另在 Linux 隔离容器验证网卡断开和恢复通知。
 - [Linux x86_64 通用包](scripts/archive-linux.sh)沿用桌面交互，macOS Termius 10.4.1 未对照此分发方式。用 v0.1.3 二进制在 Ubuntu 24.04 和 Debian 13 的 Xvfb 环境运行[启动测试](scripts/test-linux.sh)，覆盖解压启动、新标签、本地终端、设置和第二窗口。
 - [MCP 审批测试](apps/desktop/src/agents/approval/tests.rs)覆盖终端焦点、多窗口共享请求、连续点击保护和本机 SSH 允许与拒绝。审批是 Terust 扩展，macOS Termius 10.4.1 未对照此交互。
 - [主机列表回归](apps/desktop/src/hosts/tests.rs)覆盖窗口缩放、网格列数变化和编辑抽屉开合。布局参照 macOS Termius 10.4.1 的网格与列表。

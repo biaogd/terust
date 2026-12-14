@@ -3,6 +3,7 @@ mod challenge;
 mod completion;
 mod input;
 mod logging;
+pub(crate) mod network;
 mod prompt;
 mod serial;
 #[cfg(test)]
@@ -51,6 +52,7 @@ enum State {
 }
 pub(crate) enum SessionAction {
     Connected,
+    NetworkChanged,
     UbuntuGreeting,
     Close,
     Ended,
@@ -63,6 +65,7 @@ impl EventEmitter<SessionAction> for Terminal {}
 
 pub struct Terminal {
     session: Session,
+    network: network::Connection,
     serial: Option<serial::Form>,
     screen: Screen,
     pub(crate) search: Entity<InputState>,
@@ -107,6 +110,15 @@ pub struct Terminal {
 }
 
 impl Terminal {
+    #[cfg(test)]
+    pub(crate) fn contains_text(&self, text: &str) -> bool {
+        self.screen
+            .cells()
+            .map(|c| c.glyph)
+            .collect::<String>()
+            .contains(text)
+    }
+
     #[cfg(test)]
     pub(crate) fn has_visible_output(&self) -> bool {
         self.screen
@@ -175,6 +187,7 @@ impl Terminal {
         let is_local = matches!(kind, SessionKind::Local);
         let mut terminal = Self {
             session,
+            network: Default::default(),
             serial: None,
             screen,
             search,
@@ -289,7 +302,7 @@ impl Terminal {
     }
 
     pub(crate) fn is_active(&self) -> bool {
-        matches!(self.state, State::Active) && self.prompt.is_none()
+        matches!(self.state, State::Active) && self.prompt.is_none() && self.network.ready()
     }
 
     fn receive(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
@@ -350,13 +363,13 @@ impl Terminal {
                 self.finish_log(
                     match exit {
                         ExitReason::Failed(_) => "Failed",
-                        ExitReason::Disconnected => "Disconnected",
+                        ExitReason::Disconnected | ExitReason::TimedOut => "Disconnected",
                         _ => "Closed",
                     },
                     cx,
                 );
-                let interrupted =
-                    matches!(self.state, State::Active) && exit == ExitReason::Disconnected;
+                let interrupted = matches!(self.state, State::Active)
+                    && matches!(exit, ExitReason::Disconnected | ExitReason::TimedOut);
                 self.state = State::Closed(exit);
                 self.record_log(self.status());
                 self.prompt = None;
@@ -364,6 +377,8 @@ impl Terminal {
                 if self.focus.contains_focused(window, cx) {
                     self.focus.focus(window);
                 }
+                let retry = interrupted && preferences::get(cx).reconnect;
+                self.network.finished(retry, cx);
                 match self.kind {
                     SessionKind::Local => cx.emit(SessionAction::Close),
                     SessionKind::Serial => {
@@ -372,7 +387,7 @@ impl Terminal {
                         }
                         cx.emit(SessionAction::Ended);
                     }
-                    SessionKind::Ssh if interrupted && preferences::get(cx).reconnect => {
+                    SessionKind::Ssh if retry && self.network.ready() => {
                         cx.emit(SessionAction::Restart { automatic: true });
                     }
                     SessionKind::Ssh => cx.emit(SessionAction::Ended),
@@ -566,7 +581,7 @@ impl Terminal {
     }
 
     fn write(&mut self, bytes: Vec<u8>) {
-        if matches!(self.state, State::Active) {
+        if self.is_active() {
             self.screen.follow_input();
             self.input_busy = self.session.send(Command::Write(bytes)).is_err();
         }
@@ -580,7 +595,9 @@ impl Terminal {
     }
 
     pub(crate) fn can_restart(&self) -> bool {
-        matches!(self.kind, SessionKind::Ssh) && matches!(self.state, State::Closed(_))
+        matches!(self.kind, SessionKind::Ssh)
+            && matches!(self.state, State::Closed(_))
+            && self.network.ready()
     }
 
     pub(crate) fn start_over(&mut self, cx: &mut Context<Self>) {
@@ -614,8 +631,7 @@ impl Render for Terminal {
         let theme = self.active_theme();
         let line_height = self.cell_height.max(8.0);
         let completion = self.completion(w, cx);
-        let closed_after_active =
-            matches!(self.kind, SessionKind::Ssh) && matches!(self.state, State::Closed(_));
+        let closed_after_active = self.can_restart();
         col()
             .size_full()
             .bg(rgb(theme.background))
@@ -710,6 +726,17 @@ impl Render for Terminal {
                     ),
             )
             .when_some(completion, |body, suggestion| body.child(suggestion))
+            .when_some(self.network_message(), |body, message| {
+                body.child(
+                    row()
+                        .debug_selector(|| "ssh-network-status".into())
+                        .flex_none()
+                        .bg(rgb(palette().surface))
+                        .px_4()
+                        .py_2()
+                        .child(caption(message.to_owned())),
+                )
+            })
             .when(closed_after_active, |body| {
                 body.child(
                     row()

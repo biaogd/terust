@@ -23,7 +23,7 @@ impl Terminal {
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
-            matches!(self.state, super::State::Active) && self.prompt.is_none(),
+            self.is_active(),
             "Connect the terminal before using a snippet."
         );
         anyhow::ensure!(

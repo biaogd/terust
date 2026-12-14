@@ -10,7 +10,7 @@ mod transport;
 use anyhow::{Context, Result};
 use async_channel::Sender;
 pub use auth::server_host_key;
-pub use connection::{SshConnection, SshIdentity};
+pub use connection::{ShellProbe, SshConnection, SshIdentity};
 pub use keys::{
     PrivateKeyInfo, generate_ed25519_key, inspect_private_key, openssh_public_key,
     validate_private_key,
@@ -20,6 +20,12 @@ use terust_model::{KnownHosts, PrivateKeys, SshTarget};
 use terust_session::{Event, ExitReason, Session};
 use tokio::{runtime::Handle, sync::oneshot};
 use zeroize::Zeroizing;
+
+#[derive(Clone, Copy)]
+enum Purpose {
+    Interactive,
+    Shared,
+}
 
 #[derive(Clone)]
 pub struct SshClient {
@@ -71,20 +77,34 @@ impl SshClient {
         password: Option<Zeroizing<String>>,
         term: &'static str,
     ) -> Session {
+        self.open_interactive(target, password, term).0
+    }
+
+    /// A dedicated interactive connection can be checked on network changes
+    /// without sending any bytes to the user's shell.
+    pub fn open_interactive(
+        &self,
+        target: SshTarget,
+        password: Option<Zeroizing<String>>,
+        term: &'static str,
+    ) -> (Session, oneshot::Receiver<ShellProbe>) {
         let (session, backend) = terust_session::channel();
+        let (probe, receiver) = oneshot::channel();
         let client = self.clone();
         self.executor.spawn(async move {
-            let result = client.dial(target, password, &backend.events).await;
+            let result = client
+                .dial(target, password, &backend.events, Purpose::Interactive)
+                .await;
             drop(client);
             match result {
-                Ok(connection) => connection.run_shell(backend, term).await,
+                Ok(connection) => connection.run_shell(backend, term, Some(probe)).await,
                 Err(error) => {
                     let exit = ExitReason::Failed(format!("{error:#}"));
                     let _ = backend.events.send(Event::Finished(exit)).await;
                 }
             }
         });
-        session
+        (session, receiver)
     }
 
     /// Authenticate a connection without opening a shell. The consumer must answer
@@ -103,7 +123,7 @@ impl SshClient {
             tokio::select! {
                 biased;
                 _ = answer.closed() => {}
-                result = client.dial(target, password, &events) => {
+                result = client.dial(target, password, &events, Purpose::Shared) => {
                     let _ = answer.send(result);
                 }
             }
@@ -116,6 +136,7 @@ impl SshClient {
         target: SshTarget,
         password: Option<Zeroizing<String>>,
         events: &Sender<Event>,
+        purpose: Purpose,
     ) -> Result<SshConnection> {
         SshConnection::establish(
             self.executor.clone(),
@@ -124,6 +145,7 @@ impl SshClient {
             target,
             password,
             events,
+            purpose,
         )
         .await
     }

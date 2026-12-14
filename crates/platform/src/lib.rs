@@ -1,5 +1,6 @@
 //! OS services shared by the desktop and its independently launched MCP process.
 pub mod keys;
+pub mod network;
 mod paths;
 #[cfg(windows)]
 pub mod windows;
