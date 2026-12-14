@@ -17,6 +17,10 @@ On Windows, point the client at the full path of `terust.exe` with the argument 
 
 ## Grant access
 
+With **Ask Before Execution**, requests appear in a floating panel in the main Terust window and Settings. The terminal keeps keyboard focus. Check the agent, target, SSH user and full command, scrolling if needed. Click **Allow Once** or **Deny**. The decision applies to one request across all windows.
+
+Drag the header to move the panel. Use the arrows to switch requests. Click × to hide the panel, then click the shield count in the title bar or **Review** in Agent Activity to reopen it. Each request expires independently after 90 seconds, even when hidden. Restart older MCP clients to load the version that reports time remaining.
+
 Save the host and SSH username first. Select the client and host in **Settings → MCP → Host access**. You can also start at **MCP Access → Manage** in a saved host.
 
 If trust is missing, click **Verify Host**. Terust performs a key exchange without sending login credentials or opening a shell. Compare the host, port, algorithm and SHA256 fingerprint with a trusted source. Select **Trust Host** only after they match. If a synced fingerprint conflicts with the server, investigate the change first.

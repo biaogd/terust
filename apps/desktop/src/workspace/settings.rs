@@ -92,6 +92,7 @@ impl Palette {
 }
 
 struct Settings {
+    approvals: Entity<crate::agents::approval::Overlay>,
     owner: WeakEntity<Workspace>,
     executor: tokio::runtime::Handle,
     focus: FocusHandle,
@@ -265,6 +266,7 @@ impl Settings {
             cx.observe(sync, |_, _, cx| cx.notify()).detach();
         }
         Self {
+            approvals: crate::agents::approval::Overlay::mount(cx),
             owner: owner.downgrade(),
             executor: owner.read(cx).ssh.executor().clone(),
             focus,
@@ -509,6 +511,8 @@ impl Render for Settings {
                     .border_color(rgb(p.edge))
                     .font_weight(FontWeight::BOLD)
                     .child("Settings")
+                    .child(div().flex_1())
+                    .children(crate::agents::approval::badge(cx))
                     .on_mouse_down(MouseButton::Left, |e, w, _| {
                         if e.click_count == 2 {
                             w.titlebar_double_click();
@@ -542,6 +546,7 @@ impl Render for Settings {
                             ),
                     ),
             )
+            .child(self.approvals.clone())
     }
 }
 

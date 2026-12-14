@@ -91,10 +91,16 @@ impl Output {
     }
 }
 
+struct Approval {
+    request: String,
+    reply: oneshot::Sender<bool>,
+    deadline: tokio::time::Instant,
+}
+
 struct State {
     status: &'static str,
     logged_command: Option<zeroize::Zeroizing<String>>,
-    approval: Option<(String, oneshot::Sender<bool>)>,
+    approval: Option<Approval>,
     input: Option<terust_session::CommandSender>,
     output: Output,
     result: Option<Value>,
@@ -159,12 +165,19 @@ impl Job {
             status: s.status.into(),
             duration: self.duration(&s),
             preview,
-            approval: s.approval.as_ref().map(|a| a.0.clone()),
+            approval: s.approval.as_ref().map(|a| a.request.clone()),
+            approval_remaining_ms: s.approval.as_ref().map(|a| {
+                a.deadline
+                    .saturating_duration_since(tokio::time::Instant::now())
+                    .as_millis() as u64
+            }),
         }
     }
     pub fn decide(&self, allow: bool) {
-        if let Some((_, sender)) = self.state.lock().unwrap().approval.take() {
-            let _ = sender.send(allow);
+        if let Some(a) = self.state.lock().unwrap().approval.take()
+            && tokio::time::Instant::now() < a.deadline
+        {
+            let _ = a.reply.send(allow);
         }
     }
     pub fn command(&self, op: &str, args: &Value) -> Result<Value> {
@@ -221,18 +234,20 @@ impl Job {
         ensure!(engine.online.load(Ordering::Acquire), "approval_required");
         let target = &self.grant.host.profile.target;
         let (tx, rx) = oneshot::channel();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
         {
             let mut s = self.state.lock().unwrap();
             s.status = "awaiting_approval";
-            s.approval = Some((
-                format!("{}@{}\n\n{}", target.username, target.endpoint, command),
-                tx,
-            ));
+            s.approval = Some(Approval {
+                request: format!("{}@{}\n\n{}", target.username, target.endpoint, command),
+                reply: tx,
+                deadline,
+            });
         }
-        let allowed = tokio::time::timeout(Duration::from_secs(90), rx)
+        let allowed = tokio::time::timeout_at(deadline, rx)
             .await
             .context("approval_expired")?
-            .unwrap_or(false);
+            .context("approval_expired")?;
         ensure!(allowed, "approval_denied");
         Ok(())
     }

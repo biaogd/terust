@@ -4,6 +4,8 @@
 
 ## 公开源码验收
 
+- [MCP 审批测试](apps/desktop/src/agents/approval/tests.rs)覆盖终端焦点、多窗口共享请求、连续点击保护和本机 SSH 允许与拒绝。审批是 Terust 扩展，macOS Termius 10.4.1 未对照此交互。
+- [主机列表回归](apps/desktop/src/hosts/tests.rs)覆盖窗口缩放、网格列数变化和编辑抽屉开合。布局参照 macOS Termius 10.4.1 的网格与列表。
 - [终端配色](apps/desktop/src/terminal/themes.rs)保留已有配置的主题名映射。[主机编辑测试](apps/desktop/src/hosts/tests.rs)验证 SSH 与 Telnet 的独立覆盖、继承和重开。
 - [旧库回归](crates/vault/tests/compatibility.rs)验证已有 Vault 的迁移和配置保留。
 - [本机 MCP 集成测试](apps/desktop/tests/mcp.rs)和[本地 Worker 验证](sync-server/cloudflare/test.mjs)使用独立测试数据。

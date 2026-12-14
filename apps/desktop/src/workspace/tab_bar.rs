@@ -322,6 +322,7 @@ impl Workspace {
                     .h_full()
                     .on_mouse_down(MouseButton::Left, |_, w, _| w.start_window_move()),
             )
+            .children(crate::agents::approval::badge(cx))
             .when(crate::update::available(cx), |bar| {
                 bar.child(
                     button("update-available", "Update", true)

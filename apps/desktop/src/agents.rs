@@ -11,6 +11,7 @@ use terust_automation::ipc::{self, Action as Control, Monitor, Report};
 use terust_vault::{Vault, mcp::Audit};
 use tokio::runtime::Handle;
 
+pub(crate) mod approval;
 mod details;
 use details::Detail;
 
@@ -20,8 +21,7 @@ struct Hub {
     vault: Vault,
     monitor: Option<Monitor>,
     reports: Vec<(u64, Report)>,
-    prompting: bool,
-    reviewed: std::collections::BTreeSet<(u64, u64)>,
+    approvals: approval::Queue,
     error: Option<String>,
 }
 struct Shared(Entity<Hub>);
@@ -48,8 +48,7 @@ pub(crate) fn install(vault: Vault, path: &std::path::Path, runtime: Handle, cx:
             runtime,
             monitor: None,
             reports: vec![],
-            prompting: false,
-            reviewed: Default::default(),
+            approvals: Default::default(),
             error: None,
         }
     });
@@ -73,7 +72,7 @@ pub(crate) fn refresh(cx: &mut App) {
             } else {
                 s.monitor = None;
                 s.reports.clear();
-                s.reviewed.clear();
+                s.approvals = Default::default();
             }
             cx.set_global(Changed);
         });
@@ -111,73 +110,12 @@ impl Hub {
                         .iter()
                         .any(|(old, s)| old == id && r.revision == s.revision)
                 });
+            self.approvals.sync(&reports);
             self.reports = reports;
-            self.reviewed.retain(|(peer, id)| {
-                self.reports.iter().any(|(p, r)| {
-                    peer == p && r.jobs.iter().any(|j| j.id == *id && j.approval.is_some())
-                })
-            });
             if different {
                 cx.set_global(preferences::LogsChanged);
             }
             cx.set_global(Changed);
-        }
-        if self.prompting {
-            return;
-        }
-        let Some(window) = cx.active_window().or_else(|| cx.windows().first().copied()) else {
-            return;
-        };
-        for (peer, r) in &self.reports {
-            let peer = *peer;
-            for job in &r.jobs {
-                let Some(request) = &job.approval else {
-                    continue;
-                };
-                if self.reviewed.contains(&(peer, job.id)) {
-                    continue;
-                }
-                let id = job.id;
-                let message = format!(
-                    "Allow {} to execute on {}?",
-                    visible(&r.label),
-                    visible(&job.label)
-                );
-                let detail = visible(request);
-                let Ok(answer) = window.update(cx, |_, w, cx| {
-                    w.prompt(
-                        PromptLevel::Warning,
-                        &message,
-                        Some(&detail),
-                        &["Deny", "Allow Once"],
-                        cx,
-                    )
-                }) else {
-                    return;
-                };
-                self.reviewed.insert((peer, id));
-                self.prompting = true;
-                cx.spawn(async move |weak, cx| {
-                    let allowed = answer.await == Ok(1);
-                    let _ = weak.update(cx, |s, _| {
-                        s.prompting = false;
-                        if let Some(m) = &s.monitor
-                            && s.reviewed.contains(&(peer, id))
-                        {
-                            m.send(
-                                peer,
-                                if allowed {
-                                    Control::Allow(id)
-                                } else {
-                                    Control::Deny(id)
-                                },
-                            );
-                        }
-                    });
-                })
-                .detach();
-                return;
-            }
         }
     }
 }
@@ -412,21 +350,17 @@ impl Render for ActivityPage {
                             cx.notify();
                         })),
                 );
-                if let Some(cmd) = j.approval {
-                    card = card
-                        .child(
-                            div()
-                                .font_family(crate::terminal::themes::UI_MONO)
-                                .whitespace_normal()
-                                .child(visible(&cmd)),
-                        )
-                        .child(
+                if j.approval.is_some() {
+                    card = card.child(
+                        row().justify_end().child(
                             row()
-                                .justify_end()
-                                .gap_2()
-                                .child(action(id as usize, "Deny", peer, Control::Deny(id)))
-                                .child(action(id as usize, "Allow Once", peer, Control::Allow(id))),
-                        );
+                                .id(("review-approval", id as usize))
+                                .cursor_pointer()
+                                .text_color(rgb(p.info))
+                                .child("Review")
+                                .on_click(move |_, _, cx| approval::review((peer, id), cx)),
+                        ),
+                    );
                 } else if selected {
                     card = card.child(
                         div()

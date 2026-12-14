@@ -36,6 +36,9 @@ pub struct Activity {
     pub status: String,
     pub duration: i64,
     pub approval: Option<String>,
+    /// Older MCP processes report only the overall job duration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_remaining_ms: Option<u64>,
     pub preview: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]

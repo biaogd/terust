@@ -30,6 +30,7 @@ pub(super) enum SidePanel {
 
 /// Owns navigation and session lifetimes. The hosts feature emits connection requests.
 pub(crate) struct Workspace {
+    approvals: Entity<crate::agents::approval::Overlay>,
     hosts: Entity<HostsPage>,
     ssh: SshClient,
     tabs: Vec<(String, Entity<Terminal>)>,
@@ -246,6 +247,7 @@ impl Workspace {
         })
         .detach();
         Self {
+            approvals: crate::agents::approval::Overlay::mount(cx),
             hosts,
             ssh,
             tabs: Vec::new(),
@@ -755,6 +757,7 @@ impl Render for Workspace {
             .when(self.launcher.open, |view| {
                 view.child(self.palette_overlay(cx))
             })
+            .child(self.approvals.clone())
     }
 }
 
