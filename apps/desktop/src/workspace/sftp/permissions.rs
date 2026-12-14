@@ -7,8 +7,20 @@ use crate::{
 use gpui::{prelude::*, *};
 use gpui_component::Sizable as _;
 use gpui_component::input::{Input, InputEvent, InputState};
-use std::{os::unix::fs::PermissionsExt, path::PathBuf};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 use terust_ssh::sftp::RemotePath;
+
+fn set_local_permissions(path: PathBuf, mode: u32) -> std::io::Result<()> {
+    #[cfg(unix)]
+    return std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode));
+    #[cfg(windows)]
+    {
+        let _ = (path, mode);
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+}
 
 #[derive(Clone)]
 pub(super) enum PermissionTarget {
@@ -130,9 +142,7 @@ impl FileBrowser {
         } else if !local_paths.is_empty() {
             let mut failed = None;
             for path in local_paths {
-                if let Err(error) =
-                    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode))
-                {
+                if let Err(error) = set_local_permissions(path, mode) {
                     failed = Some(format!("Edit permissions: {error}"));
                     break;
                 }

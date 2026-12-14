@@ -16,9 +16,10 @@ test("CI narrows known edits and runs every platform for uncertain changes and r
   assert.equal(new Set(all).size, 7);
   assert.deepEqual(names(edits("README.md", "docs/guide.zh-CN.md")), []);
   assert.deepEqual(names(edits("scripts/test-linux.sh")), ["ubuntu-24.04/test"]);
+  assert.deepEqual(names(edits("scripts/test-windows.ps1")), ["windows-2025/test"]);
   assert.deepEqual(names(edits("scripts/build-app.sh")), ["macos-15/bundle"]);
   assert.deepEqual(names(edits("README.md", "sync-server/cloudflare/worker.mjs")),
-    ["macos-15/test", "ubuntu-24.04/test"]);
+    ["macos-15/test", "ubuntu-24.04/test", "windows-2025/test"]);
   for (const diff of [edits("README.md", "Cargo.lock"), edits(".github/workflows/ci.yml"),
     edits("apps/desktop/src/main.rs"), "D\0README.md\0", "M\0docs/guide.md\0M\0", "M\0README.md"]) {
     assert.deepEqual(names(diff), all);
@@ -70,7 +71,7 @@ test("source archive has no implicit inclusion of private or generated files", (
   for (const file of ["Cargo.lock", "apps/desktop/src/main.rs", "crates/vault/migrations/026_recent_connections.sql",
     "docs/screenshots/terminal.jpg", "sync-server/cloudflare/wrangler.jsonc", "releases/v0.1.0.md",
     ".github/workflows/release.yml", "scripts/release.test.mjs", "scripts/test-linux.sh",
-    "scripts/ci-matrix.mjs", "scripts/test-workspace.sh",
+    "scripts/ci-matrix.mjs", "scripts/test-workspace.sh", "scripts/test-windows.ps1",
     "crates/xattr-compat/Cargo.toml", "crates/xattr-compat/src/lib.rs"]) {
     assert.ok(sourceFile(file), file);
   }

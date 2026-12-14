@@ -20,3 +20,6 @@ terust-vault.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+terust-platform.workspace = true

@@ -6,7 +6,7 @@ Start with a small, reproducible change. For bugs, include your operating system
 
 ## Set up a checkout
 
-Use Rust 1.100.0 with Xcode Command Line Tools on Apple Silicon macOS or follow the [Linux build instructions](README.md#linux). Node.js 24 and npm are needed for Worker tests. Run commands from the checkout root. The first command opens a separate test vault.
+Use Rust 1.100.0 with Xcode Command Line Tools on Apple Silicon macOS or follow the [Windows](README.md#windows) or [Linux](README.md#linux) build instructions. Node.js 24 and npm are needed for Worker tests. Run commands from the checkout root. The first command opens a separate test vault in a POSIX shell.
 
 ```sh
 TERUST_DATA_DIR="$(mktemp -d)" cargo run --locked -p terust
@@ -31,9 +31,19 @@ The repository's architecture notes in `docs/architecture.md` are in Chinese. Ke
 
 CI runs security checks on every change. Clippy and tests run separately on each platform, alongside a macOS bundle check. Only pushes to `main` save Rust dependency caches. The job type, runner platform, toolchain and dependencies determine which cache can be reused.
 
-Edits confined to existing guides and README files skip Rust builds. Worker edits run both desktop test jobs. The rules live in `scripts/ci-matrix.mjs`. Use **Actions → CI → Run workflow** to run the full matrix on demand. Tag releases always run the full matrix.
+Edits confined to existing guides and README files skip Rust builds. Worker edits run all three desktop test jobs. The rules live in `scripts/ci-matrix.mjs`. Use **Actions → CI → Run workflow** to run the full matrix on demand. Tag releases always run the full matrix.
 
-The desktop release currently targets Apple Silicon macOS. On Windows, run the shared library tests in `.github/workflows/ci.yml`, including the user-scoped DPAPI tests.
+The desktop release currently targets Apple Silicon macOS. On Windows use PowerShell 7 and Git Bash in a disposable desktop environment. The startup check opens a temporary vault and closes its own window. The integration tests use loopback SSH, ConPTY, named pipes and DPAPI.
+
+```powershell
+cargo build --locked -p terust
+./scripts/test-windows.ps1
+bash scripts/test-workspace.sh --workspace
+npm ci --prefix sync-server/cloudflare --ignore-scripts
+$env:TERUST_TEST_DISK_SYNC = '1'
+node sync-server/cloudflare/test.mjs
+Remove-Item Env:TERUST_TEST_DISK_SYNC
+```
 
 On Ubuntu 24.04, install the additional test dependencies from the Linux job in that workflow in a disposable environment. Run as an ordinary user with access to `/usr/sbin/sshd`. The tests start their own loopback listeners. The script runs the workspace tests, launches the desktop in Xvfb and uses an isolated D-Bus session and temporary GNOME keyring to exercise credentials and two-device sync on disk.
 
@@ -71,13 +81,13 @@ Local builds have no default update feed. A maintainer can set `TERUST_UPDATE_UR
 
 ## 中文贡献指南
 
-CI 保留每次安全检查，各平台的 Clippy、测试和 macOS 应用打包并行执行。只有推送到 `main` 才写入 Rust 依赖缓存。仅修改已有指南或 README 时跳过 Rust 构建，修改 Worker 时运行两个桌面平台的测试。可通过 **Actions → CI → Run workflow** 手动跑全量检查。标签发布始终跑全量检查。
+CI 保留每次安全检查，各平台的 Clippy、测试和 macOS 应用打包并行执行。只有推送到 `main` 才写入 Rust 依赖缓存。仅修改已有指南或 README 时跳过 Rust 构建，修改 Worker 时运行三个桌面平台的测试。可通过 **Actions → CI → Run workflow** 手动跑全量检查。标签发布始终跑全量检查。
 
 版本标签、DMG 构建、签名和草稿审核见[发布指南](docs/release.md#安装与校验)。
 
 从一个可复现的问题开始。请写明操作系统版本、处理器架构、Terust 版本或提交号、操作步骤、预期与实际结果。较大的交互调整建议先说明使用场景。安全问题请按[安全说明](SECURITY.md#安全说明)私下报告。
 
-1. 在 Apple Silicon Mac 上安装 Xcode Command Line Tools 和 Rust 1.100.0，或按 [Linux 构建步骤](README.zh-CN.md#linux)准备环境。执行[试用命令](#set-up-a-checkout)创建独立 Vault。这个变量不会隔离其他应用的 MCP 配置、SSH 文件或终端历史。
+1. 在 Apple Silicon Mac 上安装 Xcode Command Line Tools 和 Rust 1.100.0，或按 [Windows](README.zh-CN.md#windows) 和 [Linux](README.zh-CN.md#linux) 构建步骤准备相应环境。执行[试用命令](#set-up-a-checkout)创建独立 Vault。这个变量不会隔离其他应用的 MCP 配置、SSH 文件或终端历史。
 2. 根据源码中的 `docs/architecture.md` 选择相应的 crate。存储变更用旧 Vault 样本验证，会话事件变更同时检查 PTY、SSH 和桌面消费者。为修复补充回归测试。
 3. 退出试用版后执行 [macOS 验证命令](#verify-a-change)或[其他平台检查](#platform-checks)。Ubuntu 24.04 请在临时环境中按 CI 安装测试依赖，以普通用户运行脚本。脚本使用虚拟显示器、独立密钥环和回环 SSH 服务。同步测试使用 Node.js 24、npm、临时 Worker 和 D1，不需要真实云账号。依赖变化还要执行[依赖审计](SECURITY.md#依赖审计)并核对许可清单。
 4. 提交合并请求时说明影响、测试结果、已知限制及迁移要求。同步更新中英文文档。截图使用虚构数据，检查画面与元数据。不要提交构建产物、第三方产品截图、密钥、邀请或个人配置。

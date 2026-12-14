@@ -146,12 +146,12 @@ impl FileBrowser {
         cx.notify();
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(in super::super) fn picker_is_open(&self, side: Side) -> bool {
         self.picker[side.index()].is_open()
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(in super::super) fn picked_host(&self, side: Side) -> Option<HostId> {
         self.picker[side.index()].selected
     }

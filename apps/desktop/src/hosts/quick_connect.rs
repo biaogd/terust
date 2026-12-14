@@ -46,7 +46,7 @@ fn parse_target(command: &str, default_user: &str) -> Result<SshTarget> {
 
 impl HostsPage {
     pub(crate) fn quick_request(query: &str) -> Result<OpenSession> {
-        let user = std::env::var("USER").unwrap_or_default();
+        let user = terust_platform::local_user().unwrap_or_default();
         let target = parse_target(query.strip_prefix("ssh ").unwrap_or(query), &user)?;
         Ok(OpenSession::Ssh(
             Box::new(HostProfile {
@@ -69,7 +69,7 @@ impl HostsPage {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let default_user = std::env::var("USER").unwrap_or_default();
+        let default_user = terust_platform::local_user().unwrap_or_default();
         match parse_target(command, &default_user) {
             Ok(target) => {
                 self.error = None;

@@ -31,7 +31,7 @@ Settings 在打开面板、窗口重新激活或手动复查时读取 Codex 配�
 
 Connect Codex 优先复用已绑定的客户端，未绑定时复用唯一同名身份或新建无授权的客户端。首次启用和创建客户端放在同一 Vault 事务中，配置写入失败会回滚。关闭 MCP 后仍可识别配置归属，连接认证始终要求 MCP 已启用。
 
-`Terust mcp` 在启动 GPUI 前分流，只加载同一份本机 Vault 和 Tokio。每个进程单独管理 SSH 连接、任务和会话，使用已保存的用户及认证方式，连接验证器只接受授权时的指纹。普通命令走独立 SSH exec channel，分流标准输出和错误输出。持久会话通过独立 PTY 及既有 Session 协议工作。控制面板通过 Unix 域套接字接收状态和发送一次性决定，关闭面板或退出 Desktop 不会释放其他进程持有的 SSH 连接。
+`Terust mcp` 在启动 GPUI 前分流，只加载同一份本机 Vault 和 Tokio。每个进程单独管理 SSH 连接、任务和会话，使用已保存的用户及认证方式，连接验证器只接受授权时的指纹。普通命令走独立 SSH exec channel，分流标准输出和错误输出。持久会话通过独立 PTY 及既有 Session 协议工作。控制面板在 macOS 和 Linux 上用 Unix 域套接字，在 Windows 上用拒绝远程连接且仅允许当前用户访问的命名管道。双方用设备密钥完成双向认证后传递状态和一次性决定，关闭面板或退出 Desktop 不会释放其他进程持有的 SSH 连接。
 
 Vault v23 增加本机开关、客户端、授权及审计表。凭据和控制密钥按用途分别封存，授权绑定客户端、目标和已核实指纹。组授权在同一事务内逐个复核已显示的目标。脚本按内容摘要授权。MCP 在任务完成时将可选加密输出和审计引用一并写入，清空或切换日志开关会使旧任务的日志代次失效。Activity 以审计 ID 定位详情，打开时才核对关联并解密。MCP 按任务结束时写入的日志 ID 保留最近 100 条有内容的记录和更早的书签，其他终端继续按目标清理。删除日志后保留摘要，关联 ID 置空。这些表没有同步映射。[安全边界和测试](mcp.md)
 
@@ -115,6 +115,7 @@ Keychain 的 ED25519 生成、私钥校验和 OpenSSH 公钥导出由 `terust-ss
 
 - [存储兼容测试](../crates/vault/tests/compatibility.rs)覆盖旧库升级、并发首次信任与未知版本。
 - [终端回放测试](../crates/terminal/tests/replay.rs)覆盖分段 UTF-8、宽字符、SGR、备用屏幕、设备应答、选择和输入模式。
-- [macOS 与 Linux 会话集成测试](../apps/desktop/tests/macos_sessions.rs)从公共 API 连接真实 PTY、临时 OpenSSH 和独立认证服务，检查密码、keyboard-interactive 多轮问答、重试、取消、窗口尺寸、输出和退出码。
+- [跨平台会话集成测试](../apps/desktop/tests/macos_sessions.rs)从公共 API 连接真实 PTY 和独立认证服务，检查密码、keyboard-interactive 多轮问答、重试、取消、窗口尺寸、输出和退出码。macOS 和 Linux 还使用临时 OpenSSH。
+- [Windows 启动检查](../scripts/test-windows.ps1)使用中文临时目录检查 Hosts 窗口与数据库。[MCP 回归](../apps/desktop/tests/mcp.rs)通过真实子进程检查 stdio、命名管道、DPAPI 与撤权。
 - [Linux 测试脚本](../scripts/test-linux.sh)在无显示环境检查 CLI 分流和桌面启动保护，在 Xvfb 中启动桌面，使用独立 D-Bus 会话与临时密钥环验证磁盘库重开、SSH 凭据和本地 Worker 双设备同步。
 - [工作区测试](../apps/desktop/src/workspace/tests.rs)通过 GPUI 窗口控件打开多个会话，检查关闭后台标签后的活动会话。

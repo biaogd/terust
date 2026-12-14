@@ -85,7 +85,7 @@ impl Terminal {
         detail.extend(self.activity.tags.iter().cloned());
         let info = LogInfo {
             scope,
-            account: std::env::var("USER").unwrap_or_else(|_| "Personal".into()),
+            account: terust_platform::local_user().unwrap_or_else(|| "Personal".into()),
             device: std::env::var("HOSTNAME")
                 .or_else(|_| std::env::var("HOST"))
                 .unwrap_or_else(|_| "This Mac".into()),

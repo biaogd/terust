@@ -250,9 +250,23 @@ fn crumb_label(label: impl Into<SharedString>) -> Div {
 }
 
 fn path_components(path: &[u8]) -> Vec<(&[u8], &[u8])> {
-    let mut crumbs = vec![(&b"/"[..], &b"/"[..])];
-    let mut start = 1;
-    for (end, &byte) in path.iter().enumerate().skip(1) {
+    let root = if path.get(1..3) == Some(b":/") {
+        &path[..3]
+    } else if path.starts_with(b"//") && !path.starts_with(b"///") {
+        // Windows UNC paths navigate up to the share, never to the server.
+        let end = path
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| **c == b'/')
+            .nth(3)
+            .map_or(path.len(), |(pos, _)| pos);
+        &path[..end]
+    } else {
+        &b"/"[..]
+    };
+    let mut crumbs = vec![(root, root)];
+    let mut start = root.len();
+    for (end, &byte) in path.iter().enumerate().skip(start) {
         if byte == b'/' {
             if start < end {
                 crumbs.push((&path[start..end], &path[..end]));
@@ -264,4 +278,19 @@ fn path_components(path: &[u8]) -> Vec<(&[u8], &[u8])> {
         crumbs.push((&path[start..], path));
     }
     crumbs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::path_components;
+    #[test]
+    fn breadcrumbs_keep_drive_and_share_roots_intact() {
+        let drive = path_components(b"D:/data/hosts");
+        assert_eq!(drive[0].1, b"D:/");
+        assert_eq!(drive[1].1, b"D:/data");
+        let unc = path_components(b"//server/share/files");
+        assert_eq!(unc[0].1, b"//server/share");
+        assert_eq!(unc[1].0, b"files");
+        assert_eq!(path_components(b"/home/user")[0].1, b"/");
+    }
 }

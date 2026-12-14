@@ -73,11 +73,26 @@ try {
     "SELECT header,vault_data FROM vault UNION ALL SELECT '',data FROM delta",
     "--json",
   );
-  if (/QA-|localhost|lab|echo /.test(result)) throw new Error("Found fixture plaintext");
+  // A random base64url ciphertext can contain "QA-" or "lab". Check complete
+  // fixture values and inspect the bytes too, so encoding alone cannot pass.
+  const marker = /QA-(?:private-key|password|telnet|device|snippet|test|package|local|right)|localhost|"lab"|echo /;
+  const rows = JSON.parse(result)[0].results;
+  if (!rows.length) throw new Error("No stored vault to inspect");
+  for (const { header, vault_data: blob } of rows) {
+    if (marker.test(header) || marker.test(blob) || marker.test(Buffer.from(blob, "base64url").toString())) {
+      throw new Error("Found fixture plaintext");
+    }
+  }
   if (
     JSON.parse(d1("execute", "DB", "--command", "SELECT * FROM setup", "--json"))[0].results.length
   )
     throw new Error("Invitation still present");
 } finally {
-  if (worker.exitCode === null) process.kill(-worker.pid, "SIGTERM");
+  if (worker.exitCode === null) {
+    if (process.platform === "win32") {
+      execFileSync("taskkill.exe", ["/pid", String(worker.pid), "/t", "/f"], { stdio: "ignore" });
+    } else {
+      process.kill(-worker.pid, "SIGTERM");
+    }
+  }
 }

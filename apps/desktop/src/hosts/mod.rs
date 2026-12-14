@@ -471,7 +471,7 @@ impl HostsPage {
             return;
         }
         let target = query.as_str();
-        let user = std::env::var("USER").unwrap_or_default();
+        let user = terust_platform::local_user().unwrap_or_default();
         let (user, address) = target.rsplit_once('@').unwrap_or((&user, target));
         let target = SshTarget {
             endpoint: Endpoint {

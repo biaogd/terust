@@ -403,9 +403,11 @@ fn mac_menu_routes_commands_to_focused_page_and_terminal(cx: &mut TestAppContext
     panel.update(|_, cx| assert!(crate::preferences::get(cx).bindings.is_empty()));
     panel.simulate_keystrokes("cmd-shift-y");
     panel.run_until_parked();
-    // GPUI serializes the same platform modifier as Super on Linux.
+    // GPUI serializes the platform modifier with its native name.
     let recorded = if cfg!(target_os = "macos") {
         "cmd-shift-y"
+    } else if cfg!(windows) {
+        "win-shift-y"
     } else {
         "super-shift-y"
     };
@@ -1411,7 +1413,6 @@ fn sftp_drag_and_drop_context_menu_permissions_and_shortcuts(cx: &mut TestAppCon
     use gpui::{MouseButton, VisualTestContext, point};
     use std::{
         fs,
-        os::unix::fs::PermissionsExt,
         path::Path,
         time::{Duration, Instant},
     };
@@ -1594,18 +1595,26 @@ fn sftp_drag_and_drop_context_menu_permissions_and_shortcuts(cx: &mut TestAppCon
     wait_bounds(w, "sftp-context-menu");
     assert!(w.update(|_, cx| browser.read(cx).has_context_menu()));
     click(w, "sftp-menu-permissions");
-    wait_bounds(w, "sftp-permissions-dialog");
-    assert!(w.update(|_, cx| !browser.read(cx).has_context_menu()));
-    click(w, "sftp-permissions-octal");
-    w.simulate_keystrokes("secondary-a");
-    w.simulate_input("755");
-    click(w, "sftp-permissions-save");
-    wait_until(w, "renamed.txt permissions updated to 755", &|| {
-        fs::metadata(right_dir.join("renamed.txt"))
-            .map(|m| m.permissions().mode() & 0o777 == 0o755)
-            .unwrap_or(false)
-    });
-
+    #[cfg(windows)]
+    {
+        assert!(w.debug_bounds("sftp-permissions-dialog").is_none());
+        w.simulate_keystrokes("escape");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        wait_bounds(w, "sftp-permissions-dialog");
+        assert!(w.update(|_, cx| !browser.read(cx).has_context_menu()));
+        click(w, "sftp-permissions-octal");
+        w.simulate_keystrokes("secondary-a");
+        w.simulate_input("755");
+        click(w, "sftp-permissions-save");
+        wait_until(w, "renamed.txt permissions updated to 755", &|| {
+            fs::metadata(right_dir.join("renamed.txt"))
+                .map(|m| m.permissions().mode() & 0o777 == 0o755)
+                .unwrap_or(false)
+        });
+    }
     // 5. Right-click empty area of list -> New Folder -> Right-click Delete.
     let right_list = wait_bounds(w, "sftp-right-list");
     let right_empty = point(right_list.center().x, right_list.bottom() - gpui::px(24.));

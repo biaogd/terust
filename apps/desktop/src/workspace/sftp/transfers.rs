@@ -6,7 +6,6 @@ use gpui::{prelude::*, *};
 use std::{
     collections::VecDeque,
     ffi::OsStr,
-    os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     sync::Arc,
     time::Instant,
@@ -17,7 +16,8 @@ use terust_ssh::{
     sftp::{
         RemotePath, SftpConnection, SftpError, StatusCode,
         transfer::{
-            ExistingFile, JobState, Progress, Transfer, TransferJob, TransferQueue, remove_partial,
+            ExistingFile, JobState, Progress, Transfer, TransferJob, TransferQueue, local_name,
+            remove_partial,
         },
     },
 };
@@ -316,16 +316,24 @@ impl FileBrowser {
                 let name = entry.name.as_bytes();
                 let src = remote_dir.path.join(name);
                 match &target_info {
-                    TargetInfo::Local(dst_dir) => requests.push(CopyRequest {
-                        source_remote: Some(src_ep.clone()),
-                        target_remote: None,
-                        target_side,
-                        kind: entry.details.kind,
-                        transfer: Transfer::Download {
-                            remote: src,
-                            local: dst_dir.join(OsStr::from_bytes(name)),
-                        },
-                    }),
+                    TargetInfo::Local(dst_dir) => {
+                        let Ok(filename) = local_name(name) else {
+                            self.error =
+                                Some("Cannot save this remote filename on this device.".into());
+                            cx.notify();
+                            return;
+                        };
+                        requests.push(CopyRequest {
+                            source_remote: Some(src_ep.clone()),
+                            target_remote: None,
+                            target_side,
+                            kind: entry.details.kind,
+                            transfer: Transfer::Download {
+                                remote: src,
+                                local: dst_dir.join(filename),
+                            },
+                        });
+                    }
                     TargetInfo::Remote(dst_ep, dst_dir) => requests.push(CopyRequest {
                         source_remote: Some(src_ep.clone()),
                         target_remote: Some(dst_ep.clone()),
@@ -1286,7 +1294,7 @@ async fn available_duplicate(
                         .context("Missing filename")?
                         .as_encoded_bytes(),
                 )?;
-                local.set_file_name(OsStr::from_bytes(&name));
+                local.set_file_name(local_name(&name)?);
             }
         }
         if !destination_exists(&transfer, target_client).await? {

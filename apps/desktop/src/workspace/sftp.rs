@@ -22,7 +22,7 @@ use pane::{FileDetails, FileKind, Selection, SortOrder};
 use permissions::PermissionsEditor;
 use picker::HostPicker;
 use std::{
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     sync::Arc,
 };
 use terust_model::HostId;
@@ -33,8 +33,60 @@ use terust_ssh::{
 use transfers::Transfers;
 
 struct Entry {
+    #[cfg(windows)]
+    display_name: std::ffi::OsString,
     name: RemotePath,
     details: FileDetails,
+}
+
+impl Entry {
+    fn display_name(&self) -> &std::ffi::OsStr {
+        #[cfg(unix)]
+        return self.name.as_ref();
+        #[cfg(windows)]
+        &self.display_name
+    }
+}
+
+// Remote paths are always slash-delimited byte strings, including on Windows.
+fn remote_alias(path: &[u8]) -> Option<RemotePath> {
+    if !path.starts_with(b"/") {
+        return None;
+    }
+    let mut alias = Vec::with_capacity(path.len());
+    for part in path.split(|&c| c == b'/') {
+        match part {
+            b"" | b"." => {}
+            b".." => return None,
+            _ => {
+                alias.push(b'/');
+                alias.extend_from_slice(part);
+            }
+        }
+    }
+    if alias.is_empty() {
+        alias.push(b'/');
+    }
+    Some(RemotePath::from(alias))
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::{RemotePath, remote, remote_alias};
+    #[test]
+    fn remote_paths_keep_posix_separators_and_raw_bytes() {
+        let input = b"//data/./a\\b/\xff/";
+        let path = remote_alias(input).unwrap();
+        assert_eq!(path.as_bytes(), b"/data/a\\b/\xff");
+        assert_eq!(
+            remote::remote_parent(&path).unwrap().as_bytes(),
+            b"/data/a\\b"
+        );
+        assert!(remote::remote_parent(&RemotePath::from("/")).is_none());
+        assert_eq!(remote_alias(b"/.").unwrap().as_bytes(), b"/");
+        assert!(remote_alias(b"/data/../other").is_none());
+        assert!(remote_alias(br"C:\local").is_none());
+    }
 }
 
 struct Directory {
@@ -53,7 +105,7 @@ impl Directory {
         sorting.rows(
             self.entries
                 .iter()
-                .map(|entry| (entry.name.as_ref(), entry.details)),
+                .map(|entry| (entry.display_name(), entry.details)),
             query,
             show_hidden,
         )
@@ -62,13 +114,7 @@ impl Directory {
     async fn read(client: &SftpConnection, requested: RemotePath) -> Result<Self> {
         let fs = client.filesystem();
         let path = fs.canonicalize(requested.clone()).await?;
-        let request_path: &Path = requested.as_ref();
-        let alias = (request_path.is_absolute()
-            && !request_path
-                .components()
-                .any(|component| component == Component::ParentDir))
-        .then(|| RemotePath::from(request_path.components().collect::<PathBuf>()))
-        .filter(|request| request != &path);
+        let alias = remote_alias(requested.as_bytes()).filter(|request| request != &path);
         let entries = fs
             .read_dir(path.clone())
             .await?
@@ -81,6 +127,8 @@ impl Directory {
                     FileType::Other => FileKind::Other,
                 };
                 valid_name(name.as_bytes()).then(|| Entry {
+                    #[cfg(windows)]
+                    display_name: name.to_string_lossy().into_owned().into(),
                     name,
                     details: FileDetails {
                         kind,

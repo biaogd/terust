@@ -2,7 +2,7 @@
 
 # Terust
 
-**An SSH client with a local vault, self-hosted sync and built-in MCP. Available for macOS, with an experimental Linux build from source.**
+**An SSH client with a local vault, self-hosted sync and built-in MCP. Available for macOS, with experimental Windows and Linux builds from source.**
 
 English · [简体中文](README.zh-CN.md) · [Desktop guide](docs/guide.md) · [Sync](docs/sync.md) · [MCP](docs/mcp.en.md)
 
@@ -38,6 +38,16 @@ open target/release/Terust.app
 ```
 
 [Installation, data location and upgrades](docs/guide.md#installation-and-upgrades) · [Changes](CHANGELOG.md)
+
+### Windows
+
+Use a 64-bit Windows desktop with the MSVC Rust 1.100.0 toolchain, Visual Studio Build Tools (Desktop development with C++), the Windows SDK and CMake. From the checkout root in PowerShell, run
+
+```powershell
+cargo run --locked -p terust
+```
+
+Choose **Terminal** on the Hosts toolbar for the local ConPTY shell. The default shell comes from `ComSpec`. The vault lives in `%LOCALAPPDATA%\Terust` and uses DPAPI for the current Windows account. Use sync to move data between machines. SFTP keeps remote Unix permissions separate from Windows file access. Local Unix permission editing is disabled and unsupported Windows filenames are rejected. The installer and native shortcut defaults are pending.
 
 ### Linux
 

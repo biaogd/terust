@@ -2,6 +2,8 @@ use super::{RemotePath, SftpConnection, SftpError, StatusCode};
 
 mod queue;
 mod staged;
+#[cfg(test)]
+mod tests;
 use anyhow::{Context, Result, ensure};
 pub use queue::{JobState, TransferJob, TransferQueue};
 use russh_sftp::{
@@ -9,15 +11,58 @@ use russh_sftp::{
     protocol::{FileAttributes, OpenFlags},
 };
 pub use staged::write_atomic;
-use std::{
-    os::unix::ffi::OsStrExt,
-    path::{Path, PathBuf},
-};
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use tokio::{
     fs,
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
     sync::{oneshot, watch},
 };
+
+/// An SFTP entry must remain exactly one filename when joined to a local
+/// directory. Unix preserves raw bytes. Windows must reject ambiguous names.
+pub fn local_name(bytes: &[u8]) -> Result<&OsStr> {
+    ensure!(
+        !matches!(bytes, b"" | b"." | b"..") && !bytes.contains(&0) && !bytes.contains(&b'/'),
+        "Invalid filename"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        Ok(OsStr::from_bytes(bytes))
+    }
+    #[cfg(windows)]
+    windows_name(bytes).map(OsStr::new)
+}
+
+#[cfg(any(windows, test))]
+fn windows_name(bytes: &[u8]) -> Result<&str> {
+    let name = std::str::from_utf8(bytes).context("Windows requires a Unicode filename")?;
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap()
+        .trim_end()
+        .to_ascii_uppercase();
+    let device = matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) || ["COM", "LPT"].iter().any(|p| {
+        stem.strip_prefix(p).is_some_and(|n| {
+            matches!(
+                n,
+                "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        })
+    });
+    ensure!(
+        !device
+            && !name.ends_with(['.', ' '])
+            && !name.chars().any(|c| c < ' ' || r#"<>:"/\|?*"#.contains(c)),
+        "Invalid Windows filename"
+    );
+    Ok(name)
+}
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum ExistingFile {
@@ -422,9 +467,7 @@ async fn download_dir(
         if cancelled(cancel) {
             return Ok(Outcome::Cancelled);
         }
-        fs::create_dir_all(&local_dir)
-            .await
-            .context("Create local folder")?;
+        prepare_download_dir(&local_dir).await?;
         let entries = files
             .read_dir(remote_dir.clone())
             .await
@@ -438,7 +481,7 @@ async fn download_dir(
                 continue;
             }
             let child_remote = remote_dir.join(name.as_bytes());
-            let child_local = local_dir.join(std::ffi::OsStr::from_bytes(name.as_bytes()));
+            let child_local = local_dir.join(local_name(name.as_bytes())?);
             match entry.file_type() {
                 super::FileType::Dir => stack.push((child_remote, child_local)),
                 super::FileType::File => {
@@ -462,6 +505,24 @@ async fn download_dir(
         }
     }
     Ok(Outcome::Completed)
+}
+
+async fn prepare_download_dir(path: &Path) -> Result<()> {
+    fs::create_dir_all(path)
+        .await
+        .context("Create local folder")?;
+    let metadata = fs::symlink_metadata(path).await?;
+    ensure!(metadata.is_dir(), "Invalid download folder");
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        ensure!(
+            metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+            "Cannot download into a directory junction"
+        );
+    }
+    Ok(())
 }
 
 async fn download_file(
@@ -502,6 +563,9 @@ async fn download_file(
         ExistingFile::Keep => path.persist_noclobber(local),
         ExistingFile::Replace => path.persist(local),
     }
+    // The persistence error owns the staging path. Drop it before returning
+    // so keeping the error in a transfer job cannot retain a partial file.
+    .map_err(|err| err.error)
     .context("Publish downloaded file")?;
     Ok(Outcome::Completed)
 }
@@ -601,6 +665,7 @@ async fn local_copy_file(
         ExistingFile::Keep => path.persist_noclobber(target_path),
         ExistingFile::Replace => path.persist(target_path),
     }
+    .map_err(|err| err.error)
     .context("Publish copied file")?;
     Ok(Outcome::Completed)
 }

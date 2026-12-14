@@ -44,6 +44,19 @@ pub fn open_with_term(term: &str) -> Result<Session> {
     drop(pair.slave);
     let finish = events.clone();
     let end_input = rx.clone();
+    // ConPTY can keep the output pipe open until its master is dropped. Wake
+    // the writer on process exit so EOF and the exit status cannot deadlock.
+    #[cfg(windows)]
+    let mut killer = child.clone_killer();
+    #[cfg(windows)]
+    let waiter = {
+        let input = rx.clone();
+        thread::spawn(move || {
+            let status = child.wait();
+            input.close();
+            status
+        })
+    };
     thread::spawn(move || {
         while let Ok(input) = rx.recv_blocking() {
             let result = match input {
@@ -60,14 +73,19 @@ pub fn open_with_term(term: &str) -> Result<Session> {
                 break;
             }
         }
-        if matches!(child.try_wait(), Ok(None)) {
-            let _ = child.kill();
+        #[cfg(windows)]
+        let _ = killer.kill();
+        #[cfg(unix)]
+        {
+            if matches!(child.try_wait(), Ok(None)) {
+                let _ = child.kill();
+            }
+            let status = child
+                .wait()
+                .map(|s| ExitReason::Exited(s.exit_code()))
+                .unwrap_or_else(|e| ExitReason::Failed(e.to_string()));
+            let _ = finish.send_blocking(Event::Finished(status));
         }
-        let status = child
-            .wait()
-            .map(|s| ExitReason::Exited(s.exit_code()))
-            .unwrap_or_else(|e| ExitReason::Failed(e.to_string()));
-        let _ = finish.send_blocking(Event::Finished(status));
     });
     thread::spawn(move || {
         let mut buf = [0; 16384];
@@ -87,6 +105,15 @@ pub fn open_with_term(term: &str) -> Result<Session> {
             }
         }
         end_input.close();
+        #[cfg(windows)]
+        {
+            let status = match waiter.join() {
+                Ok(Ok(s)) => ExitReason::Exited(s.exit_code()),
+                Ok(Err(e)) => ExitReason::Failed(e.to_string()),
+                Err(_) => ExitReason::Failed("Shell wait failed".into()),
+            };
+            let _ = finish.send_blocking(Event::Finished(status));
+        }
     });
     Ok(session)
 }

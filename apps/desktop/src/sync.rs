@@ -694,7 +694,7 @@ impl Render for Panel {
                 card()
                     .debug_selector(|| "sync-setup".into())
                     .child(p.heading("Personal Vault"))
-                    .child(note(if cfg!(target_os = "linux") {
+                    .child(note(if !cfg!(target_os = "macos") {
                         "Paste a setup invitation to create a Vault, or an approval or recovery code to connect this device."
                     } else {
                         "Paste a setup invitation to create a Vault, or an approval or recovery code to connect this Mac."

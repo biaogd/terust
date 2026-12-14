@@ -172,9 +172,9 @@ fn check(
         .unwrap_or_default();
     let expected = exe.to_str().context("Invalid executable path")?;
     let token = var(TOKEN).and_then(Item::as_str).unwrap_or_default();
-    let terust_binary = Path::new(command)
-        .file_name()
-        .is_some_and(|n| n.eq_ignore_ascii_case("terust"));
+    let terust_binary = Path::new(command).file_name().is_some_and(|n| {
+        n.eq_ignore_ascii_case("terust") || (cfg!(windows) && n.eq_ignore_ascii_case("terust.exe"))
+    });
     ensure!(
         !entry.contains_key("url")
             && (command == expected || terust_binary || var(TOKEN).is_some()),
@@ -260,10 +260,9 @@ fn repair(text: &str, exe: &Path, token: &str, dir: Option<&Path>) -> Result<Str
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{
-        fs,
-        os::unix::fs::{PermissionsExt, symlink},
-    };
+    use std::fs;
+    #[cfg(unix)]
+    use std::os::unix::fs::{PermissionsExt, symlink};
 
     fn setup() -> Result<(Vault, Client)> {
         let vault = Vault::open(Path::new(":memory:"))?;
@@ -375,6 +374,7 @@ mod tests {
             entry["env"].get(DATA).and_then(Item::as_str),
             data_dir().as_deref().and_then(Path::to_str)
         );
+        #[cfg(unix)]
         assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, 0o600);
         assert_eq!(
             CodexPlan::inspect(&path, &v, &c)?.status(),
@@ -423,9 +423,12 @@ mod tests {
         let linked = CodexPlan::inspect(&path, &v, &other)?;
         assert_eq!(linked.status(), &CodexStatus::OtherClient);
         assert!(linked.apply(&v).is_err());
-        let link = dir.path().join("link");
-        symlink(&path, &link)?;
-        assert!(CodexPlan::inspect(&link, &v, &c).is_err());
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link");
+            symlink(&path, &link)?;
+            assert!(CodexPlan::inspect(&link, &v, &c).is_err());
+        }
         v.revoke_mcp_client(c.id)?;
         let plan = CodexPlan::inspect(&path, &v, &other)?;
         assert!(matches!(plan.status(), CodexStatus::Stale(_)));

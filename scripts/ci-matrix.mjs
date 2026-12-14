@@ -24,6 +24,9 @@ export function matrix(diff) {
     if (file.startsWith("sync-server/cloudflare/")) {
       selected.add("macos-15/test");
       selected.add("ubuntu-24.04/test");
+      selected.add("windows-2025/test");
+    } else if (file === "scripts/test-windows.ps1") {
+      selected.add("windows-2025/test");
     } else if (file === "scripts/test-linux.sh") {
       selected.add("ubuntu-24.04/test");
     } else if (file === "scripts/build-app.sh" || file.startsWith("apps/desktop/macos/")) {

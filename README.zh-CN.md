@@ -2,7 +2,7 @@
 
 # Terust
 
-**支持本地管理主机、自托管同步和 MCP 的 SSH 客户端。提供 macOS 安装包，Linux 实验版可从源码构建。**
+**支持本地管理主机、自托管同步和 MCP 的 SSH 客户端。提供 macOS 安装包，Windows 和 Linux 实验版可从源码构建。**
 
 [English](README.md) · 简体中文 · [桌面使用指南](docs/guide.zh-CN.md) · [同步部署](docs/sync-design.md) · [MCP 接入](docs/mcp.md)
 
@@ -38,6 +38,16 @@ open target/release/Terust.app
 ```
 
 [安装、数据位置与升级](docs/guide.zh-CN.md#安装与升级) · [更新记录](CHANGELOG.md)
+
+### Windows
+
+在 64 位 Windows 桌面上安装 Rust 1.100.0 MSVC 工具链、Visual Studio Build Tools 的“使用 C++ 的桌面开发”组件、Windows SDK 和 CMake。在仓库根目录打开 PowerShell 并运行以下命令。
+
+```powershell
+cargo run --locked -p terust
+```
+
+从 Hosts 工具栏点 **Terminal** 打开本地 ConPTY 终端，默认使用 `ComSpec` 指定的 Shell。Vault 位于 `%LOCALAPPDATA%\Terust`，通过当前 Windows 账户的 DPAPI 保护设备密钥。换电脑时请用同步配对。SFTP 保留远端 Unix 权限编辑，本地禁用 Unix 权限编辑，并拒绝无法安全保存到 Windows 的文件名。安装包和平台默认快捷键适配仍在计划中。
 
 ### Linux
 

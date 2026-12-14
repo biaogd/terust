@@ -154,6 +154,10 @@ const PREFERRED_FONTS: &[&str] = &[
     "Fira Code",
     "Fira Mono",
     "Cascadia Code",
+    #[cfg(windows)]
+    "Cascadia Mono",
+    #[cfg(windows)]
+    "Consolas",
     "MesloLGS NF",
     "Meslo",
     "SF Mono",
@@ -210,7 +214,9 @@ const MONO_FALLBACKS: &[&str] = &[
     "Ubuntu Mono",
     "Noto Sans Mono",
 ];
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+const MONO_FALLBACKS: &[&str] = &["Consolas", "Cascadia Mono", "Cascadia Code", "Courier New"];
+#[cfg(not(any(target_os = "linux", windows)))]
 const MONO_FALLBACKS: &[&str] = &["Menlo", "Monaco", "PT Mono", "Courier New", "Courier"];
 
 pub(crate) fn resolve_font_family(requested: &str, cx: &App) -> String {

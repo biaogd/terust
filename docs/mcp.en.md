@@ -6,6 +6,8 @@ Terust exposes a local **stdio** server. Each client starts a separate process u
 
 MCP is disabled by default. No Cloudflare account or listening TCP port is required. Clients must be able to launch a local process.
 
+On Windows, point the client at the full path of `terust.exe` with the argument `mcp`. Desktop and the client must use the same Windows account and vault. They exchange activity and approvals over a local named pipe. Configuration files installed by Terust grant access only to the current user.
+
 ## Connect Codex
 
 1. Move Terust to its intended location first. Choose **Settings → MCP → Connect Codex**. Review the destination before confirming. Terust enables MCP, creates or reuses a client and merges the server entry into the user configuration.

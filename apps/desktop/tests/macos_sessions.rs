@@ -1,14 +1,19 @@
-#![cfg(any(target_os = "macos", target_os = "linux"))]
 //! Contract tests against the system shell and an isolated OpenSSH server.
 #[path = "support/auth_server.rs"]
 mod auth_server;
+#[cfg(unix)]
 #[path = "support/openssh.rs"]
 mod openssh;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::Result;
+#[cfg(unix)]
+use anyhow::{Context, ensure};
+#[cfg(unix)]
 use openssh::{Server, key, start_openssh};
+#[cfg(unix)]
+use std::process::Command;
 use std::sync::Arc;
-use std::{fs, net::Ipv4Addr, path::Path, process::Command, time::Duration};
+use std::{fs, net::Ipv4Addr, path::Path, time::Duration};
 use tempfile::tempdir;
 use terust_model::{Authentication, Endpoint, HostProfile, KnownHosts, SshTarget};
 use terust_session::{
@@ -224,6 +229,7 @@ async fn encrypted_managed_key_authenticates_two_hosts_after_reopening_vault() -
     Ok(())
 }
 
+#[cfg(unix)]
 #[tokio::test]
 #[cfg_attr(target_os = "linux", ignore = "requires a disposable Secret Service")]
 async fn keychain_generated_and_imported_keys_authenticate_with_openssh() -> Result<()> {
@@ -783,6 +789,59 @@ async fn silent_transport_times_out_then_reconnects_at_the_same_endpoint() -> Re
     Ok(())
 }
 
+#[cfg(windows)]
+#[tokio::test]
+async fn conpty_accepts_input_resize_and_reports_exit() -> Result<()> {
+    let session = terust_pty::open()?;
+    let mut screen = terust_terminal::Screen::new(80, 24);
+    // ConPTY requests a cursor position before the first prompt. Reply using
+    // the same VT parser as the desktop before writing any command bytes.
+    async fn wait_for(
+        session: &Session,
+        screen: &mut terust_terminal::Screen,
+        text: &str,
+    ) -> Result<()> {
+        tokio::time::timeout(Duration::from_secs(12), async {
+            loop {
+                let Event::Data(bytes) = session.events().recv().await? else {
+                    anyhow::bail!("ConPTY closed before displaying {text}");
+                };
+                let reply = screen.feed(&bytes);
+                if !reply.is_empty() {
+                    session.send(SessionCommand::Write(reply))?;
+                }
+                screen.find(text, terust_terminal::Find::Newest);
+                if screen.selection().as_deref() == Some(text) {
+                    return Ok(());
+                }
+            }
+        })
+        .await
+        .map_err(|_| anyhow::anyhow!("ConPTY timed out waiting for {text}"))?
+    }
+    wait_for(&session, &mut screen, ">").await?;
+    screen.resize(103, 37);
+    session.send(SessionCommand::Resize {
+        columns: 103,
+        rows: 37,
+    })?;
+    session.send(SessionCommand::Write(
+        b"echo TERUST_%TERM%_READY\r".to_vec(),
+    ))?;
+    wait_for(&session, &mut screen, "TERUST_xterm-256color_READY").await?;
+    tokio::time::timeout(Duration::from_secs(20), async {
+        session.send(SessionCommand::Write(b"exit 7\r".to_vec()))?;
+        loop {
+            if let Event::Finished(reason) = next(&session).await? {
+                assert_eq!(reason, ExitReason::Exited(7));
+                return Ok(());
+            }
+        }
+    })
+    .await?
+}
+
+#[cfg(unix)]
 async fn verify_term(session: &Session, expected: &str) -> Result<()> {
     session.send(SessionCommand::Write(
         b"printf 'TERM_PROBE=%s\\n' \"$TERM\"\r".to_vec(),
@@ -801,12 +860,14 @@ async fn verify_term(session: &Session, expected: &str) -> Result<()> {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn local_shell_respects_selected_terminal_emulation() -> Result<()> {
     let session = terust_pty::open_with_term("vt100")?;
     verify_term(&session, "vt100").await
 }
 
+#[cfg(unix)]
 async fn exercise_shell(session: &Session) -> Result<()> {
     // Wait until the shell has finished restoring the terminal after Vim
     // and is inside the same foreground command that will query its size.
@@ -848,11 +909,13 @@ async fn exercise_shell(session: &Session) -> Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn local_shell_transmits_input_resize_output_and_exit() -> Result<()> {
     exercise_shell(&terust_pty::open()?).await
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn local_vim_displays_wide_and_combining_input_and_restores_the_shell() -> Result<()> {
     let session = terust_pty::open()?;
@@ -1028,6 +1091,7 @@ async fn host_group_port_inheritance_and_override_dial_the_selected_service() ->
     Ok(())
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn sftp_uses_existing_authentication_and_closes_without_interrupting_shell() -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
@@ -1081,6 +1145,7 @@ async fn sftp_uses_existing_authentication_and_closes_without_interrupting_shell
     exercise_shell(&shell).await
 }
 
+#[cfg(unix)]
 async fn connect_openssh(
     dir: &Path,
     session_config: &str,
@@ -1092,6 +1157,7 @@ async fn connect_openssh(
     Ok((server, connect_openssh_port(&identity, port, user).await?))
 }
 
+#[cfg(unix)]
 async fn connect_openssh_port(
     identity: &Path,
     port: u16,
@@ -1123,6 +1189,7 @@ async fn connect_openssh_port(
     Ok(connection)
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn sftp_transfers_preserve_destinations_and_remove_cancelled_partials() -> Result<()> {
     use terust_ssh::sftp::transfer::{
@@ -1229,6 +1296,7 @@ async fn sftp_transfers_preserve_destinations_and_remove_cancelled_partials() ->
     Ok(())
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn sftp_failed_upload_can_clean_up_after_reconnecting() -> Result<()> {
     use terust_ssh::sftp::transfer::{
@@ -1290,6 +1358,7 @@ async fn sftp_failed_upload_can_clean_up_after_reconnecting() -> Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn remote_and_dynamic_forwards_relay_independently_and_stop() -> Result<()> {
     use terust_ssh::forwarding::ForwardState;
@@ -1373,6 +1442,7 @@ async fn remote_and_dynamic_forwards_relay_independently_and_stop() -> Result<()
     Ok(())
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn local_forward_relays_data_releases_ports_and_reports_disconnect() -> Result<()> {
     use terust_ssh::forwarding::ForwardState;
@@ -1456,6 +1526,7 @@ async fn local_forward_relays_data_releases_ports_and_reports_disconnect() -> Re
     Ok(())
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn openssh_login_persists_host_trust_and_blocks_changed_keys() -> Result<()> {
     let dir = tempdir()?;

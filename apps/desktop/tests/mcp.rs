@@ -1,15 +1,17 @@
-#![cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(unix)]
 #[path = "support/openssh.rs"]
 mod openssh;
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::{path::Path, process::Stdio, time::Duration};
-use terust_automation::ipc::{self, Action, Monitor};
+#[cfg(unix)]
+use terust_automation::ipc::Action;
+use terust_automation::ipc::{self, Monitor};
+#[cfg(unix)]
 use terust_model::{Authentication, Endpoint, HostProfile, KnownHosts, SshTarget};
-use terust_vault::{
-    Vault,
-    mcp::{Access, Files, Policy},
-};
+use terust_vault::Vault;
+#[cfg(unix)]
+use terust_vault::mcp::{Access, Files, Policy};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, ChildStdout, Command},
@@ -18,6 +20,7 @@ use tokio::{
 
 // Keychain ACLs are executable-specific. Like the shipped app, both processes
 // must run the same executable, otherwise macOS asks for cross-app access.
+#[cfg(unix)]
 #[test]
 fn stdio_child() {
     let Ok(dir) = std::env::var("TERUST_TEST_MCP_DIR") else {
@@ -45,9 +48,17 @@ struct TestClient {
 }
 impl TestClient {
     async fn start(dir: &Path, token: &str) -> Result<Self> {
-        let mut child = Command::new(std::env::current_exe()?)
+        #[cfg(unix)]
+        let mut command = Command::new(std::env::current_exe()?);
+        #[cfg(unix)]
+        command
             .args(["--exact", "stdio_child", "--nocapture"])
-            .env("TERUST_TEST_MCP_DIR", dir)
+            .env("TERUST_TEST_MCP_DIR", dir);
+        #[cfg(windows)]
+        let mut command = Command::new(env!("CARGO_BIN_EXE_terust"));
+        #[cfg(windows)]
+        command.arg("mcp").env("TERUST_DATA_DIR", dir);
+        let mut child = command
             .env("TERUST_MCP_TOKEN", token)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -114,6 +125,50 @@ impl Drop for Cleanup {
     }
 }
 
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn windows_stdio_and_named_pipe_share_the_dpapi_vault() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().join("工作区 local");
+    std::fs::create_dir(&root)?;
+    let path = root.join("vault.sqlite3");
+    let vault = Vault::open(&path)?;
+    vault.enable_mcp(true)?;
+    let client = vault.add_mcp_client("QA")?;
+    let token = vault.mcp_token(&client)?;
+    let runtime = tokio::runtime::Handle::current();
+    let start = || Monitor::start(ipc::socket_path(&path), vault.mcp_control_key()?, &runtime);
+    let monitor = start()?;
+    assert!(start().is_err());
+    let mut one = TestClient::start(&root, &token).await?;
+    let mut two = TestClient::start(&root, &token).await?;
+    timeout(Duration::from_secs(10), async {
+        while monitor.reports().len() != 2 {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await?;
+    assert!(monitor.reports().iter().all(|(_, r)| r.client == client.id));
+    assert_eq!(one.tool("list_hosts", json!({})).await?["hosts"], json!([]));
+    let cli = Command::new(env!("CARGO_BIN_EXE_terust"))
+        .args(["hosts", "list"])
+        .env("TERUST_DATA_DIR", &root)
+        .env("TERUST_MCP_TOKEN", token.as_str())
+        .output()
+        .await?;
+    assert!(cli.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&cli.stdout)?["hosts"],
+        json!([])
+    );
+    vault.revoke_mcp_client(client.id)?;
+    for child in [&mut one.child, &mut two.child] {
+        timeout(Duration::from_secs(8), child.wait()).await??;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[cfg_attr(target_os = "linux", ignore = "requires a disposable Secret Service")]
 async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {

@@ -1403,7 +1403,12 @@ fn ssh_drawer_edits_ports_and_switches_credentials(cx: &mut TestAppContext) {
     click(w, "add-credential");
     w.simulate_keystrokes("down down enter");
     w.run_until_parked();
-    w.simulate_input("/tmp/PortProbe-key");
+    let key_path = if cfg!(windows) {
+        r"C:\Temp\PortProbe-key"
+    } else {
+        "/tmp/PortProbe-key"
+    };
+    w.simulate_input(key_path);
     w.simulate_keystrokes("enter");
     w.run_until_parked();
     assert!(w.debug_bounds("attached-key").is_some());
@@ -1411,7 +1416,7 @@ fn ssh_drawer_edits_ports_and_switches_credentials(cx: &mut TestAppContext) {
     edit(w);
     assert_eq!(
         vault.hosts().unwrap()[0].profile.target.auth.key_path(),
-        Some("/tmp/PortProbe-key")
+        Some(key_path)
     );
     click(w, "detach-key");
     click(w, "add-credential");

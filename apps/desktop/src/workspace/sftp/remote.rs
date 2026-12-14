@@ -36,12 +36,12 @@ impl Directory {
 }
 
 impl FileBrowser {
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(in super::super) fn remote_directory_path(&self) -> Option<&std::path::Path> {
         self.remote_directory_on(Side::Right)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(in super::super) fn remote_directory_on(&self, side: Side) -> Option<&std::path::Path> {
         Some(
             self.remote[side.index()]
@@ -53,12 +53,12 @@ impl FileBrowser {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(in super::super) fn has_remote_path_editor(&self) -> bool {
         self.remote[Side::Right.index()].editing_path
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(in super::super) fn remote_location_on(&self, side: Side) -> Option<&std::path::Path> {
         Some(
             self.remote[side.index()]
@@ -70,7 +70,7 @@ impl FileBrowser {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(in super::super) fn remote_link_sizes(&self, side: Side) -> Vec<Option<u64>> {
         let pane = &self.remote[side.index()];
         let (_, directory) = pane.connection.as_ref().unwrap();
@@ -83,7 +83,7 @@ impl FileBrowser {
             .collect()
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(in super::super) fn remote_visible_names(&self) -> Vec<String> {
         let remote = &self.remote[Side::Right.index()];
         let directory = &remote.connection.as_ref().unwrap().1;
@@ -192,9 +192,11 @@ impl FileBrowser {
                         let entry = dir.entries.get(index)?;
                         let from = dir.path.join(&entry.name);
                         let to = target_dir.join(&entry.name);
-                        let from_path: &std::path::Path = from.as_ref();
-                        let target_path: &std::path::Path = target_dir.as_ref();
-                        (from != to && !target_path.starts_with(from_path)).then_some((from, to))
+                        let within = target_dir
+                            .as_bytes()
+                            .strip_prefix(from.as_bytes())
+                            .is_some_and(|tail| tail.is_empty() || tail.starts_with(b"/"));
+                        (from != to && !within).then_some((from, to))
                     })
                     .collect()
             })
@@ -698,7 +700,7 @@ impl FileBrowser {
                         let drop_ext_dir = entry_path;
                         pane::file_row(
                             ("sftp-entry", index),
-                            entry.name.as_ref(),
+                            entry.display_name(),
                             entry.details,
                             wide,
                             remote.selection.contains(index),
@@ -828,7 +830,8 @@ impl FileBrowser {
 }
 
 pub(super) fn remote_parent(path: &RemotePath) -> Option<RemotePath> {
-    let path: &std::path::Path = path.as_ref();
-    path.parent()
-        .map(|parent| RemotePath::from(parent.to_path_buf()))
+    let bytes = path.as_bytes();
+    let end = bytes.iter().rposition(|&c| c != b'/')?;
+    let slash = bytes[..=end].iter().rposition(|&c| c == b'/')?;
+    Some(RemotePath::from(&bytes[..slash.max(1)]))
 }

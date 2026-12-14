@@ -225,7 +225,7 @@ impl Editor {
             tags: super::tags::TagEditor::new(tags, w, cx),
             authentication,
             credential: None,
-            query: field("", "", w, cx),
+            query: cx.new(|cx| InputState::new(w, cx).validate(|s, _| !s.contains(['\r', '\n']))),
             saving: None,
         };
         cx.subscribe_in(&editor.password, w, |page, input, event, _, _| {

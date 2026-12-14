@@ -2,10 +2,11 @@
 //! include parser diagnostics (which could contain unrelated secrets) in UI errors.
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::{
     fs,
     io::Write,
-    os::unix::fs::{DirBuilderExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 use toml_edit::{Item, Table, value};
@@ -59,11 +60,16 @@ impl Format {
 
 fn write_checked(path: &Path, old: Option<&str>, new: &str) -> Result<()> {
     let parent = path.parent().context("Invalid configuration path")?;
-    fs::DirBuilder::new()
-        .mode(0o700)
-        .recursive(true)
-        .create(parent)?;
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder.recursive(true).create(parent)?;
+    #[cfg(windows)]
+    let mut file =
+        tempfile::Builder::new().make_in(parent, terust_platform::windows::private_file)?;
+    #[cfg(unix)]
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
+    #[cfg(unix)]
     file.as_file()
         .set_permissions(fs::Permissions::from_mode(0o600))?;
     file.write_all(new.as_bytes())?;
@@ -154,6 +160,28 @@ fn merge(format: Format, old: &str, exe: &Path, token: &str, dir: Option<&Path>)
 mod tests {
     use super::*;
     use toml_edit::DocumentMut;
+    #[cfg(windows)]
+    #[test]
+    fn installed_config_has_only_the_current_user_in_its_acl() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("配置 文件.json");
+        fs::write(&path, "{}")?;
+        Format::Cursor.install(&path, "test-only")?;
+        let status = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", r#"
+                $ErrorActionPreference = 'Stop'
+                $acl = Get-Acl -LiteralPath $env:TERUST_TEST_CONFIG
+                $rules = $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])
+                $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+                if (!$acl.AreAccessRulesProtected -or $rules.Count -ne 1 -or
+                    $rules[0].IsInherited -or $rules[0].IdentityReference.Value -ne $sid.Value) { exit 1 }
+            "#])
+            .env("TERUST_TEST_CONFIG", &path)
+            .status()?;
+        assert!(status.success());
+        Ok(())
+    }
+
     #[test]
     fn client_configs_merge_and_never_clobber() -> Result<()> {
         let dir = tempfile::tempdir()?;
@@ -180,6 +208,7 @@ mod tests {
             } else {
                 assert_eq!(serde_json::from_str::<Value>(&text)?["unrelated"], true);
             }
+            #[cfg(unix)]
             assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, 0o600);
             assert!(format.install(&path, "conflict").is_err());
             assert_eq!(text, fs::read_to_string(&path)?);

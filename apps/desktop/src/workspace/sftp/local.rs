@@ -4,7 +4,6 @@ use super::{
     pane::{self, DraggedFiles, FileDetails, FileKind, Selection},
     permissions::PermissionTarget,
     transfers::{TargetDir, copy_menu_item},
-    valid_name,
 };
 use crate::theme::palette;
 use crate::ui::*;
@@ -17,10 +16,14 @@ use gpui_component::{
 };
 use std::{
     ffi::OsString,
-    os::unix::{ffi::OsStringExt, fs::MetadataExt},
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
 };
+
+#[cfg(unix)]
+use std::os::unix::{ffi::OsStringExt, fs::MetadataExt};
+#[cfg(windows)]
+use terust_platform::windows::rename_exclusive;
 
 pub(super) struct LocalEntry {
     pub name: OsString,
@@ -51,6 +54,7 @@ enum LocalChange {
     Remove(PathBuf, bool),
 }
 
+#[cfg(unix)]
 fn rename_exclusive(from: &Path, to: &Path) -> std::io::Result<()> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
@@ -115,6 +119,21 @@ fn apply_changes(changes: Vec<LocalChange>) -> Result<()> {
     Ok(())
 }
 
+fn navigation_path(path: &Path) -> std::borrow::Cow<'_, [u8]> {
+    #[cfg(unix)]
+    return path.as_os_str().as_encoded_bytes().into();
+    #[cfg(windows)]
+    {
+        let text = path.to_string_lossy().replace('\\', "/");
+        let path = if let Some(unc) = text.strip_prefix("//?/UNC/") {
+            format!("//{unc}")
+        } else {
+            text.strip_prefix("//?/").unwrap_or(&text).to_owned()
+        };
+        path.into_bytes().into()
+    }
+}
+
 impl LocalDirectory {
     fn open(path: &Path) -> Result<Self> {
         let path = path.canonicalize().context("Open local folder")?;
@@ -140,7 +159,10 @@ impl LocalDirectory {
                     details: FileDetails {
                         kind,
                         modified,
+                        #[cfg(unix)]
                         permissions: metadata.as_ref().map(MetadataExt::mode),
+                        #[cfg(windows)]
+                        permissions: None,
                         size: metadata
                             .filter(|_| kind.has_size())
                             .map(|metadata| metadata.len()),
@@ -221,7 +243,7 @@ impl LocalPane {
 }
 
 impl FileBrowser {
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub(in super::super) fn local_directory_path(&self) -> Option<&Path> {
         self.local_path(Side::Left)
     }
@@ -252,7 +274,7 @@ impl FileBrowser {
             && self.local[side.index()].reading.is_none()
             && self.local[side.index()].error.is_none()
         {
-            let path = std::env::var_os("HOME").map_or_else(|| PathBuf::from("."), PathBuf::from);
+            let path = std::env::home_dir().unwrap_or_else(|| PathBuf::from("."));
             self.open_local(side, path, w, cx);
         }
     }
@@ -536,7 +558,7 @@ impl FileBrowser {
                 .collect(),
             edit => {
                 let name = self.local[side.index()].filename.read(cx).value();
-                if !valid_name(name.as_bytes()) {
+                if terust_ssh::sftp::transfer::local_name(name.as_bytes()).is_err() {
                     self.local[side.index()].edit = Some(edit);
                     self.local[side.index()].error = Some("Enter a file or folder name".into());
                     cx.notify();
@@ -649,9 +671,7 @@ impl FileBrowser {
         let current = self.local[side.index()]
             .directory
             .as_ref()
-            .map(|directory| {
-                navigation::editable_path(directory.path.as_os_str().as_encoded_bytes())
-            })
+            .map(|directory| navigation::editable_path(&navigation_path(&directory.path)))
             .unwrap_or_default();
         self.local[side.index()].editing = true;
         self.local[side.index()].path.update(cx, |input, cx| {
@@ -683,7 +703,13 @@ impl FileBrowser {
     ) {
         match action {
             Navigate::Directory(path) => {
-                self.open_local(side, OsString::from_vec(path).into(), w, cx)
+                #[cfg(unix)]
+                let path = OsString::from_vec(path);
+                #[cfg(windows)]
+                let Ok(path) = String::from_utf8(path) else {
+                    return;
+                };
+                self.open_local(side, path.into(), w, cx)
             }
             Navigate::History(direction) => {
                 if let Some(path) = self.local[side.index()].history.target(direction).cloned() {
@@ -864,7 +890,7 @@ impl FileBrowser {
             pane::MenuEntry::new(
                 "sftp-menu-permissions",
                 "Edit Permissions",
-                !ready || perm_target.is_none(),
+                cfg!(windows) || !ready || perm_target.is_none(),
             )
             .on_click(move |w, cx| {
                 if let Some((targets, title, initial_mode)) = &perm_target {
@@ -977,10 +1003,10 @@ impl FileBrowser {
             })
             .child(navigation::location(
                 side,
-                local
+                &local
                     .directory
                     .as_ref()
-                    .map_or(&b"/"[..], |dir| dir.path.as_os_str().as_encoded_bytes()),
+                    .map_or_else(|| (&b"/"[..]).into(), |dir| navigation_path(&dir.path)),
                 &local.history,
                 local.editing.then_some(&local.path),
                 local.reading.is_some() || local.edit.is_some(),
@@ -1316,8 +1342,12 @@ impl FileBrowser {
 
 #[cfg(test)]
 mod tests {
-    use super::{FileKind, LocalChange, LocalDirectory, apply_changes, rename_exclusive};
-    use std::{fs, os::unix::fs::symlink};
+    #[cfg(unix)]
+    use super::FileKind;
+    use super::{LocalChange, LocalDirectory, apply_changes, rename_exclusive};
+    use std::fs;
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink;
 
     #[test]
     fn rename_excludes_existing_files_and_dangling_links() {
@@ -1326,14 +1356,36 @@ mod tests {
         let source = path.join("source");
         let to = path.join("target");
         fs::write(&source, "safe").unwrap();
-        symlink("missing", &to).unwrap();
-        assert!(rename_exclusive(&source, &to).is_err());
-        assert!(to.is_symlink());
-        fs::remove_file(&to).unwrap();
+        #[cfg(unix)]
+        {
+            symlink("missing", &to).unwrap();
+            assert!(rename_exclusive(&source, &to).is_err());
+            assert!(to.is_symlink());
+            fs::remove_file(&to).unwrap();
+        }
         fs::write(&to, "original").unwrap();
         assert!(rename_exclusive(&source, &to).is_err());
         assert_eq!(fs::read(&source).unwrap(), b"safe");
         assert_eq!(fs::read(&to).unwrap(), b"original");
+        let renamed = path.join("新文件.txt");
+        rename_exclusive(&source, &renamed).unwrap();
+        assert_eq!(fs::read(renamed).unwrap(), b"safe");
+        assert!(!source.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_canonical_paths_are_editable() {
+        use std::path::Path;
+        for (native, shown) in [
+            (r"\\?\C:\资料", "C:/资料"),
+            (r"\\?\UNC\host\share\folder", "//host/share/folder"),
+        ] {
+            assert_eq!(
+                super::navigation_path(Path::new(native)).as_ref(),
+                shown.as_bytes()
+            );
+        }
     }
 
     #[test]
@@ -1353,6 +1405,7 @@ mod tests {
         assert!(LocalDirectory::open(path).unwrap().entries.is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn lists_link_metadata_even_when_the_target_is_missing() {
         let fixture = tempfile::tempdir().unwrap();

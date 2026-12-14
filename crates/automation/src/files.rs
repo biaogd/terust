@@ -1,6 +1,5 @@
 use super::*;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use std::path::{Component, Path};
 use terust_ssh::sftp::{
     FileAttributes, RawSftpSession, RemotePath, SftpError, SftpSession, StatusCode,
     transfer::write_atomic,
@@ -45,26 +44,56 @@ impl Lookup<'_> {
     }
 }
 
-async fn checked(fs: Lookup<'_>, root: &str, input: &str, create: bool) -> Result<(String, bool)> {
-    let path = Path::new(input);
+// SFTP paths use POSIX components even on a Windows client. Never reinterpret
+// a backslash or drive prefix as a local separator while checking a grant.
+fn components(path: &str) -> Result<Vec<&str>> {
     ensure!(
-        path.starts_with(root)
-            && !input.contains('\0')
-            && !path.components().any(|c| c == Component::ParentDir),
+        path.starts_with('/') && !path.contains('\0'),
         "outside_directory"
     );
+    let mut parts = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => bail!("outside_directory"),
+            _ => parts.push(part),
+        }
+    }
+    Ok(parts)
+}
+
+#[test]
+fn sftp_grants_use_remote_components_on_all_platforms() -> Result<()> {
+    let root = components("/srv/shared/")?;
+    assert!(components("/srv/shared/./a")?.starts_with(&root));
+    assert!(!components("/srv/shared2/a")?.starts_with(&root));
+    assert!(!components(r"/srv/shared\file")?.starts_with(&root));
+    assert!(components("/srv/shared/../private").is_err());
+    assert!(components(r"C:\srv\shared").is_err());
+    Ok(())
+}
+
+async fn checked(fs: Lookup<'_>, root: &str, input: &str, create: bool) -> Result<(String, bool)> {
+    let path = components(input)?;
+    let base = components(root)?;
+    let relative = path
+        .strip_prefix(base.as_slice())
+        .context("outside_directory")?;
     let canonical = fs.canonicalize(root).await?;
     ensure!(
-        Path::new(canonical.to_str()?) == Path::new(root) && fs.is_dir(root).await?,
+        components(canonical.to_str()?)? == base && fs.is_dir(root).await?,
         "invalid_root"
     );
-    let mut current = Path::new(root).to_owned();
-    for part in path.strip_prefix(root)?.components() {
-        current.push(part);
-        match fs.symlink_metadata(current.to_str().unwrap()).await {
+    let mut current = root.trim_end_matches('/').to_owned();
+    for (index, part) in relative.iter().enumerate() {
+        current.push('/');
+        current.push_str(part);
+        match fs.symlink_metadata(&current).await {
             Ok(meta) => ensure!(!meta.is_symlink(), "symlink_denied"),
             Err(SftpError::Status(s))
-                if create && s.status_code == StatusCode::NoSuchFile && current == path =>
+                if create
+                    && s.status_code == StatusCode::NoSuchFile
+                    && index + 1 == relative.len() =>
             {
                 return Ok((input.to_owned(), false));
             }
@@ -72,7 +101,7 @@ async fn checked(fs: Lookup<'_>, root: &str, input: &str, create: bool) -> Resul
         }
     }
     let real = fs.canonicalize(input).await?;
-    ensure!(Path::new(real.to_str()?) == path, "outside_directory");
+    ensure!(components(real.to_str()?)? == path, "outside_directory");
     Ok((input.into(), true))
 }
 pub async fn run(

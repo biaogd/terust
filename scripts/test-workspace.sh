@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pass --workspace or the portable package list used on Windows.
+# Pass --workspace or an explicit package list.
 set -euo pipefail
 tests=(cargo test --locked --no-fail-fast "$@")
 # Keep loopback servers, real PTYs and system credential tests isolated.

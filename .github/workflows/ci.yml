@@ -109,7 +109,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: matrix.task == 'test' && runner.os != 'Windows'
+        if: matrix.task == 'test'
         with:
           node-version: '24'
           package-manager-cache: false
@@ -141,19 +141,24 @@ jobs:
       - name: Check formatting
         if: matrix.task == 'clippy' && runner.os == 'macOS'
         run: cargo fmt --all -- --check
-      - name: Check or test Windows portable crates
-        if: runner.os == 'Windows'
-        run: |
-          packages=(-p terust-platform -p terust-model -p terust-session -p terust-terminal
-                    -p terust-pty -p terust-import -p terust-vault -p terust-sync)
-          if [[ "$CI_TASK" == clippy ]]; then
-            cargo clippy --locked "${packages[@]}" --all-targets -- -D warnings
-          else
-            bash scripts/test-workspace.sh "${packages[@]}"
-          fi
       - name: Check workspace with Clippy
-        if: matrix.task == 'clippy' && runner.os != 'Windows'
+        if: matrix.task == 'clippy'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build Windows desktop
+        if: matrix.task == 'test' && runner.os == 'Windows'
+        run: cargo build --locked -p terust
+      - name: Test Windows desktop startup
+        if: matrix.task == 'test' && runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/test-windows.ps1
+      - name: Test Windows workspace and loopback sessions
+        if: matrix.task == 'test' && runner.os == 'Windows' && !cancelled()
+        run: bash scripts/test-workspace.sh --workspace
+      - name: Test two-device sync with Windows DPAPI
+        if: matrix.task == 'test' && runner.os == 'Windows' && !cancelled()
+        run: |
+          npm ci --prefix sync-server/cloudflare --ignore-scripts --no-audit
+          TERUST_TEST_DISK_SYNC=1 node sync-server/cloudflare/test.mjs
       - name: Test Linux desktop, sessions and two-device sync with an isolated keyring
         if: matrix.task == 'test' && runner.os == 'Linux'
         run: |
