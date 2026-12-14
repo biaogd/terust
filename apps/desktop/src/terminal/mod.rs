@@ -616,7 +616,11 @@ impl Render for Terminal {
             .size_full()
             .bg(rgb(theme.background))
             .relative()
-            .key_context("Terminal")
+            .key_context(if self.is_active() && self.marked.is_empty() {
+                "Terminal SessionInput"
+            } else {
+                "Terminal"
+            })
             .track_focus(&self.focus)
             .when(self.is_active(), |body| {
                 body.on_action(cx.listener(|t, _: &gpui_component::input::Copy, _, cx| {

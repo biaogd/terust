@@ -8,6 +8,73 @@ use terust_session::{
 use tokio::sync::oneshot;
 
 #[gpui::test]
+fn terminal_tabs_reach_the_session_with_and_without_suggestions(cx: &mut TestAppContext) {
+    use crate::preferences;
+    use gpui::EntityInputHandler;
+    use terust_session::Command;
+
+    let vault = terust_vault::Vault::open(std::path::Path::new(":memory:")).unwrap();
+    cx.update(gpui_component::init);
+    cx.update(|cx| preferences::install(vault, cx));
+    cx.update(crate::menus::install);
+    for kind in [SessionKind::Local, SessionKind::Ssh] {
+        let (session, backend) = terust_session::channel();
+        let mut terminal = None;
+        let (_, w) = cx.add_window_view(|w, cx| {
+            let view = cx.new(|cx| Terminal::new(session, "qa".into(), kind, w, cx));
+            terminal = Some(view.clone());
+            Root::new(view, w, cx)
+        });
+        let terminal = terminal.unwrap();
+        w.update(|w, cx| {
+            terminal.update(cx, |t, cx| {
+                t.receive(Event::Connected, w, cx);
+                t.take_focus(w, cx);
+                t.receive(Event::Data(b"qa $ gi".to_vec()), w, cx);
+            });
+        });
+        let written = || {
+            std::iter::from_fn(|| backend.commands.try_recv().ok())
+                .filter_map(|command| match command {
+                    Command::Write(bytes) => Some(bytes),
+                    Command::Resize { .. } => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        for enabled in [false, true] {
+            w.update(|_, cx| preferences::change(cx, |p| p.autocomplete = enabled).unwrap());
+            w.run_until_parked();
+            w.update(|w, cx| {
+                terminal.update(cx, |t, cx| {
+                    assert_eq!(t.completion(w, cx).is_some(), enabled);
+                });
+            });
+            w.simulate_keystrokes("tab shift-tab");
+            assert_eq!(written(), [b"\t".to_vec(), b"\x1b[Z".to_vec()]);
+            w.update(|w, cx| assert!(terminal.read(cx).focus.is_focused(w)));
+        }
+        w.update(|w, cx| {
+            terminal.update(cx, |t, cx| {
+                t.replace_and_mark_text_in_range(None, "zhong", None, w, cx);
+            });
+        });
+        w.run_until_parked();
+        w.simulate_keystrokes("tab shift-tab");
+        assert!(written().is_empty());
+        w.update(|w, cx| {
+            terminal.update(cx, |t, cx| {
+                assert_eq!(t.marked, "zhong");
+                t.unmark_text(w, cx);
+                t.take_focus(w, cx);
+            });
+        });
+        w.run_until_parked();
+        w.simulate_keystrokes("tab");
+        assert_eq!(written(), [b"\t".to_vec()]);
+    }
+}
+
+#[gpui::test]
 fn ubuntu_greeting_is_detected_once_across_packets_without_writing_to_ssh(cx: &mut TestAppContext) {
     cx.update(gpui_component::init);
     let (session, backend) = terust_session::channel();
@@ -245,6 +312,7 @@ fn host_backspace_mode_selects_the_byte_sent_to_the_session(cx: &mut TestAppCont
 fn authentication_focus_requires_an_explicit_trust_choice(cx: &mut TestAppContext) {
     let (session, _backend) = terust_session::channel();
     cx.update(gpui_component::init);
+    cx.update(crate::menus::install);
     let mut terminal = None;
     let (_, w) = cx.add_window_view(|w, cx| {
         let view = cx.new(|cx| Terminal::new(session, "loopback".into(), SessionKind::Ssh, w, cx));
@@ -272,6 +340,10 @@ fn authentication_focus_requires_an_explicit_trust_choice(cx: &mut TestAppContex
                 cx.notify();
             })
         });
+        w.simulate_keystrokes("tab");
+        w.update(|w, cx| assert!(!terminal.read(cx).cancel_prompt.is_focused(w)));
+        w.simulate_keystrokes("shift-tab");
+        w.update(|w, cx| assert!(terminal.read(cx).cancel_prompt.is_focused(w)));
         let target = w.debug_bounds(button).unwrap().center();
         w.simulate_click(target, gpui::Modifiers::default());
         assert_eq!(reply.try_recv().unwrap(), expected);

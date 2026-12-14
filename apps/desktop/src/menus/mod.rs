@@ -187,6 +187,12 @@ fn main_window(
 
 pub fn install(cx: &mut App) {
     cx.set_global(Windows::default());
+    // Disable Root's focus traversal only for terminal input. Terminal::key
+    // then uses the same encoder as the other keys sent to the session.
+    cx.bind_keys([
+        KeyBinding::new("tab", gpui::NoAction, Some("SessionInput")),
+        KeyBinding::new("shift-tab", gpui::NoAction, Some("SessionInput")),
+    ]);
     #[cfg(not(target_os = "macos"))]
     cx.bind_keys([
         KeyBinding::new("ctrl-,", Settings, None),
