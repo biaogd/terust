@@ -17,7 +17,8 @@ export function signUpdate(dir, tag, mode, pem, expectedKey) {
   }
   const hashes = new Map(readFileSync(join(dir, "SHA256SUMS"), "utf8").trim().split("\n")
     .map(line => [line.slice(66), line.slice(0, 64)]));
-  const packages = names.filter(name => /\.(dmg|exe|deb)$/.test(name)).map(name => ({
+  const packages = names.filter(name => /\.(dmg|exe|deb)$/.test(name) ||
+    name === `Terust-${version}-Linux-amd64.tar.gz`).map(name => ({
     name, size: statSync(join(dir, name)).size, sha256: hashes.get(name),
   }));
   const notes = readFileSync(join(dir, "RELEASE-NOTES.md"), "utf8").slice(0, 12000);

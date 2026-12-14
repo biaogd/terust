@@ -47,6 +47,7 @@ dpkg-deb --root-owner-group --build "$root" "$deb"
 [[ $(dpkg-deb -f "$deb" Architecture) == amd64 ]]
 dpkg-deb --extract "$deb" dist/extracted
 diff -r "$root/usr" dist/extracted/usr
+bash scripts/archive-linux.sh "$version"
 
 # Install only on disposable hosted runners. Local packaging never invokes sudo.
 if [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then

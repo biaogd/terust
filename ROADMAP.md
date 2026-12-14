@@ -4,6 +4,7 @@
 
 ## 公开源码验收
 
+- [Linux x86_64 通用包](scripts/archive-linux.sh)沿用桌面交互，macOS Termius 10.4.1 未对照此分发方式。用 v0.1.3 二进制在 Ubuntu 24.04 和 Debian 13 的 Xvfb 环境运行[启动测试](scripts/test-linux.sh)，覆盖解压启动、新标签、本地终端、设置和第二窗口。
 - [MCP 审批测试](apps/desktop/src/agents/approval/tests.rs)覆盖终端焦点、多窗口共享请求、连续点击保护和本机 SSH 允许与拒绝。审批是 Terust 扩展，macOS Termius 10.4.1 未对照此交互。
 - [主机列表回归](apps/desktop/src/hosts/tests.rs)覆盖窗口缩放、网格列数变化和编辑抽屉开合。布局参照 macOS Termius 10.4.1 的网格与列表。
 - [终端配色](apps/desktop/src/terminal/themes.rs)保留已有配置的主题名映射。[主机编辑测试](apps/desktop/src/hosts/tests.rs)验证 SSH 与 Telnet 的独立覆盖、继承和重开。

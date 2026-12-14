@@ -296,6 +296,14 @@ mod tests {
     #[test]
     fn exact_platform_only() {
         let v = Version::new(1, 2, 3);
+        // The portable archive is signed for manual downloads. Only the DEB
+        // can be handed off to the Linux package installer.
+        assert!(!matches_platform(
+            "Terust-1.2.3-Linux-amd64.tar.gz",
+            &v,
+            "linux",
+            "x86_64"
+        ));
         for (os, arch, name) in [
             ("macos", "aarch64", "macOS-arm64-adhoc.dmg"),
             ("macos", "aarch64", "macOS-arm64.dmg"),
@@ -320,6 +328,7 @@ mod tests {
             "macOS-arm64-adhoc.dmg",
             "Windows-x64-Setup.exe",
             "Linux-amd64.deb",
+            "Linux-amd64.tar.gz",
         ]
         .iter()
         .map(|name| {

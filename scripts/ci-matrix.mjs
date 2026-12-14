@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+const macos = "macos-26";
 const jobs = [
-  { os: "macos-15", task: "clippy" },
-  { os: "macos-15", task: "test" },
-  { os: "macos-15", task: "bundle" },
+  { os: macos, task: "clippy" },
+  { os: macos, task: "test" },
+  { os: macos, task: "bundle" },
   { os: "ubuntu-24.04", task: "clippy" },
   { os: "ubuntu-24.04", task: "test" },
   { os: "windows-2025", task: "clippy" },
@@ -22,7 +23,7 @@ export function matrix(diff) {
     if (fields[i] !== "M" || !file) return jobs;
     if (/^(?:(?:README(?:\.zh-CN)?|CONTRIBUTING|SECURITY|CHANGELOG|ROADMAP)\.md|(?:docs|releases)\/[\w.-]+\.md)$/.test(file)) continue;
     if (file.startsWith("sync-server/cloudflare/")) {
-      selected.add("macos-15/test");
+      selected.add(macos + "/test");
       selected.add("ubuntu-24.04/test");
       selected.add("windows-2025/test");
     } else if (file === "scripts/test-windows.ps1") {
@@ -30,7 +31,7 @@ export function matrix(diff) {
     } else if (file === "scripts/test-linux.sh") {
       selected.add("ubuntu-24.04/test");
     } else if (file === "scripts/build-app.sh" || file.startsWith("apps/desktop/macos/")) {
-      selected.add("macos-15/bundle");
+      selected.add(macos + "/bundle");
     } else {
       return jobs;
     }

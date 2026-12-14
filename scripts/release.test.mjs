@@ -17,12 +17,14 @@ test("CI narrows known edits and runs every platform for uncertain changes and r
   const edits = (...files) => files.map(file => "M\0" + file + "\0").join("");
   const all = names("");
   assert.equal(new Set(all).size, 7);
+  assert.deepEqual(all.filter(name => name.startsWith("macos-")),
+    ["macos-26/clippy", "macos-26/test", "macos-26/bundle"]);
   assert.deepEqual(names(edits("README.md", "docs/guide.zh-CN.md")), []);
   assert.deepEqual(names(edits("scripts/test-linux.sh")), ["ubuntu-24.04/test"]);
   assert.deepEqual(names(edits("scripts/test-windows.ps1")), ["windows-2025/test"]);
-  assert.deepEqual(names(edits("scripts/build-app.sh")), ["macos-15/bundle"]);
+  assert.deepEqual(names(edits("scripts/build-app.sh")), ["macos-26/bundle"]);
   assert.deepEqual(names(edits("README.md", "sync-server/cloudflare/worker.mjs")),
-    ["macos-15/test", "ubuntu-24.04/test", "windows-2025/test"]);
+    ["macos-26/test", "ubuntu-24.04/test", "windows-2025/test"]);
   for (const diff of [edits("README.md", "Cargo.lock"), edits(".github/workflows/ci.yml"),
     edits("apps/desktop/src/main.rs"), "D\0README.md\0", "M\0docs/guide.md\0M\0", "M\0README.md"]) {
     assert.deepEqual(names(diff), all);
@@ -75,7 +77,7 @@ test("source archive has no implicit inclusion of private or generated files", (
     "docs/screenshots/terminal.jpg", "sync-server/cloudflare/wrangler.jsonc", "releases/v0.1.0.md",
     ".github/workflows/release.yml", "scripts/release.test.mjs", "scripts/test-linux.sh",
     "scripts/ci-matrix.mjs", "scripts/test-workspace.sh", "scripts/test-windows.ps1",
-    "scripts/release-assets.mjs", "scripts/package-linux.sh", "scripts/package-windows.ps1",
+    "scripts/release-assets.mjs", "scripts/archive-linux.sh", "scripts/package-linux.sh", "scripts/package-windows.ps1",
     "scripts/terust.iss", "scripts/about.toml",
     "crates/xattr-compat/Cargo.toml", "crates/xattr-compat/src/lib.rs"]) {
     assert.ok(sourceFile(file), file);
@@ -127,7 +129,10 @@ test("update signatures bind version, release notes and all native installer has
   const data = JSON.parse(bytes);
   assert.equal(data.version, "1.2.3");
   assert.match(data.notes, /installers are unsigned/);
-  assert.equal(data.packages.length, 3);
+  assert.deepEqual(data.packages.map(file => file.name).sort(), [
+    "Terust-1.2.3-Linux-amd64.deb", "Terust-1.2.3-Linux-amd64.tar.gz",
+    "Terust-1.2.3-Windows-x64-Setup.exe", "Terust-1.2.3-macOS-arm64-adhoc.dmg",
+  ]);
   for (const file of data.packages) {
     assert.equal(file.size, readFileSync(join(dir, file.name)).length);
     assert.match(file.sha256, /^[0-9a-f]{64}$/);
@@ -143,9 +148,13 @@ test("desktop preview and notarized builds verify every installer and source", t
     const combined = join(root, "combined");
     const prefix = "Terust-" + version;
     verify(combined, [prefix + "-Windows-x64-Setup.exe", prefix + "-Linux-amd64.deb",
+      prefix + "-Linux-amd64.tar.gz",
       prefix + "-macOS-arm64" + (mode === "preview" ? "-adhoc" : "") + ".dmg",
       prefix + "-crates.tar.gz", prefix + "-source.tar.gz", "RELEASE-NOTES.md", "THIRD-PARTY-NOTICES.txt"]);
-    assert.match(readFileSync(join(combined, "RELEASE-NOTES.md"), "utf8"), /installers are unsigned/);
+    const notes = readFileSync(join(combined, "RELEASE-NOTES.md"), "utf8");
+    assert.match(notes, /installers are unsigned/);
+    assert.ok(notes.includes(prefix + "-Linux-amd64.tar.gz"));
+    assert.ok(notes.includes("./bin/terust"));
     assert.throws(() => assemble(root, version, mode));
   }
 });
@@ -162,6 +171,12 @@ test("assembly fails closed on missing, extra, tampered, linked and mismatched f
   writeFileSync(join(dir, "secret"), "extra");
   assert.throws(assemblePreview, /contents/);
   rmSync(join(dir, "secret"));
+  const archive = join(dir, "Terust-1.2.3-Linux-amd64.tar.gz");
+  rmSync(archive);
+  assert.throws(assemblePreview, /contents/);
+  writeFileSync(archive, "modified");
+  assert.throws(assemblePreview, /checksum/);
+  writeFileSync(archive, "linux");
   writeFileSync(deb, "modified");
   assert.throws(assemblePreview, /checksum/);
   rmSync(deb);

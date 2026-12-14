@@ -63,7 +63,7 @@ Choose **Terminal** on the Hosts toolbar for the local ConPTY shell. The default
 
 ### Linux
 
-Ubuntu 24.04 amd64 users can [verify and install the DEB](docs/release.md#windows-and-ubuntu). To compile from source, follow the steps below.
+Ubuntu 24.04 amd64 users can [verify and install the DEB](docs/release.md#windows-and-ubuntu). For releases that include a [Linux x86_64 tar.gz](docs/release.md#linux-x86_64-archive), extract the directory and run `./bin/terust` inside it. The archive requires glibc 2.39 or newer and desktop libraries. To compile from source, follow the steps below.
 
 For Ubuntu 24.04 x86_64, use Rust 1.100.0 and a desktop session with X11 or Wayland and a working Vulkan driver. Install the dependencies below and run Terust as your regular user from the repository root.
 

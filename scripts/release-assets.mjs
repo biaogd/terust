@@ -18,7 +18,7 @@ export function files(version, kind, mode = "preview") {
     case "prepared": return sources;
     case "macos": return [...sources, "RELEASE-NOTES.md",
       prefix + "-macOS-arm64" + (mode === "preview" ? "-adhoc" : "") + ".dmg"];
-    case "linux": return [prefix + "-Linux-amd64.deb"];
+    case "linux": return [prefix + "-Linux-amd64.deb", prefix + "-Linux-amd64.tar.gz"];
     case "win32": return [prefix + "-Windows-x64-Setup.exe"];
     default: throw new Error("Unknown platform");
   }
@@ -33,8 +33,11 @@ export function assemble(root, version, mode) {
     for (const name of files(version, kind, mode)) copyFileSync(join(root, kind, name), join(out, name));
   }
   const notes = join(out, "RELEASE-NOTES.md");
-  writeFileSync(notes, "Windows x64 and Ubuntu 24.04 amd64 installers are unsigned. " +
-    "Windows 与 Ubuntu 安装包未签名。\n\n" + readFileSync(notes, "utf8"));
+  writeFileSync(notes, "Windows and Linux installers are unsigned. " +
+    "Windows 与 Linux 安装包未签名。\n\n" +
+    "On Linux x86_64 with glibc 2.39+, extract `Terust-" + version + "-Linux-amd64.tar.gz` " +
+    "and run `./bin/terust` from the extracted folder. " +
+    "Linux 通用包解压后，在解压目录运行 `./bin/terust`。\n\n" + readFileSync(notes, "utf8"));
   checksums(out);
   verify(out, kinds.flatMap(kind => files(version, kind, mode)));
 }

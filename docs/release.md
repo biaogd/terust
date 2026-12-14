@@ -32,6 +32,21 @@ Windows and Ubuntu packages are unsigned, including when the DMG is notarized. R
 
 After a move, verify the path in **Settings → MCP**. Uninstalling does not remove agent configuration. Keep access to your original Windows account or Linux keyring. A database backup alone cannot decrypt stored credentials.
 
+### Linux x86_64 archive
+
+For releases with `Terust-VERSION-Linux-amd64.tar.gz`, replace VERSION with the release number. Compare the SHA-256 with the matching entry in `SHA256SUMS` before extracting into a fresh directory.
+
+```sh
+sha256sum Terust-VERSION-Linux-amd64.tar.gz
+tar -xzf Terust-VERSION-Linux-amd64.tar.gz
+cd Terust-VERSION-Linux-amd64
+./bin/terust
+```
+
+Run as a regular user. Keep `bin` and `Resources` together. The binary targets glibc 2.39+ on x86_64. It uses the system's X11 or Wayland, XCB, xkbcommon, Vulkan driver, fonts, xdg-utils and Secret Service. Check for missing libraries with `ldd ./bin/terust` after verifying the download. Older glibc or musl systems need a compatible build.
+
+The archive uses the same vault and keyring as the DEB. Close Desktop and its MCP clients before switching. For manual upgrades, extract the next archive into a new folder and check the executable path in Settings → MCP. The in-app Linux installer handles DEB files only.
+
 ## Build a release locally
 
 Use the [desktop prerequisites](guide.md), Node.js 24.12 or newer in the 24.x series, Git, and cargo-about 0.9.3. Run from a reviewed source checkout on an Apple Silicon Mac. The release command does not publish or install anything. Only `--notarize` submits binaries to Apple.
@@ -62,9 +77,9 @@ For a three-platform build, prefer the manual workflow. It runs `node scripts/re
 To rebuild a native installer separately, use a clean checkout of that revision with the prepared directory, Node.js 24, the [desktop build dependencies](../README.md#windows) and `cargo fetch --locked`. Use the actual tag instead of `vX.Y.Z`.
 
 - Windows requires PowerShell 7.4+, LLVM (`clang-cl`), ImageMagick 7, Inno Setup 6.3+ and the Windows SDK. Run `./scripts/package-windows.ps1 -Tag vX.Y.Z`. Output goes to `dist/win32/`.
-- Ubuntu requires ImageMagick, desktop-file-utils and dpkg-dev. Run `bash scripts/package-linux.sh vX.Y.Z`. Output goes to `dist/linux/`. Prerelease suffixes use `~` inside the package version so they sort before the final version.
+- Ubuntu requires ImageMagick, desktop-file-utils and dpkg-dev. Run `bash scripts/package-linux.sh vX.Y.Z`. This builds the DEB and x86_64 tar.gz from one Cargo build in `dist/linux/`. The archive step uses GNU tar and binutils. Prerelease suffixes use `~` inside the package version so they sort before the final version.
 
-Local packaging leaves the system installation alone. Hosted runners exercise installation, reinstallation and removal with isolated vaults. The combined artifact adds the Setup EXE and DEB to the five Mac build assets and generates a new `SHA256SUMS`.
+Local packaging leaves the system installation alone. Hosted runners exercise installation, reinstallation and removal with isolated vaults. The combined artifact adds the Setup EXE, DEB and Linux archive to the five Mac build assets and generates a new `SHA256SUMS`.
 
 ## Version and review
 
@@ -72,13 +87,13 @@ Local packaging leaves the system installation alone. Hosted runners exercise in
 2. Run the [contribution checks](../CONTRIBUTING.md#verify-a-change), including security checks. Inspect the source archive and notices. Never tag a development tree that contains internal QA material. Check public configuration templates, screenshots and author details. Confirm source and binary match.
 3. A manual **Release** workflow run builds a preview artifact with a seven-day retention period. Only pushing a matching version tag on a reviewed commit reachable from `main` triggers creation of a GitHub release draft. Test a local tag with `node scripts/release.mjs --check --tagged --tag v0.1.0`, replacing the example. Tagged runs require a clean checkout, including untracked non-ignored files.
 4. Native installers and CI run in parallel after source preparation. The macOS package waits for CI. The package job uses the workflow run number as CFBundleVersion (1–9999). The numeric version goes in CFBundleShortVersionString. TerustVersion preserves the full Cargo version. The draft job rechecks the tag and asset hashes. Only that job receives repository write access. A duplicate release fails rather than overwriting assets.
-5. Review the draft on all three systems, including a fresh install, upgrade, vault access and MCP executable path. Check the seven hashes, source archives and preview designation. Preview builds and suffixed versions are marked as prereleases. Use the notarized path below for Apple-verified distribution. Publish manually only after review. Keep original release assets and tags immutable.
+5. Review the draft on all three systems, including a fresh install, upgrade, vault access and MCP executable path. Check the eight hashes, source archives and preview designation. Preview builds and suffixed versions are marked as prereleases. Use the notarized path below for Apple-verified distribution. Publish manually only after review. Keep original release assets and tags immutable.
 
 ## Desktop update signing
 
-After assembly the tag workflow rechecks the seven files against `SHA256SUMS`. The `update-signing` environment supplies an Ed25519 PKCS#8 PEM as `TERUST_UPDATE_SIGNING_KEY` to that step alone. Restrict the environment to reviewed `v*` tags, protect tag creation and keep a secure offline backup of the private key. The raw 32-byte verification key is pinned as 64 hex digits in `scripts/update-public.hex`. Changing it without a migration prevents existing clients from validating updates. Forks must set their own release URLs and key before distribution.
+After assembly the tag workflow rechecks the eight files against `SHA256SUMS`. The `update-signing` environment supplies an Ed25519 PKCS#8 PEM as `TERUST_UPDATE_SIGNING_KEY` to that step alone. Restrict the environment to reviewed `v*` tags, protect tag creation and keep a secure offline backup of the private key. The raw 32-byte verification key is pinned as 64 hex digits in `scripts/update-public.hex`. Changing it without a migration prevents existing clients from validating updates. Forks must set their own release URLs and key before distribution.
 
-The draft includes `update.json` and its detached binary `update.sig`. The signature covers the exact JSON bytes, including the application ID, version, notes and each installer’s name, byte length and SHA-256. A missing or mismatched signing key stops draft creation. Manual previews skip both signing and draft creation. Keep previews marked as prereleases until you decide to promote a stable version to **Latest**. The update signature is independent of OS signing and Apple notarization.
+The draft includes `update.json` and its detached binary `update.sig`. The signature covers the exact JSON bytes. The manifest includes the application ID, version and notes, plus the name, byte length and SHA-256 of each installer and the Linux archive. A missing or mismatched signing key stops draft creation. Manual previews skip both signing and draft creation. Keep previews marked as prereleases until you decide to promote a stable version to **Latest**. The update signature is independent of OS signing and Apple notarization.
 
 ## Developer ID and notarization
 
@@ -116,9 +131,17 @@ Windows 和 Ubuntu 安装包均未签名。将下列命令中的 VERSION 替换�
 
 移动程序后检查 **Settings → MCP** 的路径。卸载保留已有代理配置。恢复凭据还需要原 Windows 账户或 Linux 密钥环。跨平台打包前请查看[原生构建工具和步骤](#build-a-release-locally)。
 
+### Linux x86_64 通用包
+
+如发布页提供 `Terust-VERSION-Linux-amd64.tar.gz`，把[上方命令](#linux-x86_64-archive)的 VERSION 替换成版本号。先对照 `SHA256SUMS` 核验，再解压到新目录，用普通用户运行 `./bin/terust`。保留 `bin` 和 `Resources` 的相对位置，无需安装 DEB。
+
+要求 x86_64、glibc 2.39 或更高版本、X11 或 Wayland、XCB、xkbcommon、Vulkan 驱动、字体、xdg-utils 和已解锁的 Secret Service。校验后可用 `ldd ./bin/terust` 检查缺少的动态库。旧版 glibc 或 musl 系统需要另行构建适配版本。
+
+通用包与 DEB 共用本机 Vault 和密钥环。切换前先退出桌面端和 MCP 客户端。应用内安装仅支持 DEB，通用包请手动解压新版到新目录，并在 Settings → MCP 核对可执行文件路径。
+
 ## 桌面更新签名
 
-标签工作流核对七份文件的摘要后，在 `update-signing` 环境使用 `TERUST_UPDATE_SIGNING_KEY` 对 `update.json` 的原始字节签名，生成独立二进制签名 `update.sig`。清单包含应用标识、版本、说明和三个安装包的文件名、大小及 SHA-256。签名密钥缺失或与 `scripts/update-public.hex` 中的公钥不匹配会阻止创建草稿。手动预演不会读取签名密钥或创建草稿。
+标签工作流核对八份文件的摘要后，在 `update-signing` 环境使用 `TERUST_UPDATE_SIGNING_KEY` 对 `update.json` 的原始字节签名，生成独立二进制签名 `update.sig`。清单包含应用标识、版本、说明和三个安装包及 Linux 通用包的文件名、大小及 SHA-256。签名密钥缺失或与 `scripts/update-public.hex` 中的公钥不匹配会阻止创建草稿。手动预演不会读取签名密钥或创建草稿。
 
 限制签名环境只能由已审核的 `v*` 标签使用，保护标签创建权限，离线备份 Ed25519 PKCS#8 PEM 私钥。不要直接更换公钥，否则已安装客户端将无法验证更新。分叉项目应在分发前改用自己的发布地址和密钥。预发布版本不进入稳定更新通道。应用内更新签名独立于系统代码签名和 Apple 公证。
 
@@ -128,6 +151,6 @@ Windows 和 Ubuntu 安装包均未签名。将下列命令中的 VERSION 替换�
 2. 版本号由根目录 `Cargo.toml` 的 `workspace.package.version` 决定。用 Cargo 刷新锁文件，更新双语变更记录与 `releases/v版本号.md`，首行使用 `# Terust 版本号`。支持三段数字版本与 `-alpha.N`、`-beta.N`、`-rc.N` 后缀。发布前核对数据库兼容性、依赖许可证和打包清单。
 3. 手动运行 Release 工作流只生成保留七天的预览产物。向 GitHub 推送与主分支已审核提交匹配的版本标签才会触发草稿流程。工作区必须干净。检查、构建、挂载及校验均通过后才创建草稿，不会自动公开。预览包和带后缀的版本均标记为预发布。
 4. 需要 Apple 公证时，按[签名说明](#developer-id-and-notarization)配置身份和公证凭据。仓库变量 `TERUST_RELEASE_MODE` 默认值为 `preview`。公证标签构建使用 `notarized` 并从受保护的 `macos-signing` 环境读取密钥。公证会将应用与镜像交给 Apple，失败时中止。不得把密钥放入项目。
-5. 在三平台分别核对安装、升级、授权及恢复行为，检查 DMG、Windows 安装包、DEB、项目源码、依赖源码、许可文本和发布说明共七份文件的哈希。确认无误后再人工发布草稿。已发布的版本需要修正时，请递增版本号。
+5. 在三平台分别核对安装、升级、授权及恢复行为，检查 DMG、Windows 安装包、DEB、Linux 通用包、项目源码、依赖源码、许可文本和发布说明共八份文件的哈希。确认无误后再人工发布草稿。已发布的版本需要修正时，请递增版本号。
 
 [返回中文首页](../README.zh-CN.md) · [English](#macos-releases)

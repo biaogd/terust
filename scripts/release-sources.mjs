@@ -17,7 +17,7 @@ export function sourceFile(file) {
     || /^\.github\/(?:dependabot|workflows\/(?:ci|release))\.yml$/.test(file)
     || /^(?:apps\/desktop|crates\/[a-z-]+)\/(?:Cargo\.toml|build\.rs|(?:src|tests|migrations)\/[\w/-]+\.(?:rs|sql))$/.test(file)
     || /^apps\/desktop\/macos\/(?:Info\.plist|Terust\.png)$/.test(file)
-    || /^scripts\/(?:release-assets\.mjs|package-linux\.sh|package-windows\.ps1|terust\.iss)$/.test(file)
+    || /^scripts\/(?:release-assets\.mjs|archive-linux\.sh|package-linux\.sh|package-windows\.ps1|terust\.iss)$/.test(file)
     || /^docs\/(?:architecture|guide(?:\.zh-CN)?|mcp(?:\.en)?|sync(?:-design)?|release)\.md$/.test(file)
     || /^docs\/screenshots\/(?:terminal|hosts|snippets|forwarding)\.jpg$/.test(file)
     || /^scripts\/(?:about\.toml|build-app\.sh|check-dependencies\.mjs|ci-matrix\.mjs|release(?:-sources|\.test)?\.mjs|sign-macos\.sh|test-(?:linux|workspace)\.sh|test-windows\.ps1)$/.test(file)

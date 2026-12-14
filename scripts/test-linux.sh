@@ -13,6 +13,9 @@ if [[ ${1:-} == --installed ]]; then
     export TERUST_TEST_BINARY=/usr/bin/terust
     export TERUST_DATA_DIR="${2:?Missing isolated data directory}"
     export TERUST_INSTALLED_SMOKE=1
+elif [[ ${1:-} == --archive ]]; then
+    export TERUST_TEST_BINARY="${2:?Missing extracted executable}"
+    export TERUST_INSTALLED_SMOKE=1
 fi
 test -x "$TERUST_TEST_BINARY"
 if result=$(env -u DISPLAY "$TERUST_TEST_BINARY" 2>&1); then exit 1; fi

@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   preflight:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 20
     outputs:
       tag: ${{ steps.version.outputs.tag }}
@@ -123,7 +123,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/package-windows.ps1 -Tag $env:TAG
-      - name: Build and test Debian package
+      - name: Build and test Linux x86_64 archive and Debian package
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
@@ -142,7 +142,7 @@ jobs:
 
   package:
     needs: [preflight, checks]
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 90
     environment: ${{ needs.preflight.outputs.mode == 'notarized' && 'macos-signing' || 'preview' }}
     env:
@@ -282,6 +282,7 @@ jobs:
           if [[ "$MODE" == preview || "$version" == *-* ]]; then flags+=(--prerelease); fi
           assets=("Terust-$version-macOS-arm64$suffix.dmg" "Terust-$version-source.tar.gz"
             "Terust-$version-Windows-x64-Setup.exe" "Terust-$version-Linux-amd64.deb"
+            "Terust-$version-Linux-amd64.tar.gz"
             "Terust-$version-crates.tar.gz" THIRD-PARTY-NOTICES.txt RELEASE-NOTES.md)
           diff -u <(printf '%s\n' "${assets[@]}" | LC_ALL=C sort) <(cut -c67- SHA256SUMS | LC_ALL=C sort)
           sha256sum --strict --check SHA256SUMS

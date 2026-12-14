@@ -63,7 +63,7 @@ cargo run --locked -p terust
 
 ### Linux
 
-Ubuntu 24.04 amd64 可[校验并安装 DEB](docs/release.md#windows-与-ubuntu)。如需从源码构建，请按以下步骤操作。
+Ubuntu 24.04 amd64 可[校验并安装 DEB](docs/release.md#windows-与-ubuntu)。提供 [Linux x86_64 通用包](docs/release.md#linux-x86_64-通用包)的版本也可以解压 `.tar.gz`，进入解压目录运行 `./bin/terust`。需要 glibc 2.39 或更高版本及桌面运行库。如需从源码构建，请按以下步骤操作。
 
 Ubuntu 24.04 x86_64 需要 Rust 1.100.0、X11 或 Wayland 桌面会话及可用的 Vulkan 驱动。安装以下依赖后，在仓库根目录用普通用户启动 Terust。
 
