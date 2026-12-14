@@ -74,6 +74,12 @@ Local packaging leaves the system installation alone. Hosted runners exercise in
 4. Native installers and CI run in parallel after source preparation. The macOS package waits for CI. The package job uses the workflow run number as CFBundleVersion (1–9999). The numeric version goes in CFBundleShortVersionString. TerustVersion preserves the full Cargo version. The draft job rechecks the tag and asset hashes. Only that job receives repository write access. A duplicate release fails rather than overwriting assets.
 5. Review the draft on all three systems, including a fresh install, upgrade, vault access and MCP executable path. Check the seven hashes, source archives and preview designation. Preview builds and suffixed versions are marked as prereleases. Use the notarized path below for Apple-verified distribution. Publish manually only after review. Keep original release assets and tags immutable.
 
+## Desktop update signing
+
+After assembly the tag workflow rechecks the seven files against `SHA256SUMS`. The `update-signing` environment supplies an Ed25519 PKCS#8 PEM as `TERUST_UPDATE_SIGNING_KEY` to that step alone. Restrict the environment to reviewed `v*` tags, protect tag creation and keep a secure offline backup of the private key. The raw 32-byte verification key is pinned as 64 hex digits in `scripts/update-public.hex`. Changing it without a migration prevents existing clients from validating updates. Forks must set their own release URLs and key before distribution.
+
+The draft includes `update.json` and its detached binary `update.sig`. The signature covers the exact JSON bytes, including the application ID, version, notes and each installer’s name, byte length and SHA-256. A missing or mismatched signing key stops draft creation. Manual previews skip both signing and draft creation. Keep previews marked as prereleases until you decide to promote a stable version to **Latest**. The update signature is independent of OS signing and Apple notarization.
+
 ## Developer ID and notarization
 
 For a local signed release, prepare a **Developer ID Application** identity in Keychain and a valid `xcrun notarytool store-credentials` profile. Set `TERUST_SIGN_IDENTITY` to its certificate fingerprint and `TERUST_NOTARY_PROFILE` to the profile name. Then run `node scripts/release.mjs --notarize`. This signs with hardened runtime and a timestamp, submits the zipped app and signed DMG separately, staples both tickets and checks the mounted app. An error stops the run. See [Apple's notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution).
@@ -109,6 +115,12 @@ Windows 和 Ubuntu 安装包均未签名。将下列命令中的 VERSION 替换�
 - Ubuntu 24.04 amd64 运行 `sha256sum Terust-VERSION-Linux-amd64.deb`，核对后运行 `sudo apt install ./Terust-VERSION-Linux-amd64.deb`。在应用菜单打开或运行 `terust`。用 `sudo apt remove terust` 卸载，保留 `$XDG_DATA_HOME/terust` 或 `~/.local/share/terust`。
 
 移动程序后检查 **Settings → MCP** 的路径。卸载保留已有代理配置。恢复凭据还需要原 Windows 账户或 Linux 密钥环。跨平台打包前请查看[原生构建工具和步骤](#build-a-release-locally)。
+
+## 桌面更新签名
+
+标签工作流核对七份文件的摘要后，在 `update-signing` 环境使用 `TERUST_UPDATE_SIGNING_KEY` 对 `update.json` 的原始字节签名，生成独立二进制签名 `update.sig`。清单包含应用标识、版本、说明和三个安装包的文件名、大小及 SHA-256。签名密钥缺失或与 `scripts/update-public.hex` 中的公钥不匹配会阻止创建草稿。手动预演不会读取签名密钥或创建草稿。
+
+限制签名环境只能由已审核的 `v*` 标签使用，保护标签创建权限，离线备份 Ed25519 PKCS#8 PEM 私钥。不要直接更换公钥，否则已安装客户端将无法验证更新。分叉项目应在分发前改用自己的发布地址和密钥。预发布版本不进入稳定更新通道。应用内更新签名独立于系统代码签名和 Apple 公证。
 
 ## 本地打包与版本发布
 

@@ -77,7 +77,7 @@ The macOS tests launch temporary loopback SSH servers. The Worker test runs a di
 - Update both README languages and relevant guides. The [desktop guide](docs/guide.md) contains the examples used in screenshots. Use synthetic data and inspect both pixels and metadata.
 - Keep private data, credentials, third-party screenshots and build output out of the diff. Confirm the terms for any new assets. Terust's original code is licensed under [GPL-3.0-only](LICENSE).
 
-Local builds have no default update feed. A maintainer can set `TERUST_UPDATE_URL` at build time or launch time to an HTTPS endpoint returning JSON such as `{"tag_name":"v0.1.0"}`. **Check for Update** checks on demand and does not install anything.
+**Check for Update** queries the public GitHub stable release. Local development builds default to manual checks. Distribution builds check daily unless disabled in the update window. For version-only testing, set `TERUST_UPDATE_URL` at build time or launch time to an HTTPS endpoint returning `{"tag_name":"v0.1.0"}`. A custom feed cannot provide an installer. See [update signing](docs/release.md#desktop-update-signing).
 
 ## 中文贡献指南
 
@@ -92,4 +92,4 @@ CI 保留每次安全检查，各平台的 Clippy、测试和 macOS 应用打包
 3. 退出试用版后执行 [macOS 验证命令](#verify-a-change)或[其他平台检查](#platform-checks)。Ubuntu 24.04 请在临时环境中按 CI 安装测试依赖，以普通用户运行脚本。脚本使用虚拟显示器、独立密钥环和回环 SSH 服务。同步测试使用 Node.js 24、npm、临时 Worker 和 D1，不需要真实云账号。依赖变化还要执行[依赖审计](SECURITY.md#依赖审计)并核对许可清单。
 4. 提交合并请求时说明影响、测试结果、已知限制及迁移要求。同步更新中英文文档。截图使用虚构数据，检查画面与元数据。不要提交构建产物、第三方产品截图、密钥、邀请或个人配置。
 
-开发版默认没有发布源。维护者可以在构建或启动时设置 `TERUST_UPDATE_URL`，让它指向返回 `{"tag_name":"v0.1.0"}` 等 JSON 的 HTTPS 地址。只有点击 **Check for Update** 时才会检查版本，应用不会自动安装更新。
+**Check for Update** 查询 GitHub 的最新正式版。开发版默认手动检查，分发版默认每天检查，可在更新窗口关闭。构建或启动时可设置 `TERUST_UPDATE_URL`，让它指向返回 `{"tag_name":"v0.1.0"}` 的 HTTPS 测试地址。自定义地址只能检查版本，不能提供安装包。详见[更新签名](docs/release.md#桌面更新签名)。

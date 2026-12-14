@@ -430,7 +430,11 @@ impl Settings {
                 .justify_between()
                 .rounded(px(10.))
                 .hover(|r| r.bg(rgb(p.hover)))
-                .child("Version")
+                .child(if crate::update::available(cx) {
+                    "Update available"
+                } else {
+                    "Version"
+                })
                 .child(p.note(env!("CARGO_PKG_VERSION")))
                 .on_click(|_, w, cx| w.dispatch_action(Box::new(menus::CheckUpdate), cx)),
         )

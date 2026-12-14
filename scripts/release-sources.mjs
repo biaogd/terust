@@ -11,6 +11,7 @@ const run = (cmd, args) => execFileSync(cmd, args, {
 
 // Include the complete public project, never the development comparison archive.
 export function sourceFile(file) {
+  if (file === "scripts/update-public.hex" || file === "scripts/sign-update.mjs") return true;
   if (file.split("/").some(p => !p || p === "." || p === "..")) return false;
   return /^(?:Cargo\.(?:toml|lock)|LICENSE|\.gitignore|(?:README(?:\.zh-CN)?|CHANGELOG|CONTRIBUTING|SECURITY|THIRD_PARTY)\.md)$/.test(file)
     || /^\.github\/(?:dependabot|workflows\/(?:ci|release))\.yml$/.test(file)

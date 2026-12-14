@@ -237,7 +237,7 @@ pub fn install(cx: &mut App) {
     cx.on_action(|_: &NewSerial, cx| main_window(cx, Workspace::open_serial));
     cx.on_action(|_: &Settings, cx| open_settings(cx, Workspace::settings_window));
     cx.on_action(|_: &Synchronization, cx| open_settings(cx, Workspace::sync_settings_window));
-    cx.on_action(|_: &CheckUpdate, cx| check_update(cx));
+    cx.on_action(|_: &CheckUpdate, cx| crate::update::show(cx));
     cx.on_action(|_: &LearnMore, cx| open_help(cx));
     cx.set_menus(menus());
     #[cfg(target_os = "macos")]
@@ -276,75 +276,27 @@ fn open_help(cx: &mut App) {
     });
 }
 
-fn latest_version(url: &str) -> anyhow::Result<semver::Version> {
-    use reqwest::blocking::Client;
-    use std::io::Read;
-    let response = Client::builder()
-        .https_only(true)
-        .timeout(std::time::Duration::from_secs(10))
-        .build()?
-        .get(url)
-        .header("User-Agent", "Terust")
-        .send()?
-        .error_for_status()?;
-    release_version(response.take(1024 * 256))
-}
-
-fn release_version(reader: impl std::io::Read) -> anyhow::Result<semver::Version> {
-    let json: serde_json::Value = serde_json::from_reader(reader)?;
-    let version = json["tag_name"]
-        .as_str()
-        .ok_or_else(|| anyhow::anyhow!("Missing release tag"))?;
-    Ok(version.strip_prefix('v').unwrap_or(version).parse()?)
-}
-
-#[test]
-fn only_valid_release_tags_are_used_for_updates() {
-    assert_eq!(
-        release_version(br#"{"tag_name":"v1.2.0"}"#.as_slice()).unwrap(),
-        semver::Version::new(1, 2, 0)
-    );
-    for invalid in [
-        r#"{"tag_name":"latest"}"#,
-        r#"{"message":"unavailable"}"#,
-        "",
-    ] {
-        assert!(release_version(invalid.as_bytes()).is_err());
-    }
-}
-
-fn check_update(cx: &mut App) {
-    let url = std::env::var("TERUST_UPDATE_URL")
-        .ok()
-        .or_else(|| option_env!("TERUST_UPDATE_URL").map(String::from));
-    cx.spawn(async move |cx| {
-        let current = semver::Version::parse(env!("CARGO_PKG_VERSION")).expect("package version");
-        let result = if let Some(url) = url {
-            match cx
-                .background_executor()
-                .spawn(async move { latest_version(&url) })
-                .await
-            {
-                Ok(latest) if latest > current => {
-                    format!("Terust {latest} is available. You have {current}.")
+pub(crate) fn update_activity(cx: &App) -> Vec<&'static str> {
+    let mut busy = [false; 3];
+    if let Some(windows) = cx.try_global::<Windows>() {
+        for (_, workspace) in &windows.workspaces {
+            if let Some(view) = workspace.upgrade() {
+                for (flag, active) in busy.iter_mut().zip(view.read(cx).update_activity(cx)) {
+                    *flag |= active;
                 }
-                Ok(_) => format!("Terust {current} is up to date."),
-                Err(err) => format!("Could not check for updates. {err}"),
             }
-        } else {
-            format!("Terust {current}\nThis build has no release feed configured.")
-        };
-        let _ = cx.update(|cx| {
-            main_window(cx, move |_, w, cx| {
-                let _answer = w.prompt(
-                    PromptLevel::Info,
-                    "Check for Update",
-                    Some(&result),
-                    &["OK"],
-                    cx,
-                );
-            })
-        });
-    })
-    .detach();
+        }
+    }
+    let mut activity: Vec<_> = ["terminal sessions", "SFTP transfers", "port forwarding"]
+        .into_iter()
+        .zip(busy)
+        .filter_map(|(label, active)| active.then_some(label))
+        .collect();
+    if crate::agents::reports(cx)
+        .iter()
+        .any(|(_, r)| !r.jobs.is_empty() || !r.connections.is_empty())
+    {
+        activity.push("MCP jobs or connections");
+    }
+    activity
 }

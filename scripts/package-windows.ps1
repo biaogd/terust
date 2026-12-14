@@ -15,8 +15,10 @@ try { & $rc.FullName /nologo terust.rc } finally { Pop-Location }
 node scripts/release-assets.mjs stage $Tag
 & $compiler /Qp "/DVersion=$version" scripts/terust.iss
 
-function Run-Installer([string]$file) {
-    $process = Start-Process -FilePath $file -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Wait -PassThru
+function Run-Installer([string]$file, [switch]$Update) {
+    $options = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-')
+    if ($Update) { $options += '/UPDATE=1' }
+    $process = Start-Process -FilePath $file -ArgumentList $options -Wait -PassThru
     if ($process.ExitCode -ne 0) { throw "Installer exited with $($process.ExitCode)" }
 }
 
@@ -38,7 +40,7 @@ if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-host
     }
     & ./scripts/test-windows.ps1 -Executable $exe -TestVault $vault
     $before = (Get-FileHash "$vault\vault.sqlite3").Hash
-    Run-Installer $setup
+    Run-Installer $setup -Update
     if ((Get-FileHash "$vault\vault.sqlite3").Hash -ne $before) { throw 'Reinstall changed vault' }
     & ./scripts/test-windows.ps1 -Executable $exe -TestVault $vault
     $before = (Get-FileHash "$vault\vault.sqlite3").Hash

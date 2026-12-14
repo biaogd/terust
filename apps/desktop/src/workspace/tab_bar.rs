@@ -322,6 +322,17 @@ impl Workspace {
                     .h_full()
                     .on_mouse_down(MouseButton::Left, |_, w, _| w.start_window_move()),
             )
+            .when(crate::update::available(cx), |bar| {
+                bar.child(
+                    button("update-available", "Update", true)
+                        .flex_none()
+                        .mr_2()
+                        .h(px(28.))
+                        .on_click(|_, w, cx| {
+                            w.dispatch_action(Box::new(crate::menus::CheckUpdate), cx)
+                        }),
+                )
+            })
             .when_some(crate::sync::indicator(cx), |bar, indicator| {
                 bar.child(indicator)
             })

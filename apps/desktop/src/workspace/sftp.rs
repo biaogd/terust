@@ -287,6 +287,10 @@ pub(super) struct FileBrowser {
 }
 
 impl FileBrowser {
+    pub(super) fn transferring(&self) -> bool {
+        self.transfers.busy()
+    }
+
     pub(super) fn new(
         hosts: Entity<HostsPage>,
         ssh: SshClient,

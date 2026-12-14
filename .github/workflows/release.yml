@@ -220,8 +220,40 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-  draft:
+  sign-update:
     needs: [preflight, assemble]
+    if: github.event_name == 'push'
+    environment: update-signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: terust-${{ needs.preflight.outputs.tag }}-desktop
+          path: assets
+      - name: Sign the verified desktop update manifest
+        env:
+          TERUST_UPDATE_SIGNING_KEY: ${{ secrets.TERUST_UPDATE_SIGNING_KEY }}
+          MODE: ${{ needs.preflight.outputs.mode }}
+        run: node scripts/sign-update.mjs assets "$GITHUB_REF_NAME" "$MODE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: update-signature
+          path: |
+            assets/update.json
+            assets/update.sig
+          if-no-files-found: error
+          retention-days: 1
+
+  draft:
+    needs: [preflight, assemble, sign-update]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -231,6 +263,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: terust-${{ needs.preflight.outputs.tag }}-desktop
+          path: assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: update-signature
           path: assets
       - name: Verify assets and create an unpublished draft
         working-directory: assets
@@ -251,4 +287,4 @@ jobs:
           sha256sum --strict --check SHA256SUMS
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" == "$GITHUB_SHA" ]]
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft "${flags[@]}" \
-            --title "Terust $version" --notes-file RELEASE-NOTES.md SHA256SUMS "${assets[@]}"
+            --title "Terust $version" --notes-file RELEASE-NOTES.md SHA256SUMS update.json update.sig "${assets[@]}"

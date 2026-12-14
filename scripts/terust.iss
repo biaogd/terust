@@ -26,3 +26,12 @@ Source: "..\dist\stage\Resources\*"; DestDir: "{app}\Resources"; Flags: ignoreve
 
 [Icons]
 Name: "{userprograms}\Terust"; Filename: "{app}\bin\terust.exe"; WorkingDir: "{app}\bin"
+
+[Run]
+Filename: "{app}\bin\terust.exe"; Description: "Launch Terust"; Flags: postinstall nowait skipifsilent; Check: IsUpdate
+
+[Code]
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;

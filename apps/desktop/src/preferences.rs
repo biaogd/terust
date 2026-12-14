@@ -64,6 +64,10 @@ pub struct Preferences {
     pub highlight: bool,
     pub autocomplete: bool,
     pub history: bool,
+    pub automatic_updates: bool,
+    pub update_checked_at: i64,
+    pub skipped_update: Option<String>,
+    pub available_update: Option<String>,
     // The old "logs" toggle only covered connection events. Require fresh opt-in.
     #[serde(rename = "session_logs")]
     pub logs: bool,
@@ -81,6 +85,10 @@ impl Default for Preferences {
             highlight: true,
             autocomplete: false,
             history: false,
+            automatic_updates: option_env!("TERUST_DISTRIBUTION").is_some(),
+            update_checked_at: 0,
+            skipped_update: None,
+            available_update: None,
             logs: false,
             profile: Profile::default(),
             bindings: BTreeMap::new(),

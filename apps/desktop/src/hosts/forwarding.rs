@@ -68,6 +68,13 @@ pub(super) struct ForwardingPage {
 }
 
 impl HostsPage {
+    pub(crate) fn has_forwarding(&self, cx: &gpui::App) -> bool {
+        self.forwarding.as_ref().is_some_and(|page| {
+            let page = page.read(cx);
+            page.login.is_some() || !page.active.is_empty()
+        })
+    }
+
     pub(crate) fn set_ssh_client(
         &mut self,
         ssh: SshClient,

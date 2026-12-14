@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { generateKeyPairSync, verify as verifySignature } from "node:crypto";
+import { signUpdate } from "./sign-update.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -108,6 +110,31 @@ function fixtures(t, version, mode) {
   }
   return root;
 }
+
+test("update signatures bind version, release notes and all native installer hashes", t => {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const pem = privateKey.export({ type: "pkcs8", format: "pem" });
+  const expected = publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("hex");
+  const root = fixtures(t, "1.2.3", "preview");
+  assemble(root, "1.2.3", "preview");
+  const dir = join(root, "combined");
+  const sign = key => signUpdate(dir, "v1.2.3", "preview", pem, key);
+  assert.throws(() => sign("invalid"), /does not match/);
+  sign(expected);
+  const bytes = readFileSync(join(dir, "update.json"));
+  const sig = readFileSync(join(dir, "update.sig"));
+  assert.ok(verifySignature(null, bytes, publicKey, sig));
+  const data = JSON.parse(bytes);
+  assert.equal(data.version, "1.2.3");
+  assert.match(data.notes, /unsigned previews/);
+  assert.equal(data.packages.length, 3);
+  for (const file of data.packages) {
+    assert.equal(file.size, readFileSync(join(dir, file.name)).length);
+    assert.match(file.sha256, /^[0-9a-f]{64}$/);
+  }
+  bytes[0] ^= 1;
+  assert.ok(!verifySignature(null, bytes, publicKey, sig));
+});
 
 test("desktop preview and notarized builds verify every installer and source", t => {
   for (const [version, mode] of [["1.2.3-rc.4", "preview"], ["1.2.3", "notarized"]]) {

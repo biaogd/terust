@@ -18,6 +18,14 @@ Choose an installer from [GitHub Releases](https://github.com/biaogd/terust/rele
 
 The current schema is v26. Opening an older vault migrates it. Keep the backup for rollback and upgrade all paired clients before using newer record types. Only one Desktop process can open the same vault at a time. A different `TERUST_DATA_DIR` selects another directory. It does not isolate your shell or agent configuration.
 
+### In-app updates
+
+Users of the original v0.1.1 installers must upgrade manually once to a build containing the updater. Click **Settings → Version** or **Terust → Check for Update** on macOS. Packaged builds check the public GitHub Releases API for stable versions about once a day. You can disable this in the update window. Checks send no vault data or account credentials. GitHub receives a normal HTTPS request, including your IP address.
+
+**Update** in the tab bar opens the release notes. **Later** dismisses the window. **Skip This Version** hides that version’s reminder while manual checks stay available. **Download** verifies the signed manifest, size and SHA-256. You can cancel a download. A release without signed metadata is available for manual review only.
+
+Save your work and stop transfers and MCP clients before confirming. On macOS the app must be in `/Applications`. The updater swaps the app, keeps the previous bundle in a hidden `.terust-update-*` directory beside it and reopens Terust. On Windows finish the current-user setup wizard. On Ubuntu confirm the DEB in the desktop package installer and open Terust again. If your desktop does not handle DEBs, use the [manual apt instructions](release.md#windows-and-ubuntu).
+
 ### Optional source build on macOS
 
 For [Windows](../README.md#windows) and [Linux](../README.md#linux), follow the native build instructions. On Apple Silicon, use Rust 1.100.0 and Xcode Command Line Tools. GPUI compiles Metal shaders at runtime. Node.js is only needed for the optional Worker tooling and some development checks.

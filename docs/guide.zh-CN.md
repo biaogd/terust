@@ -18,6 +18,14 @@
 
 当前数据库版本为 v26，首次打开旧库会执行迁移。请保留可回退的备份，使用新记录类型前先更新所有配对设备。同一 Vault 只能由一个桌面进程打开。`TERUST_DATA_DIR` 只更换数据目录，Shell 和 Agent 配置仍属于当前系统用户。
 
+### 应用内更新
+
+已经安装公开版 v0.1.1 的用户需要先手动升级一次，安装带有更新功能的版本。点击 **Settings → Version**，macOS 也可以使用 **Terust → Check for Update**。分发版默认每天向 GitHub 查询最新正式版，可在更新窗口关闭自动检查。请求不包含 Vault 数据和账号凭据，GitHub 会收到常规 HTTPS 请求及来源 IP。
+
+点击标签栏的 **Update** 查看说明。**Later** 暂时关闭窗口，**Skip This Version** 只隐藏这个版本的提醒，仍可手动检查。点击 **Download** 后会校验更新清单签名、文件大小和 SHA-256，下载过程中可以取消。缺少签名清单的版本仅提供发布页入口。
+
+确认安装前请保存工作、结束传输并退出 MCP 客户端。macOS 应用必须放在 `/Applications`，更新时交换应用包，保留旧版在同目录的隐藏文件夹 `.terust-update-*` 中，随后重启。Windows 需要完成当前用户安装向导。Ubuntu 需在桌面软件安装器中确认并重新打开 Terust。桌面没有 DEB 处理程序时，按[手动安装步骤](release.md#windows-与-ubuntu)使用 apt。
+
 ### 在 macOS 从源码构建（可选）
 
 [Windows](../README.zh-CN.md#windows) 和 [Linux](../README.zh-CN.md#linux) 请参阅对应的构建说明。Apple Silicon Mac 使用 Rust 1.100.0 和 Xcode Command Line Tools。GPUI 在运行时编译 Metal 着色器。只有部署同步服务或执行部分开发检查时才需要 Node.js。

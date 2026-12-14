@@ -13,6 +13,7 @@ mod sync;
 mod terminal;
 mod theme;
 mod ui;
+mod update;
 mod workspace;
 use anyhow::Result;
 use gpui::*;
@@ -78,6 +79,7 @@ fn main() -> Result<()> {
         });
         cx.on_action(|_: &Quit, cx| cx.quit());
         menus::install(cx);
+        update::start(cx);
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
                 cx.quit();

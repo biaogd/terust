@@ -55,6 +55,16 @@ pub(crate) struct Workspace {
 }
 
 impl Workspace {
+    pub(crate) fn update_activity(&self, cx: &App) -> [bool; 3] {
+        [
+            self.tabs.iter().any(|(_, t)| t.read(cx).has_live_session()),
+            self.sftp
+                .as_ref()
+                .is_some_and(|page| page.read(cx).transferring()),
+            self.hosts.read(cx).has_forwarding(cx),
+        ]
+    }
+
     // A connected session owns the frame around its terminal. Connection
     // forms, Vaults and SFTP still use the application's appearance.
     fn session_colors(&self, cx: &App) -> (&'static crate::theme::Palette, u32) {

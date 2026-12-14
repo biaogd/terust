@@ -80,6 +80,17 @@ pub(super) struct Transfers {
 }
 
 impl Transfers {
+    pub(super) fn busy(&self) -> bool {
+        !self.pending_batch.is_empty()
+            || self.checking.is_some()
+            || self.conflict.is_some()
+            || self.retry_after_connect.is_some()
+            || self
+                .jobs
+                .iter()
+                .any(|j| matches!(j.state, JobState::Pending | JobState::Running))
+    }
+
     pub(super) fn new(executor: &tokio::runtime::Handle) -> Self {
         Self {
             worker: TransferQueue::new(executor),

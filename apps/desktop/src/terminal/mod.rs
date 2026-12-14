@@ -284,6 +284,10 @@ impl Terminal {
         self.screen.selection()
     }
 
+    pub(crate) fn has_live_session(&self) -> bool {
+        !matches!(self.state, State::Closed(_))
+    }
+
     pub(crate) fn is_active(&self) -> bool {
         matches!(self.state, State::Active) && self.prompt.is_none()
     }
