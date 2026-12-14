@@ -167,8 +167,19 @@ fn group_changes_cannot_redirect_local_only_credentials() -> Result<()> {
 fn sync_two_devices_with_worker() -> Result<()> {
     let url = std::env::var("TERUST_TEST_INVITATION")?;
     assert!(url.starts_with("http://127.0.0.1:"));
-    let a = Vault::open(Path::new(":memory:"))?;
-    let b = Vault::open(Path::new(":memory:"))?;
+    // Linux CI has a disposable Secret Service. Also exercise the persisted
+    // identity and local encryption key after pairing, without a real vault.
+    let disk = std::env::var("TERUST_TEST_DISK_SYNC").as_deref() == Ok("1");
+    let dir = tempfile::tempdir()?;
+    let open = |name: &str| {
+        if disk {
+            Vault::open(&dir.path().join(name))
+        } else {
+            Vault::open(Path::new(":memory:"))
+        }
+    };
+    let a = open("owner.db")?;
+    let b = open("guest.db")?;
     demo(&a)?;
     let mut owner = Engine::default();
     let recovery = owner
@@ -205,6 +216,15 @@ fn sync_two_devices_with_worker() -> Result<()> {
     assert!(b.hosts()?.is_empty());
     guest.run(&b, Action::Confirm)?;
     assert!(a.snapshot(true)? == b.snapshot(true)?);
+    let b = if disk {
+        drop(b);
+        let reopened = open("guest.db")?;
+        assert!(Engine::default().status(&reopened)?.connected);
+        assert!(a.snapshot(true)? == reopened.snapshot(true)?);
+        reopened
+    } else {
+        b
+    };
     let mut guest = Engine::default();
     let ha = a.hosts()?.pop().unwrap();
     let hb = b.hosts()?.pop().unwrap();

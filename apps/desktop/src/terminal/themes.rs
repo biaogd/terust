@@ -163,6 +163,10 @@ const PREFERRED_FONTS: &[&str] = &[
     "Courier New",
     "Courier",
     "Ubuntu Mono",
+    #[cfg(target_os = "linux")]
+    "Liberation Mono",
+    #[cfg(target_os = "linux")]
+    "Noto Sans Mono",
     "Inconsolata",
     "DejaVu Sans Mono",
     "Anonymous Pro",
@@ -194,20 +198,33 @@ pub(crate) fn available_fonts(cx: &App) -> Vec<String> {
         .map(|name| (*name).to_owned())
         .collect();
     if fonts.is_empty() {
-        fonts.push("Menlo".to_owned());
+        fonts.push(MONO_FALLBACKS[0].to_owned());
     }
     fonts
 }
 
+#[cfg(target_os = "linux")]
+const MONO_FALLBACKS: &[&str] = &[
+    "DejaVu Sans Mono",
+    "Liberation Mono",
+    "Ubuntu Mono",
+    "Noto Sans Mono",
+];
+#[cfg(not(target_os = "linux"))]
+const MONO_FALLBACKS: &[&str] = &["Menlo", "Monaco", "PT Mono", "Courier New", "Courier"];
+
 pub(crate) fn resolve_font_family(requested: &str, cx: &App) -> String {
-    let installed = cx.text_system().all_font_names();
+    resolve_installed(requested, &cx.text_system().all_font_names())
+}
+
+fn resolve_installed(requested: &str, installed: &[String]) -> String {
     if let Some(exact) = installed
         .iter()
         .find(|name| name.eq_ignore_ascii_case(requested))
     {
         return exact.clone();
     }
-    for fallback in ["Menlo", "Monaco", "PT Mono", "Courier New", "Courier"] {
+    for fallback in MONO_FALLBACKS {
         if let Some(found) = installed
             .iter()
             .find(|name| name.eq_ignore_ascii_case(fallback))
@@ -215,13 +232,23 @@ pub(crate) fn resolve_font_family(requested: &str, cx: &App) -> String {
             return found.clone();
         }
     }
-    "Menlo".to_owned()
+    MONO_FALLBACKS[0].to_owned()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use terust_model::TerminalSettings;
+
+    #[test]
+    fn unavailable_fonts_use_an_installed_platform_monospace() {
+        let installed = [MONO_FALLBACKS[1].to_owned(), "Fira Code".to_owned()];
+        assert_eq!(
+            resolve_installed("unavailable", &installed),
+            MONO_FALLBACKS[1]
+        );
+        assert_eq!(resolve_installed("fira code", &installed), "Fira Code");
+    }
 
     #[test]
     fn legacy_names_resolve_without_shadowing_new_themes() {

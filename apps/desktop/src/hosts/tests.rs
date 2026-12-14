@@ -290,7 +290,7 @@ fn keychain_import_can_be_cancelled_and_the_saved_key_can_be_bound(cx: &mut Test
     assert!(label.bottom() < private.top() && private.bottom() < public.top());
     assert!(public.bottom() < cert.top() && cert.bottom() < drop.top());
     assert!(drop.bottom() < choose.top());
-    w.simulate_keystrokes("cmd-v");
+    w.simulate_keystrokes("secondary-v");
     w.run_until_parked();
     assert!(w.debug_bounds("key-private-error").is_some());
     assert!(vault.keys().unwrap().is_empty());
@@ -300,7 +300,7 @@ fn keychain_import_can_be_cancelled_and_the_saved_key_can_be_bound(cx: &mut Test
 
     w.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string(key.to_string())));
     click(w, "new-key");
-    w.simulate_keystrokes("cmd-v");
+    w.simulate_keystrokes("secondary-v");
     w.run_until_parked();
     assert!(w.update(|_, cx| {
         matches!(
@@ -314,7 +314,7 @@ fn keychain_import_can_be_cancelled_and_the_saved_key_can_be_bound(cx: &mut Test
     assert!(vault.keys().unwrap().is_empty());
 
     click(w, "new-key");
-    w.simulate_keystrokes("cmd-v");
+    w.simulate_keystrokes("secondary-v");
     w.run_until_parked();
     click(w, "key-label");
     w.simulate_input("Shared key");
@@ -434,7 +434,7 @@ fn keychain_edit_preserves_empty_public_key_and_guards_incomplete_changes(cx: &m
     });
 
     click(w, "key-label");
-    w.simulate_keystrokes("cmd-a backspace");
+    w.simulate_keystrokes("secondary-a backspace");
     w.executor().advance_clock(Duration::from_secs(1));
     w.run_until_parked();
     assert_eq!(vault.key_details(id).unwrap().label, "Pasted");
@@ -450,7 +450,7 @@ fn keychain_edit_preserves_empty_public_key_and_guards_incomplete_changes(cx: &m
     assert!(saved.public_key.is_empty());
     assert_eq!(saved.certificate, "fixture");
     click(w, "key-private-input");
-    w.simulate_keystrokes("cmd-a backspace");
+    w.simulate_keystrokes("secondary-a backspace");
     w.run_until_parked();
     assert_eq!(
         w.debug_bounds("key-private-input").unwrap().size.height,
@@ -464,7 +464,7 @@ fn keychain_edit_preserves_empty_public_key_and_guards_incomplete_changes(cx: &m
     w.simulate_keystrokes("e");
     w.run_until_parked();
     assert!(w.debug_bounds("key-certificate-input").is_some());
-    w.simulate_keystrokes("cmd-a");
+    w.simulate_keystrokes("secondary-a");
     w.simulate_input("incomplete");
     click(w, "new-key");
     click(w, "dismiss-confirmation");
@@ -511,7 +511,7 @@ fn keychain_edit_flushes_pending_fields_on_navigation(cx: &mut TestAppContext) {
     w.simulate_keystrokes("e");
     w.run_until_parked();
     click(w, "key-public-preview");
-    w.simulate_keystrokes("cmd-a backspace escape");
+    w.simulate_keystrokes("secondary-a backspace escape");
     w.run_until_parked();
     assert!(vault.key_details(id).unwrap().public_key.is_empty());
     assert!(w.update(|_, cx| page.read(cx).key_draft.is_none()));
@@ -560,14 +560,14 @@ fn keychain_generates_filters_renames_and_removes_the_selected_key(cx: &mut Test
     w.simulate_input("absent");
     w.run_until_parked();
     assert_eq!(w.update(|_, cx| page.read(cx).visible_keys(cx).count()), 0);
-    w.simulate_keystrokes("cmd-a");
+    w.simulate_keystrokes("secondary-a");
     w.simulate_input("shared");
     w.run_until_parked();
     click(w, "saved-key-2");
     w.simulate_keystrokes("e");
     w.run_until_parked();
     click(w, "key-label");
-    w.simulate_keystrokes("cmd-a");
+    w.simulate_keystrokes("secondary-a");
     w.simulate_input("Renamed shared key");
     click(w, "close-key-drawer");
     let keys = vault.keys().unwrap();
@@ -1271,7 +1271,7 @@ fn invalid_address_can_be_corrected_or_discarded_without_losing_a_saved_host(
         click(cx, "host-1");
         cx.simulate_keystrokes("e");
         click(cx, "host-address");
-        cx.simulate_keystrokes("cmd-a backspace");
+        cx.simulate_keystrokes("secondary-a backspace");
     };
     clear_address(cx);
     for action in ["editor-connect", "close-editor"] {
@@ -1343,10 +1343,10 @@ fn ssh_drawer_edits_ports_and_switches_credentials(cx: &mut TestAppContext) {
         w.run_until_parked();
     };
     for (keys, expected, port) in [
-        ("cmd-a backspace a b c", "", 22),
-        ("cmd-a 6 5 5 3 6", "6553", 6553),
-        ("cmd-a 0", "0", 0),
-        ("cmd-a 2 2 2 7", "2227", 2227),
+        ("secondary-a backspace a b c", "", 22),
+        ("secondary-a 6 5 5 3 6", "6553", 6553),
+        ("secondary-a 0", "0", 0),
+        ("secondary-a 2 2 2 7", "2227", 2227),
     ] {
         edit(w);
         click(w, "host-port");
@@ -1639,7 +1639,7 @@ fn telnet_encoding_filters_and_restores_its_collapsed_row(cx: &mut TestAppContex
     w.simulate_keystrokes("enter");
     assert_eq!(saved(), "windows-874");
     click(w, "telnet-encoding");
-    w.simulate_keystrokes("cmd-a");
+    w.simulate_keystrokes("secondary-a");
     w.simulate_input("utf");
     w.simulate_keystrokes("enter");
     assert_eq!(saved(), "UTF-8");
@@ -2126,7 +2126,7 @@ fn filtered_edit_restores_results_focus_and_retains_query(cx: &mut TestAppContex
     cx.run_until_parked();
     assert!(cx.debug_bounds("no-results").is_some());
     cx.update(|w, cx| assert!(page.read(cx).search.focus_handle(cx).is_focused(w)));
-    cx.simulate_keystrokes("cmd-a backspace");
+    cx.simulate_keystrokes("secondary-a backspace");
     cx.simulate_input("Beacon");
     cx.run_until_parked();
     click(cx, "host-1");
@@ -2141,7 +2141,7 @@ fn filtered_edit_restores_results_focus_and_retains_query(cx: &mut TestAppContex
     cx.simulate_keystrokes("escape");
     cx.update(|_, cx| assert!(page.read(cx).editor.is_some()));
     click(cx, "host-label");
-    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_keystrokes("secondary-a");
     cx.simulate_input("Beacon updated");
     click(cx, "close-editor");
     cx.update(|w, cx| {
@@ -2222,7 +2222,7 @@ fn group_drawer_creates_nests_renames_navigates_and_removes_groups(cx: &mut Test
 
     // 4. Edit current group via breadcrumb pencil: rename Prod -> Production and clear parent.
     click(w, "edit-current-group");
-    w.simulate_keystrokes("cmd-a");
+    w.simulate_keystrokes("secondary-a");
     w.simulate_input("Production");
     click(w, "group-parent-clear");
     click(w, "close-group");

@@ -694,7 +694,11 @@ impl Render for Panel {
                 card()
                     .debug_selector(|| "sync-setup".into())
                     .child(p.heading("Personal Vault"))
-                    .child(note("Paste a setup invitation to create a Vault, or an approval or recovery code to connect this Mac."))
+                    .child(note(if cfg!(target_os = "linux") {
+                        "Paste a setup invitation to create a Vault, or an approval or recovery code to connect this device."
+                    } else {
+                        "Paste a setup invitation to create a Vault, or an approval or recovery code to connect this Mac."
+                    }))
                     .child(Input::new(&self.input))
                     .child(check)
                     .child(note("Syncing keys includes managed private keys and saved SSH and Telnet passwords. Snippets always sync and may contain secrets."))

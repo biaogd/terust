@@ -166,6 +166,8 @@ impl Workspace {
         let bounds = Bounds::centered(None, size(px(1100.), px(680.)), cx);
         let window = cx.open_window(
             WindowOptions {
+                #[cfg(target_os = "linux")]
+                app_id: Some("dev.terust.desktop".into()),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(720.), px(460.))),
                 titlebar: Some(TitlebarOptions {

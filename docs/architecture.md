@@ -115,5 +115,6 @@ Keychain 的 ED25519 生成、私钥校验和 OpenSSH 公钥导出由 `terust-ss
 
 - [存储兼容测试](../crates/vault/tests/compatibility.rs)覆盖旧库升级、并发首次信任与未知版本。
 - [终端回放测试](../crates/terminal/tests/replay.rs)覆盖分段 UTF-8、宽字符、SGR、备用屏幕、设备应答、选择和输入模式。
-- [macOS 会话集成测试](../apps/desktop/tests/macos_sessions.rs)从公共 API 连接真实 PTY、临时 OpenSSH 和独立认证服务，检查密码、keyboard-interactive 多轮问答、重试、取消、窗口尺寸、输出和退出码。
+- [macOS 与 Linux 会话集成测试](../apps/desktop/tests/macos_sessions.rs)从公共 API 连接真实 PTY、临时 OpenSSH 和独立认证服务，检查密码、keyboard-interactive 多轮问答、重试、取消、窗口尺寸、输出和退出码。
+- [Linux 测试脚本](../scripts/test-linux.sh)在无显示环境检查 CLI 分流和桌面启动保护，在 Xvfb 中启动桌面，使用独立 D-Bus 会话与临时密钥环验证磁盘库重开、SSH 凭据和本地 Worker 双设备同步。
 - [工作区测试](../apps/desktop/src/workspace/tests.rs)通过 GPUI 窗口控件打开多个会话，检查关闭后台标签后的活动会话。

@@ -72,13 +72,9 @@ jobs:
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --no-self-update
           PATH="$RUNNER_TEMP/bin:$PATH" RUSTUP_TOOLCHAIN="$RUST_TOOLCHAIN" node scripts/check-dependencies.mjs
 
-  platform:
+  windows-core:
     if: github.event_name != 'schedule'
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-2025]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-2025
     timeout-minutes: 30
     defaults:
       run:
@@ -95,23 +91,37 @@ jobs:
         run: |
           packages=(-p terust-platform -p terust-model -p terust-session -p terust-terminal
                     -p terust-pty -p terust-import -p terust-vault -p terust-sync)
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            packages+=(-p terust-ssh -p terust-automation -p terust-mcp)
-          fi
           cargo clippy --locked "${packages[@]}" --all-targets -- -D warnings
           cargo test --locked "${packages[@]}" --no-fail-fast -- --test-threads=1
-      - name: Reopen a disk vault with a disposable Secret Service
-        if: runner.os == 'Linux'
+
+  linux:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install Ubuntu desktop and test dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends dbus-daemon gnome-keyring
-          export XDG_DATA_HOME XDG_RUNTIME_DIR
-          XDG_DATA_HOME=$(mktemp -d)
-          XDG_RUNTIME_DIR=$(mktemp -d)
-          dbus-run-session -- bash -eu -o pipefail <<'SH'
-          openssl rand -hex 32 | gnome-keyring-daemon --unlock --components=secrets
-          cargo test --locked -p terust-vault --lib -- --ignored --exact logs::tests::encrypted_logs_reopen_with_the_same_device_key
-          SH
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config cmake \
+            libfontconfig1-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libssl-dev \
+            libvulkan-dev mesa-vulkan-drivers fonts-dejavu-core fonts-noto-cjk \
+            xvfb xauth openbox x11-utils xdotool imagemagick \
+            dbus-daemon gnome-keyring openssh-client openssh-server libdigest-sha-perl vim
+          sudo install -d -m 0755 /run/sshd
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy --no-self-update
+          rustup override set "$RUST_TOOLCHAIN"
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo build --locked -p terust
+      - run: npm ci --prefix sync-server/cloudflare --ignore-scripts --no-audit
+      - name: Test Linux desktop, sessions and two-device sync with an isolated keyring
+        run: bash scripts/test-linux.sh
 
   desktop:
     if: github.event_name != 'schedule'

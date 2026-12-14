@@ -1,4 +1,4 @@
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 #[path = "support/openssh.rs"]
 mod openssh;
 use anyhow::{Context, Result};
@@ -102,7 +102,9 @@ impl TestClient {
         Ok(v["structuredContent"].clone())
     }
 }
+#[cfg(target_os = "macos")]
 struct Cleanup(String);
+#[cfg(target_os = "macos")]
 impl Drop for Cleanup {
     fn drop(&mut self) {
         let _ = security_framework::passwords::delete_generic_password(
@@ -113,6 +115,7 @@ impl Drop for Cleanup {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg_attr(target_os = "linux", ignore = "requires a disposable Secret Service")]
 async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("vault.sqlite3");
@@ -147,6 +150,7 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
     vault.trust(&profile.target.endpoint, &pin)?;
     let config_path = dir.path().join("config.toml");
     let client = terust_mcp::config::CodexPlan::automatic(&config_path, &vault)?.apply(&vault)?;
+    #[cfg(target_os = "macos")]
     let _cleanup = Cleanup(rusqlite::Connection::open(&path)?.query_row(
         "SELECT account FROM vault_key",
         [],

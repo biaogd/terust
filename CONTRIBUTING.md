@@ -2,11 +2,11 @@
 
 # Contributing
 
-Start with a small, reproducible change. For bugs, include your macOS version, CPU architecture, Terust revision, the steps you took and the expected and observed results. For a new workflow, describe the problem and the proposed interaction before starting a large change. Follow [Security](SECURITY.md) for private reports.
+Start with a small, reproducible change. For bugs, include your operating system version, CPU architecture, Terust revision, the steps you took and the expected and observed results. For a new workflow, describe the problem and the proposed interaction before starting a large change. Follow [Security](SECURITY.md) for private reports.
 
 ## Set up a checkout
 
-Use Apple Silicon macOS with Xcode Command Line Tools and Rust 1.100.0. Node.js 24 and npm are needed for Worker tests. Run commands from the checkout root. The first command opens a separate test vault.
+Use Rust 1.100.0 with Xcode Command Line Tools on Apple Silicon macOS or follow the [Linux build instructions](README.md#linux). Node.js 24 and npm are needed for Worker tests. Run commands from the checkout root. The first command opens a separate test vault.
 
 ```sh
 TERUST_DATA_DIR="$(mktemp -d)" cargo run --locked -p terust
@@ -29,13 +29,21 @@ The repository's architecture notes in `docs/architecture.md` are in Chinese. Ke
 
 ## Platform checks
 
-The desktop release currently targets Apple Silicon macOS. On Windows and Linux, run the shared library tests in the CI workflow at `.github/workflows/ci.yml`. The Windows job exercises the user-scoped DPAPI store. The Linux job also tests SSH, automation and MCP, then starts an isolated D-Bus session and an unlocked disposable GNOME keyring for the disk vault test. Run that test only with a disposable collection. A missing keyring must leave the vault unpaired.
+The desktop release currently targets Apple Silicon macOS. On Windows, run the shared library tests in `.github/workflows/ci.yml`, including the user-scoped DPAPI tests.
+
+On Ubuntu 24.04, install the additional test dependencies from the Linux job in that workflow in a disposable environment. Run as an ordinary user with access to `/usr/sbin/sshd`. The tests start their own loopback listeners. The script runs the workspace tests, launches the desktop in Xvfb and uses an isolated D-Bus session and temporary GNOME keyring to exercise credentials and two-device sync on disk.
+
+```sh
+cargo build --locked -p terust
+npm ci --prefix sync-server/cloudflare --ignore-scripts
+bash scripts/test-linux.sh
+```
 
 Keep the invitation paths in `sync-server/cloudflare/setup-path.mjs` and `crates/platform/src/paths.rs` aligned. Run `node --test scripts/release.test.mjs` and `cargo test --locked -p terust-platform -p terust-vault` when changing them.
 
 ## Verify a change
 
-See the [release guide](docs/release.md) for tag checks, DMG packaging, signing and draft review.
+For macOS, run the following checks. See the [release guide](docs/release.md) for tag checks, DMG packaging, signing and draft review.
 
 ```sh
 cargo fmt --all -- --check
@@ -61,11 +69,11 @@ Local builds have no default update feed. A maintainer can set `TERUST_UPDATE_UR
 
 版本标签、DMG 构建、签名和草稿审核见[发布指南](docs/release.md#安装与校验)。
 
-从一个可复现的问题开始。请写明 macOS 版本、处理器架构、Terust 版本或提交号、操作步骤、预期与实际结果。较大的交互调整建议先说明使用场景。安全问题请按[安全说明](SECURITY.md#安全说明)私下报告。
+从一个可复现的问题开始。请写明操作系统版本、处理器架构、Terust 版本或提交号、操作步骤、预期与实际结果。较大的交互调整建议先说明使用场景。安全问题请按[安全说明](SECURITY.md#安全说明)私下报告。
 
-1. 在 Apple Silicon Mac 上安装 Xcode Command Line Tools 和 Rust 1.100.0。执行[试用命令](#set-up-a-checkout)创建独立 Vault。这个变量不会隔离其他应用的 MCP 配置、SSH 文件或终端历史。
+1. 在 Apple Silicon Mac 上安装 Xcode Command Line Tools 和 Rust 1.100.0，或按 [Linux 构建步骤](README.zh-CN.md#linux)准备环境。执行[试用命令](#set-up-a-checkout)创建独立 Vault。这个变量不会隔离其他应用的 MCP 配置、SSH 文件或终端历史。
 2. 根据源码中的 `docs/architecture.md` 选择相应的 crate。存储变更用旧 Vault 样本验证，会话事件变更同时检查 PTY、SSH 和桌面消费者。为修复补充回归测试。
-3. 退出试用版后依次执行[验证命令](#verify-a-change)。同步测试使用 Node.js 24、npm、临时 Worker 和 D1，不需要真实云账号。依赖变化还要执行[依赖审计](SECURITY.md#依赖审计)并核对许可清单。
+3. 退出试用版后执行 [macOS 验证命令](#verify-a-change)或[其他平台检查](#platform-checks)。Ubuntu 24.04 请在临时环境中按 CI 安装测试依赖，以普通用户运行脚本。脚本使用虚拟显示器、独立密钥环和回环 SSH 服务。同步测试使用 Node.js 24、npm、临时 Worker 和 D1，不需要真实云账号。依赖变化还要执行[依赖审计](SECURITY.md#依赖审计)并核对许可清单。
 4. 提交合并请求时说明影响、测试结果、已知限制及迁移要求。同步更新中英文文档。截图使用虚构数据，检查画面与元数据。不要提交构建产物、第三方产品截图、密钥、邀请或个人配置。
 
 开发版默认没有发布源。维护者可以在构建或启动时设置 `TERUST_UPDATE_URL`，让它指向返回 `{"tag_name":"v0.1.0"}` 等 JSON 的 HTTPS 地址。只有点击 **Check for Update** 时才会检查版本，应用不会自动安装更新。

@@ -2,11 +2,11 @@
 
 # Terust
 
-**macOS 上的 SSH 客户端，支持本地管理主机、自托管同步和 MCP。**
+**支持本地管理主机、自托管同步和 MCP 的 SSH 客户端。提供 macOS 安装包，Linux 实验版可从源码构建。**
 
 [English](README.md) · 简体中文 · [桌面使用指南](docs/guide.zh-CN.md) · [同步部署](docs/sync-design.md) · [MCP 接入](docs/mcp.md)
 
-在同一个窗口里打开终端、通过 SFTP 传文件、配置端口转发。主机资料默认保存在这台 Mac 上。无需注册账号，也无需部署同步服务就能使用桌面功能。跨设备同步和 Agent 访问默认关闭。
+在同一个窗口里打开终端、通过 SFTP 传文件、配置端口转发。主机资料默认保存在本机。无需注册账号，也无需部署同步服务就能使用桌面功能。跨设备同步和 Agent 访问默认关闭。
 
 ![两个 SSH 标签页，终端显示服务健康检查，右侧是常用命令](docs/screenshots/terminal.jpg)
 
@@ -17,6 +17,8 @@
 前往 [Terust v0.1.0](https://github.com/biaogd/terust/releases/tag/v0.1.0) 下载 Apple Silicon 版 DMG 和 `SHA256SUMS`，打开镜像前请按[安装与校验步骤](docs/release.md#安装与校验)核对文件。此预览版采用临时签名，未经 Apple 公证。如果 macOS 阻止打开，可按下方步骤从源码构建。
 
 ## 从源码运行
+
+### macOS
 
 **开发版 · 已在 Apple Silicon 验证 · Rust 1.100.0 和 Xcode Command Line Tools**
 
@@ -37,6 +39,21 @@ open target/release/Terust.app
 
 [安装、数据位置与升级](docs/guide.zh-CN.md#安装与升级) · [更新记录](CHANGELOG.md)
 
+### Linux
+
+Ubuntu 24.04 x86_64 需要 Rust 1.100.0、X11 或 Wayland 桌面会话及可用的 Vulkan 驱动。安装以下依赖后，在仓库根目录用普通用户启动 Terust。
+
+```sh
+sudo apt-get install build-essential pkg-config cmake libfontconfig1-dev libxkbcommon-x11-dev \
+  libwayland-dev libx11-xcb-dev libssl-dev libvulkan-dev mesa-vulkan-drivers \
+  fonts-dejavu-core fonts-noto-cjk gnome-keyring
+cargo run --locked -p terust
+```
+
+从 Hosts 工具栏点 **Terminal** 打开本地终端。默认快捷键方案里的 ⌘ 在 Linux 上对应 Super 键。如果桌面环境没有拦截，按 **Super+,** 可打开设置。请使用带输入设备的图形桌面会话。未提供输入席位（`wl_seat`）的无头 Wayland 环境可能导致 GPUI 启动时崩溃。
+
+保存凭据或配对同步前，请先解锁 Secret Service 的默认密钥环。Vault 存放在 `$XDG_DATA_HOME/terust`，通常为 `~/.local/share/terust`。换设备时请通过同步配对，单独复制数据库不包含设备密钥。Linux 安装包和平台默认快捷键适配仍在计划中。
+
 ## 日常操作
 
 | [主机管理](docs/guide.zh-CN.md#连接服务器) | [端口转发](docs/guide.zh-CN.md#端口转发) |
@@ -51,7 +68,7 @@ open target/release/Terust.app
 
 ## 可选功能
 
-**[多台 Mac 同步](docs/sync-design.md)** 使用自己部署的 Cloudflare Worker 和 D1，每个实例服务一个人的 Vault。客户端在上传前加密数据，默认不包含已保存的口令和托管密钥。恢复码和备份请分开保管。
+**[多设备同步](docs/sync-design.md)** 使用自己部署的 Cloudflare Worker 和 D1，每个实例服务一个人的 Vault。客户端在上传前加密数据，默认不包含已保存的口令和托管密钥。恢复码和备份请分开保管。
 
 **[接入 Agent](docs/mcp.md)** 使用本机 MCP 进程。打开 **Settings → MCP → Connect Codex**，或手动配置其他 stdio 客户端。新客户端默认没有主机权限。可以在桌面逐次审批命令，在 **Agent Activity** 查看执行结果。
 

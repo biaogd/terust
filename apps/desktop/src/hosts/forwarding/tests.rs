@@ -219,7 +219,7 @@ fn local_autosave_edit_discard_and_reopen(cx: &mut TestAppContext) {
             "9999"
         )
     });
-    w.simulate_keystrokes("cmd-a");
+    w.simulate_keystrokes("secondary-a");
     w.simulate_input("15432");
     click(w, "forward-host");
     let compact_width = w.debug_bounds("forward-host-search").unwrap().size.width;

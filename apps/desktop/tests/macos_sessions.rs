@@ -1,4 +1,4 @@
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 //! Contract tests against the system shell and an isolated OpenSSH server.
 #[path = "support/auth_server.rs"]
 mod auth_server;
@@ -118,6 +118,7 @@ async fn dropping_connection_attempt_cancels_pending_trust() -> Result<()> {
 }
 
 #[tokio::test]
+#[cfg_attr(target_os = "linux", ignore = "requires a disposable Secret Service")]
 async fn encrypted_managed_key_authenticates_two_hosts_after_reopening_vault() -> Result<()> {
     use auth_server::{AuthServer, COMBINED_GREETING, USER, VERIFICATION_CODE};
 
@@ -224,6 +225,7 @@ async fn encrypted_managed_key_authenticates_two_hosts_after_reopening_vault() -
 }
 
 #[tokio::test]
+#[cfg_attr(target_os = "linux", ignore = "requires a disposable Secret Service")]
 async fn keychain_generated_and_imported_keys_authenticate_with_openssh() -> Result<()> {
     use terust_ssh::{generate_ed25519_key, openssh_public_key, validate_private_key};
 
@@ -323,6 +325,7 @@ async fn keychain_generated_and_imported_keys_authenticate_with_openssh() -> Res
 }
 
 #[tokio::test]
+#[cfg_attr(target_os = "linux", ignore = "requires a disposable Secret Service")]
 async fn password_login_recovers_after_replacing_a_rejected_saved_password() -> Result<()> {
     use auth_server::{AuthServer, GREETING, PASSWORD, USER};
     let server = AuthServer::start().await?;

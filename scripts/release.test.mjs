@@ -49,7 +49,8 @@ test("previews follow unstaged moves without masking missing files in tag builds
 test("source archive has no implicit inclusion of private or generated files", () => {
   for (const file of ["Cargo.lock", "apps/desktop/src/main.rs", "crates/vault/migrations/026_recent_connections.sql",
     "docs/screenshots/terminal.jpg", "sync-server/cloudflare/wrangler.jsonc", "releases/v0.1.0.md",
-    ".github/workflows/release.yml", "scripts/release.test.mjs"]) {
+    ".github/workflows/release.yml", "scripts/release.test.mjs", "scripts/test-linux.sh",
+    "crates/xattr-compat/Cargo.toml", "crates/xattr-compat/src/lib.rs"]) {
     assert.ok(sourceFile(file), file);
   }
   for (const file of [".git/config", ".env", "Setup.txt", "id_ed25519", "certificate.p12", "keys/AuthKey.p8",

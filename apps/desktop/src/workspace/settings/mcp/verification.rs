@@ -2,7 +2,7 @@ use super::*;
 use crate::hosts::KnownHostsChanged;
 use terust_session::HostKey;
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 mod tests;
 
 fn verification_details(key: &HostKey, synced: Option<&str>) -> (String, bool) {

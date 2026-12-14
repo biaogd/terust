@@ -44,3 +44,8 @@ tempfile = "3"
 
 [profile.dev]
 debug = 0
+
+[patch.crates-io]
+# zed-async-tar 0.5.0-zed requests xattr 0.2, which needs the removed Linux
+# libc::ENOATTR alias. Remove this adapter when GPUI updates its tar reader.
+xattr = { path = "crates/xattr-compat" }

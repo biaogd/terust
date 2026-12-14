@@ -19,6 +19,8 @@ The table lists **897 external Rust package versions** resolved from `Cargo.lock
 
 ## Binary distribution
 
+GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux constant removed from `libc`. The local GPL-licensed package `crates/xattr-compat` provides its single required API by re-exporting `xattr::set` from the registry version listed below. No upstream source is vendored.
+
 [Release packaging](docs/release.md) includes the application license, a target-specific THIRD-PARTY-NOTICES.txt file and matching project and dependency source archives. The notices use cargo-about and supplemental upstream files. Standard license text may be substituted where a crate omits a license file. Check upstream attribution, bundled native code and data before publication, including root certificates, Unicode data, SQLite and cryptography. Refresh this inventory whenever the lockfile changes.
 
 | Crate | Version | Upstream license expression |
@@ -878,7 +880,7 @@ The table lists **897 external Rust package versions** resolved from `Cargo.lock
 | [x11rb](https://crates.io/crates/x11rb/0.13.2) | 0.13.2 | `MIT OR Apache-2.0` |
 | [x11rb-protocol](https://crates.io/crates/x11rb-protocol/0.13.2) | 0.13.2 | `MIT OR Apache-2.0` |
 | [x25519-dalek](https://crates.io/crates/x25519-dalek/3.0.0) | 3.0.0 | `BSD-3-Clause` |
-| [xattr](https://crates.io/crates/xattr/0.2.3) | 0.2.3 | `MIT/Apache-2.0` |
+| [xattr](https://crates.io/crates/xattr/1.7.0) | 1.7.0 | `MIT OR Apache-2.0` |
 | [xcb](https://crates.io/crates/xcb/1.7.1) | 1.7.1 | `MIT` |
 | [xcursor](https://crates.io/crates/xcursor/0.3.12) | 0.3.12 | `MIT` |
 | [xim-ctext](https://crates.io/crates/xim-ctext/0.3.0) | 0.3.0 | `MIT` |

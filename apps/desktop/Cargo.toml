@@ -46,4 +46,6 @@ tokio = { workspace = true, features = ["io-util", "test-util", "process"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 security-framework = "3"
+
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dev-dependencies]
 rusqlite.workspace = true

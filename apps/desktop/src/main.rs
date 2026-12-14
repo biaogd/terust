@@ -2,7 +2,7 @@ mod agents;
 mod hosts;
 mod icons;
 mod menus;
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 #[path = "../tests/support/openssh.rs"]
 mod openssh;
 mod preferences;
@@ -38,6 +38,13 @@ fn main() -> Result<()> {
         runtime.shutdown_timeout(std::time::Duration::from_secs(1));
         return result;
     }
+    // A headless GPUI platform has no windows. Reject a desktop launch before
+    // locking or migrating a vault, while keeping CLI and MCP usable over SSH.
+    #[cfg(target_os = "linux")]
+    anyhow::ensure!(
+        gpui::guess_compositor() != "Headless",
+        "Terust Desktop needs a Wayland or X11 display."
+    );
     #[cfg(target_os = "macos")]
     menus::prepare();
     let database = paths::vault_path()?;
@@ -92,6 +99,8 @@ fn open_window(
     cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
+            #[cfg(target_os = "linux")]
+            app_id: Some("dev.terust.desktop".into()),
             window_min_size: Some(size(px(740.), px(510.))),
             titlebar: Some(TitlebarOptions {
                 title: Some("Terust".into()),

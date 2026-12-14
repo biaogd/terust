@@ -2,11 +2,11 @@
 
 # Terust
 
-**An SSH client for macOS with a local vault, self-hosted sync and built-in MCP.**
+**An SSH client with a local vault, self-hosted sync and built-in MCP. Available for macOS, with an experimental Linux build from source.**
 
 English · [简体中文](README.zh-CN.md) · [Desktop guide](docs/guide.md) · [Sync](docs/sync.md) · [MCP](docs/mcp.en.md)
 
-Open a terminal, move files over SFTP and forward ports from one window. Terust stores your connections on your Mac. You can use it without an account or a server of your own. Sync and agent access start off.
+Open a terminal, move files over SFTP and forward ports from one window. Terust stores your connections locally. You can use it without an account or a server of your own. Sync and agent access start off.
 
 ![Two SSH tabs with a service health check and saved snippets alongside the terminal](docs/screenshots/terminal.jpg)
 
@@ -17,6 +17,8 @@ Open a terminal, move files over SFTP and forward ports from one window. Terust 
 Download the Apple Silicon DMG and `SHA256SUMS` from [Terust v0.1.0](https://github.com/biaogd/terust/releases/tag/v0.1.0). Follow the [installation checklist](docs/release.md#install-and-verify) before opening the image. This preview uses an ad hoc signature and has no Apple notarization. If macOS blocks it, you can build from source below.
 
 ## Run from source
+
+### macOS
 
 **Development build · Tested on Apple Silicon · Rust 1.100.0 and Xcode Command Line Tools**
 
@@ -37,6 +39,21 @@ open target/release/Terust.app
 
 [Installation, data location and upgrades](docs/guide.md#installation-and-upgrades) · [Changes](CHANGELOG.md)
 
+### Linux
+
+For Ubuntu 24.04 x86_64, use Rust 1.100.0 and a desktop session with X11 or Wayland and a working Vulkan driver. Install the dependencies below and run Terust as your regular user from the repository root.
+
+```sh
+sudo apt-get install build-essential pkg-config cmake libfontconfig1-dev libxkbcommon-x11-dev \
+  libwayland-dev libx11-xcb-dev libssl-dev libvulkan-dev mesa-vulkan-drivers \
+  fonts-dejavu-core fonts-noto-cjk gnome-keyring
+cargo run --locked -p terust
+```
+
+Open **Terminal** from the Hosts toolbar. The current default shortcut profile maps ⌘ to the Super key on Linux. **Super+,** opens Settings when the desktop environment passes it through. Use a regular graphical session with input devices. A headless Wayland compositor without an input seat can cause GPUI to abort at startup.
+
+Unlock the default Secret Service collection before saving credentials or pairing sync. Terust stores the vault in `$XDG_DATA_HOME/terust` (normally `~/.local/share/terust`). To move to another device, pair it through sync. The database alone lacks the device key. Linux packages and native shortcut defaults are pending.
+
 ## Working with servers
 
 | [Hosts](docs/guide.md#connect-to-a-server) | [Port forwarding](docs/guide.md#forward-a-port) |
@@ -47,11 +64,11 @@ open target/release/Terust.app
 - **Terminal** — Search scrollback, split sessions, open serial devices and choose from 64 color schemes.
 - **SFTP** — Browse two locations side by side, copy selections and resolve filename conflicts.
 - **[Snippets](docs/guide.md#reuse-commands)** — Keep scripts in packages. Paste into the current tab for review or run on selected hosts.
-- **Logs** — Opt in to encrypted local output, bookmarks and comments. Logs stay on this Mac.
+- **Logs** — Opt in to encrypted local output, bookmarks and comments. Logs stay on this device.
 
 ## Optional integrations
 
-**[Sync your Macs](docs/sync.md)** with one Cloudflare Worker and D1 database per personal vault. The desktop encrypts data before upload. Saved passwords and managed keys are excluded by default. Keep the recovery code separate from your backups.
+**[Sync your devices](docs/sync.md)** with one Cloudflare Worker and D1 database per personal vault. The desktop encrypts data before upload. Saved passwords and managed keys are excluded by default. Keep the recovery code separate from your backups.
 
 **[Connect an agent](docs/mcp.en.md)** through a local MCP process. Use **Settings → MCP → Connect Codex** or configure another stdio client. Each client starts with zero host grants. Review commands in Desktop and inspect results in **Agent Activity**.
 

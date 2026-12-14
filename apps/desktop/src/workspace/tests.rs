@@ -403,12 +403,13 @@ fn mac_menu_routes_commands_to_focused_page_and_terminal(cx: &mut TestAppContext
     panel.update(|_, cx| assert!(crate::preferences::get(cx).bindings.is_empty()));
     panel.simulate_keystrokes("cmd-shift-y");
     panel.run_until_parked();
-    panel.update(|_, cx| {
-        assert_eq!(
-            crate::preferences::get(cx).bindings["Mac/serial"],
-            "cmd-shift-y"
-        )
-    });
+    // GPUI serializes the same platform modifier as Super on Linux.
+    let recorded = if cfg!(target_os = "macos") {
+        "cmd-shift-y"
+    } else {
+        "super-shift-y"
+    };
+    panel.update(|_, cx| assert_eq!(crate::preferences::get(cx).bindings["Mac/serial"], recorded));
     for id in ["SSH ID", "Invite People", "Logs", "SFTP"] {
         click(&mut panel, id);
     }
@@ -455,7 +456,7 @@ fn mac_menu_routes_commands_to_focused_page_and_terminal(cx: &mut TestAppContext
         crate::preferences::install(vault, cx);
         let prefs = crate::preferences::get(cx);
         assert!(!prefs.reconnect && prefs.bell);
-        assert_eq!(prefs.bindings["Mac/serial"], "cmd-shift-y");
+        assert_eq!(prefs.bindings["Mac/serial"], recorded);
     });
 }
 
@@ -942,7 +943,7 @@ fn snippet_target_runs_after_interactive_host_verification(cx: &mut TestAppConte
     assert!(w.debug_bounds("recent-host-0").is_some());
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[gpui::test]
 fn sftp_file_actions_handle_copy_conflicts_and_tab_switches(cx: &mut TestAppContext) {
     use super::sftp::Side;
@@ -1236,7 +1237,7 @@ fn sftp_file_actions_handle_copy_conflicts_and_tab_switches(cx: &mut TestAppCont
     click(w, "sftp-menu-permissions");
     wait(w, "sftp-permissions-dialog");
     click(w, "sftp-permissions-octal");
-    w.simulate_keystrokes("cmd-a");
+    w.simulate_keystrokes("secondary-a");
     w.simulate_input("750");
     click(w, "sftp-permissions-save");
     let remote_upload_dir = remote.join("upload-dir");
@@ -1272,7 +1273,7 @@ fn sftp_file_actions_handle_copy_conflicts_and_tab_switches(cx: &mut TestAppCont
     fs::write(child.join("Small.txt"), "s").unwrap();
     let enter_path = |w: &mut VisualTestContext, selector, text| {
         click(w, selector);
-        w.simulate_keystrokes("cmd-a");
+        w.simulate_keystrokes("secondary-a");
         w.simulate_input(text);
         w.simulate_keystrokes("enter");
         w.run_until_parked();
@@ -1307,7 +1308,7 @@ fn sftp_file_actions_handle_copy_conflicts_and_tab_switches(cx: &mut TestAppCont
     wait_remote(w, Side::Right, &child);
     click(w, "sftp-right-path");
     assert!(w.update(|_, cx| browser.read(cx).has_remote_path_editor()));
-    w.simulate_keystrokes("cmd-a");
+    w.simulate_keystrokes("secondary-a");
     w.simulate_input("discard");
     click(w, "sftp-left-filter");
     assert!(!w.update(|_, cx| browser.read(cx).has_remote_path_editor()));
@@ -1581,7 +1582,7 @@ fn sftp_drag_and_drop_context_menu_permissions_and_shortcuts(cx: &mut TestAppCon
     assert!(w.debug_bounds("sftp-menu-select-all").is_none());
     assert!(w.debug_bounds("sftp-menu-close").is_none());
     click(w, "sftp-menu-rename");
-    w.simulate_keystrokes("cmd-a");
+    w.simulate_keystrokes("secondary-a");
     w.simulate_input("renamed.txt");
     w.simulate_keystrokes("enter");
     wait_until(w, "hello.txt renamed to renamed.txt", &|| {
@@ -1596,7 +1597,7 @@ fn sftp_drag_and_drop_context_menu_permissions_and_shortcuts(cx: &mut TestAppCon
     wait_bounds(w, "sftp-permissions-dialog");
     assert!(w.update(|_, cx| !browser.read(cx).has_context_menu()));
     click(w, "sftp-permissions-octal");
-    w.simulate_keystrokes("cmd-a");
+    w.simulate_keystrokes("secondary-a");
     w.simulate_input("755");
     click(w, "sftp-permissions-save");
     wait_until(w, "renamed.txt permissions updated to 755", &|| {
@@ -1955,7 +1956,7 @@ fn reconnect_reuses_the_active_tab_and_rejects_a_changed_endpoint(cx: &mut TestA
     w.simulate_keystrokes("shift-tab");
     w.update(|w, _| assert!(edit_focus.is_focused(w)));
     click(w, "host-user");
-    w.simulate_keystrokes("cmd-a");
+    w.simulate_keystrokes("secondary-a");
     w.simulate_input("corrected-user");
     click(w, "close-editor");
     w.update(|w, cx| {
