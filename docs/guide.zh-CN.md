@@ -6,7 +6,21 @@
 
 ## 安装与升级
 
-目前验证的平台是 Apple Silicon Mac，使用 Rust 1.100.0 和 Xcode Command Line Tools。GPUI 在运行时编译 Metal 着色器。只有部署同步服务或执行部分开发检查时才需要 Node.js。
+从 [GitHub Releases](https://github.com/biaogd/terust/releases/latest) 选择对应的安装包，打开前请[核对 SHA-256](release.md#安装与校验)。Windows 和 Ubuntu 安装包未签名，macOS 应用采用临时签名，未经 Apple 公证。
+
+| 平台 | 安装方式 | 默认 Vault 目录 |
+| --- | --- | --- |
+| macOS · Apple Silicon | 将 Terust 拖入“应用程序” | `~/Library/Application Support/Terust` |
+| Windows · x64 | 运行安装程序，从开始菜单启动 | `%LOCALAPPDATA%\Terust` |
+| Ubuntu 24.04 · amd64 | [使用 apt 安装 DEB](release.md#windows-与-ubuntu) | `$XDG_DATA_HOME/terust` 或 `~/.local/share/terust` |
+
+**升级前**退出 Terust 和 MCP 客户端，备份包含 `vault.sqlite3` 的整个 Vault 目录。请保留对 macOS 钥匙串、原 Windows 账户（DPAPI）或 Linux Secret Service 密钥环的访问权限。只复制数据库无法恢复已保存的凭据。
+
+当前数据库版本为 v26，首次打开旧库会执行迁移。请保留可回退的备份，使用新记录类型前先更新所有配对设备。同一 Vault 只能由一个桌面进程打开。`TERUST_DATA_DIR` 只更换数据目录，Shell 和 Agent 配置仍属于当前系统用户。
+
+### 在 macOS 从源码构建（可选）
+
+[Windows](../README.zh-CN.md#windows) 和 [Linux](../README.zh-CN.md#linux) 请参阅对应的构建说明。Apple Silicon Mac 使用 Rust 1.100.0 和 Xcode Command Line Tools。GPUI 在运行时编译 Metal 着色器。只有部署同步服务或执行部分开发检查时才需要 Node.js。
 
 在源码根目录执行以下命令。
 
@@ -25,10 +39,6 @@ open target/release/Terust.app
 | 用临时空库试用 | `TERUST_DATA_DIR="$(mktemp -d)" cargo run --locked -p terust` |
 | 使用日常 Vault | `cargo run --locked -p terust` |
 | 生成调试应用包 | `./scripts/build-app.sh` 后运行 `open target/Terust.app` |
-
-**升级前**退出桌面端，停止使用这个 Vault 的 MCP 客户端，备份整个数据目录并保留对相应 macOS 钥匙串项目的访问权限。默认数据库为 `~/Library/Application Support/Terust/vault.sqlite3`。主机资料和路径保存在数据库中，保存的凭据使用 macOS 钥匙串里的 Vault 密钥加密。单独复制数据库可能无法恢复凭据。
-
-当前数据库版本为 v26，首次打开旧库会执行迁移。请保留可回退的备份，使用新记录类型前先更新所有配对设备。同一 Vault 只能由一个桌面进程打开。`TERUST_DATA_DIR` 只更换数据目录，Shell 和 Agent 配置仍属于当前系统用户。
 
 ## 连接服务器
 
@@ -76,9 +86,9 @@ Database,db.example.com,ssh,2222,demo,Lab/East,postgres
 
 | 类型 | 监听位置 | 示例 |
 | --- | --- | --- |
-| Local 本地 | 这台 Mac | 连接 Mac 的 `127.0.0.1:15432`，通过 SSH 主机访问它自身的 `127.0.0.1:5432`。 |
-| Remote 远程 | SSH 主机 | 从远端的 8080 端口访问 Mac 上 3000 端口的预览服务。 |
-| Dynamic 动态 | 这台 Mac | 在需要代理的应用里配置 SOCKS 地址 `127.0.0.1:1080`，无需固定目标。 |
+| Local 本地 | 本机 | 连接本机的 `127.0.0.1:15432`，通过 SSH 主机访问它自身的 `127.0.0.1:5432`。 |
+| Remote 远程 | SSH 主机 | 从远端的 8080 端口访问本机上 3000 端口的预览服务。 |
+| Dynamic 动态 | 本机 | 在需要代理的应用里配置 SOCKS 地址 `127.0.0.1:1080`，无需固定目标。 |
 
 ![本地数据库端口转发示例](screenshots/forwarding.jpg)
 
@@ -101,7 +111,7 @@ Database,db.example.com,ssh,2222,demo,Lab/East,postgres
 | 现象 | 排查方法 |
 | --- | --- |
 | 重启后主机列表为空 | 检查数据目录和分组选项。每次执行临时试用命令都会新建空目录。 |
-| 第二台 Mac 找不到密钥 | 外部密钥路径留在本机，请重新绑定文件并检查 Vault 的凭据同步策略。 |
+| 新设备找不到密钥 | 外部密钥路径留在本机，请重新绑定文件并检查 Vault 的凭据同步策略。 |
 | 同步一直等待 | 完成编辑，在两台设备分别点击 [Sync now](sync-design.md#怎样确认同步完成)。 |
 | Agent 已连接但找不到主机 | 为对应客户端[核对主机指纹并保存授权](mcp.md#在-mcp-页面核对主机)。 |
 

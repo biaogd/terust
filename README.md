@@ -2,11 +2,11 @@
 
 # Terust
 
-**An SSH client with a local vault, self-hosted sync and built-in MCP. Available for macOS, with preview installers for Windows and Ubuntu.**
+**An SSH and SFTP client for macOS, Windows and Linux.**
 
-English · [简体中文](README.zh-CN.md) · [Desktop guide](docs/guide.md) · [Sync](docs/sync.md) · [MCP](docs/mcp.en.md)
+English · [简体中文](README.zh-CN.md) · [Download v0.1.1](#install-terust) · [Desktop guide](docs/guide.md) · [Sync](docs/sync.md) · [MCP](docs/mcp.en.md)
 
-Open a terminal, move files over SFTP and forward ports from one window. Terust stores your connections locally. You can use it without an account or a server of your own. Sync and agent access start off.
+Manage SSH hosts, open terminals, transfer files and forward ports in one window. Terust keeps your vault on your computer and requires no account. You can enable self-hosted encrypted sync or grant an MCP agent access to individual hosts. Both are off by default.
 
 ![Two SSH tabs with a service health check and saved snippets alongside the terminal](docs/screenshots/terminal.jpg)
 
@@ -16,11 +16,13 @@ Open a terminal, move files over SFTP and forward ports from one window. Terust 
 
 Download your installer and [SHA256SUMS](https://github.com/biaogd/terust/releases/download/v0.1.1/SHA256SUMS) from [Terust v0.1.1](https://github.com/biaogd/terust/releases/tag/v0.1.1). [Verify the download](docs/release.md) before installing.
 
-| Platform | Download | Preview signing status |
+| Platform | Download | Signing status |
 | --- | --- | --- |
 | macOS · Apple Silicon | [DMG](https://github.com/biaogd/terust/releases/download/v0.1.1/Terust-0.1.1-macOS-arm64-adhoc.dmg) | Ad hoc signature, no Apple notarization |
 | Windows · x64 | [Setup EXE](https://github.com/biaogd/terust/releases/download/v0.1.1/Terust-0.1.1-Windows-x64-Setup.exe) | Unsigned |
 | Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.1.1/Terust-0.1.1-Linux-amd64.deb) | Unsigned |
+
+Open **Vaults → Hosts → New host** to add your first server. For a local terminal, press `⌘L` on macOS or `Ctrl+Shift+L` on Windows and Linux. See the [desktop guide](docs/guide.md) for host verification, file transfers and keyboard shortcuts.
 
 ## Run from source
 
@@ -47,7 +49,7 @@ open target/release/Terust.app
 
 ### Windows
 
-For Windows x64, [verify the unsigned preview](docs/release.md#windows-and-ubuntu) and run `Terust-<version>-Windows-x64-Setup.exe`. Start Terust from the Start menu. The following tools are only needed to build from source.
+The [Windows installer](docs/release.md#windows-and-ubuntu) adds Terust to the Start menu for the current user. The following tools are only needed to build from source.
 
 Use a 64-bit Windows desktop with the MSVC Rust 1.100.0 toolchain, Visual Studio Build Tools (Desktop development with C++), the Windows SDK and CMake. From the checkout root in PowerShell, run
 
@@ -59,7 +61,7 @@ Choose **Terminal** on the Hosts toolbar for the local ConPTY shell. The default
 
 ### Linux
 
-Ubuntu 24.04 amd64 users can [verify and install the DEB preview](docs/release.md#windows-and-ubuntu). To compile from source, follow the steps below.
+Ubuntu 24.04 amd64 users can [verify and install the DEB](docs/release.md#windows-and-ubuntu). To compile from source, follow the steps below.
 
 For Ubuntu 24.04 x86_64, use Rust 1.100.0 and a desktop session with X11 or Wayland and a working Vulkan driver. Install the dependencies below and run Terust as your regular user from the repository root.
 

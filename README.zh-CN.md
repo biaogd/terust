@@ -2,25 +2,27 @@
 
 # Terust
 
-**支持本地管理主机、自托管同步和 MCP 的 SSH 客户端。提供 macOS 安装包及 Windows、Ubuntu 预览安装包。**
+**适用于 macOS、Windows 和 Linux 的 SSH 与 SFTP 客户端。**
 
-[English](README.md) · 简体中文 · [桌面使用指南](docs/guide.zh-CN.md) · [同步部署](docs/sync-design.md) · [MCP 接入](docs/mcp.md)
+[English](README.md) · 简体中文 · [下载 v0.1.1](#安装-terust) · [桌面使用指南](docs/guide.zh-CN.md) · [同步部署](docs/sync-design.md) · [MCP 接入](docs/mcp.md)
 
-在同一个窗口里打开终端、通过 SFTP 传文件、配置端口转发。主机资料默认保存在本机。无需注册账号，也无需部署同步服务就能使用桌面功能。跨设备同步和 Agent 访问默认关闭。
+在一个窗口里管理 SSH 主机、打开终端、传输文件和配置端口转发。主机资料保存在本机，无需注册账号。你可以自托管加密同步服务，也可以通过 MCP 逐台授权 Agent 访问主机。这两项功能默认关闭。
 
 ![两个 SSH 标签页，终端显示服务健康检查，右侧是常用命令](docs/screenshots/terminal.jpg)
 
-*截图来自 macOS 上的 Terust 预览窗口，使用独立测试库、虚构主机和模拟终端输出。*
+*截图来自 macOS 上的 Terust 窗口，使用独立测试库、虚构主机和模拟终端输出。*
 
 ## 安装 Terust
 
 从 [Terust v0.1.1](https://github.com/biaogd/terust/releases/tag/v0.1.1) 下载对应平台的安装包和 [SHA256SUMS](https://github.com/biaogd/terust/releases/download/v0.1.1/SHA256SUMS)，安装前请按[安装与校验步骤](docs/release.md#安装与校验)核对文件。
 
-| 平台 | 下载 | 预览版签名状态 |
+| 平台 | 下载 | 签名状态 |
 | --- | --- | --- |
 | macOS · Apple Silicon | [DMG](https://github.com/biaogd/terust/releases/download/v0.1.1/Terust-0.1.1-macOS-arm64-adhoc.dmg) | 临时签名，未经 Apple 公证 |
 | Windows · x64 | [Setup EXE](https://github.com/biaogd/terust/releases/download/v0.1.1/Terust-0.1.1-Windows-x64-Setup.exe) | 未签名 |
 | Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.1.1/Terust-0.1.1-Linux-amd64.deb) | 未签名 |
+
+打开 **Vaults → Hosts → New host** 添加第一台服务器。要打开本地终端，macOS 按 `⌘L`，Windows 和 Linux 按 `Ctrl+Shift+L`。主机指纹验证、文件传输和更多快捷键见[桌面使用指南](docs/guide.zh-CN.md)。
 
 ## 从源码运行
 
@@ -47,7 +49,7 @@ open target/release/Terust.app
 
 ### Windows
 
-Windows x64 可[校验未签名预览包](docs/release.md#windows-与-ubuntu)，运行 `Terust-<版本号>-Windows-x64-Setup.exe`，然后从开始菜单启动 Terust。以下工具仅在源码构建时需要。
+Windows x64 可[校验未签名安装包](docs/release.md#windows-与-ubuntu)，运行 `Terust-<版本号>-Windows-x64-Setup.exe`，然后从开始菜单启动 Terust。以下工具仅在源码构建时需要。
 
 在 64 位 Windows 桌面上安装 Rust 1.100.0 MSVC 工具链、Visual Studio Build Tools 的“使用 C++ 的桌面开发”组件、Windows SDK 和 CMake。在仓库根目录打开 PowerShell 并运行以下命令。
 
@@ -59,7 +61,7 @@ cargo run --locked -p terust
 
 ### Linux
 
-Ubuntu 24.04 amd64 可[校验并安装 DEB 预览包](docs/release.md#windows-与-ubuntu)。如需从源码构建，请按以下步骤操作。
+Ubuntu 24.04 amd64 可[校验并安装 DEB](docs/release.md#windows-与-ubuntu)。如需从源码构建，请按以下步骤操作。
 
 Ubuntu 24.04 x86_64 需要 Rust 1.100.0、X11 或 Wayland 桌面会话及可用的 Vulkan 驱动。安装以下依赖后，在仓库根目录用普通用户启动 Terust。
 

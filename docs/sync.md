@@ -1,8 +1,8 @@
 [Terust](../README.md) · English · [简体中文](sync-design.md)
 
-# Sync your Macs
+# Sync your devices
 
-Terust works locally until you enable sync. Each personal vault uses **one Cloudflare Worker and one D1 database**, shared by your own devices. The project does not operate a public service. If you already have a management Mac, skip deployment and [pair another Mac](#pair-another-mac).
+Terust works locally until you enable sync. Each personal vault uses **one Cloudflare Worker and one D1 database**, shared by your own devices. The project does not operate a public service. If you already have a management device, skip deployment and [pair another device](#pair-another-device).
 
 ## Deploy once
 
@@ -61,24 +61,24 @@ The file uses mode 0600 on Unix and inherits the user directory's permissions on
 
 ## Create the vault
 
-1. Back up your local data. In **Settings → Synchronization**, choose **Use local invitation** on the deployment Mac or paste the complete invitation privately on your first Mac.
+1. Back up your local data. In **Settings → Synchronization**, choose **Use local invitation** on the device where you deployed the Worker, or paste the full invitation on your first device.
 2. Decide whether to enable **Sync keys and identities** before creating the vault. It defaults to off. You cannot change this policy in place later.
 3. Click **Create Vault** and verify the origin, record count and credential policy. Choose **Copy recovery code**. Save the full code securely outside Terust, then clear the clipboard. Anyone with the code can take control of the vault.
-4. Select **I saved it · Create Vault** to upload the first encrypted snapshot. This Mac manages pairing and revocation.
+4. Select **I saved it · Create Vault** to upload the first encrypted snapshot. This device manages pairing and revocation.
 
-## Pair another Mac
+## Pair another device
 
 | Device | Action |
 | --- | --- |
-| New Mac | Open **Settings → Synchronization → Create device request → Copy device request**. Keep Terust running. A fresh local vault is easiest to merge. |
-| Management Mac | Paste the request, choose **Approve device request** and compare device IDs on both screens. Confirm only a match. Send **Copy approval** back over a trusted channel. |
-| New Mac | Paste the approval, choose **Join with approval**, review the counts and policy, then **Confirm and merge**. Back up any existing local records first. |
+| New device | Open **Settings → Synchronization → Create device request → Copy device request**. Keep Terust running. A fresh local vault is easiest to merge. |
+| Management device | Paste the request, choose **Approve device request** and compare device IDs on both screens. Confirm only a match. Send **Copy approval** back over a trusted channel. |
+| New device | Paste the approval, choose **Join with approval**, review the counts and policy, then **Confirm and merge**. Back up any existing local records first. |
 
-If the new Mac quits before confirmation, revoke the incomplete pairing on the management Mac and start again. Only use an invitation to initialize an empty server. Existing vaults accept device approvals.
+If you quit Terust on the new device before confirmation, revoke the incomplete pairing on the management device and start again. Only use an invitation to initialize an empty server. Existing vaults accept device approvals.
 
 ## Check both devices
 
-The cloud icon shows the last successful check. While Terust runs, it attempts sync every 60 seconds. Finish open edits first. Choose **Sync now** on the Mac where you made a change, then on the other one. Check that both show **Pending 0**, **Synced with server** and the same revision. A device appearing in the list means it was authorized. It may still be behind.
+The cloud icon shows the last successful check. While Terust runs, it attempts sync every 60 seconds. Finish open edits first. Choose **Sync now** on the device where you made a change, then on the other one. Check that both show **Pending 0**, **Synced with server** and the same revision. A device appearing in the list means it was authorized. It may still be behind.
 
 | Status | What to do |
 | --- | --- |
@@ -94,16 +94,16 @@ Unrelated changes can merge automatically. Same-name hosts created independently
 | Records | Behavior |
 | --- | --- |
 | Hosts, groups and tags | SSH and Telnet settings, group hierarchy, port inheritance and theme overrides sync. |
-| Passwords and keys | With the explicit credential option, saved SSH and Telnet passwords, managed keys and certificates sync. External key files and paths, hardware keys, agent sockets and one-time codes stay local. Rebind missing files on each Mac. |
+| Passwords and keys | With the explicit credential option, saved SSH and Telnet passwords, managed keys and certificates sync. External key files and paths, hardware keys, agent sockets and one-time codes stay local. Rebind missing files on each device. |
 | Host fingerprints | Synced fingerprints are candidates. Check them locally before connecting or granting MCP access. A changed or removed fingerprint can invalidate existing trust. |
 | Snippets and forwarding rules | Packages, scripts, saved targets and rules sync. A script may contain secrets even with credential sync off. Sync does not execute scripts or start listeners. |
 | Local only | Running sessions, recent connections, logs, MCP clients and permissions, layout, global preferences, terminal history, transfers and clipboard contents. |
 
 ## Recovery and limits
 
-- **Disconnect** unlinks this Mac but leaves local data. **Revoke** on the management Mac blocks future access and rotates the sync data key. It cannot erase downloaded copies. Rotate affected SSH credentials if a device is lost.
-- If the management Mac is lost, paste the recovery code into an unpaired client and select **Recover**. Confirm the operation to rotate the key and become the new manager. Re-pair all previous devices. If confirmation was interrupted, use **Retry recovery**.
-- The recovery code needs the existing encrypted data. Keep separate backups of D1, your local data and macOS Keychain. The server offers no version browser or automatic off-site backup. Losing all authorized devices and the recovery code can make the data unreadable.
+- **Disconnect** unlinks this device but leaves local data. **Revoke** on the management device blocks future access and rotates the sync data key. It cannot erase downloaded copies. Rotate affected SSH credentials if a device is lost.
+- If the management device is lost, paste the recovery code into an unpaired client and select **Recover**. Confirm the operation to rotate the key and become the new manager. Re-pair all previous devices. If confirmation was interrupted, use **Retry recovery**.
+- The recovery code needs the existing encrypted data. Back up D1 and your local data separately. Retain access to the [credential store for your platform](guide.md#installation-and-upgrades). The server offers no version browser or automatic off-site backup. Losing all authorized devices and the recovery code can make the data unreadable.
 - Devices sign requests and encrypt records locally. [HPKE](https://www.rfc-editor.org/rfc/rfc9180.html) wraps a random data key for each recipient. The service sees metadata including device public keys, IP addresses, timing, sizes and revisions. The protocol has not been independently audited.
 - Each encoded snapshot is limited to 1,500,000 bytes. A vault supports up to 32 devices. Reads allow 90 seconds of clock skew. Upgrade all paired clients before using newer record types.
 

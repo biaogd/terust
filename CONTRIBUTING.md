@@ -33,7 +33,7 @@ CI runs security checks on every change. Clippy and tests run separately on each
 
 Edits confined to existing guides and README files skip Rust builds. Worker edits run all three desktop test jobs. The rules live in `scripts/ci-matrix.mjs`. Use **Actions → CI → Run workflow** to run the full matrix on demand. Tag releases always run the full matrix.
 
-The desktop release currently targets Apple Silicon macOS. On Windows use PowerShell 7 and Git Bash in a disposable desktop environment. The startup check opens a temporary vault and closes its own window. The integration tests use loopback SSH, ConPTY, named pipes and DPAPI.
+The release includes installers for Apple Silicon macOS, Windows x64 and Ubuntu 24.04 amd64. On Windows use PowerShell 7 and Git Bash in a disposable desktop environment. The startup check opens a temporary vault and closes its own window. The integration tests use loopback SSH, ConPTY, named pipes and DPAPI.
 
 ```powershell
 cargo build --locked -p terust
@@ -57,7 +57,7 @@ Keep the invitation paths in `sync-server/cloudflare/setup-path.mjs` and `crates
 
 ## Verify a change
 
-For macOS, run the following checks. See the [release guide](docs/release.md) for tag checks, DMG packaging, signing and draft review.
+For macOS, run the following checks. See the [release guide](docs/release.md) for tag checks, installer builds, signing and draft review.
 
 ```sh
 cargo fmt --all -- --check
@@ -83,7 +83,7 @@ Local builds have no default update feed. A maintainer can set `TERUST_UPDATE_UR
 
 CI 保留每次安全检查，各平台的 Clippy、测试和 macOS 应用打包并行执行。只有推送到 `main` 才写入 Rust 依赖缓存。仅修改已有指南或 README 时跳过 Rust 构建，修改 Worker 时运行三个桌面平台的测试。可通过 **Actions → CI → Run workflow** 手动跑全量检查。标签发布始终跑全量检查。
 
-版本标签、DMG 构建、签名和草稿审核见[发布指南](docs/release.md#安装与校验)。
+版本标签、三平台安装包构建、签名与草稿审核见[发布指南](docs/release.md#安装与校验)。
 
 从一个可复现的问题开始。请写明操作系统版本、处理器架构、Terust 版本或提交号、操作步骤、预期与实际结果。较大的交互调整建议先说明使用场景。安全问题请按[安全说明](SECURITY.md#安全说明)私下报告。
 

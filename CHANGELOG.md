@@ -1,6 +1,6 @@
 [Terust](README.md) · [简体中文](#中文版)
 
-# Terust 0.1.1 · Cross-platform preview · 2026-12-14
+# Terust 0.1.1 · Windows and Ubuntu installers · 2026-12-14
 
 - [Download v0.1.1](https://github.com/biaogd/terust/releases/tag/v0.1.1) for Windows x64, Ubuntu 24.04 amd64 or Apple Silicon macOS. See [installation and checksums](docs/release.md).
 - Windows adds ConPTY, DPAPI and local MCP named pipes. Linux supports X11 and Wayland, with Secret Service for the vault key.
@@ -19,7 +19,7 @@ The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includ
 
 ## 中文版
 
-**Terust 0.1.1 跨平台预览版 · 2026-12-14**
+**Terust 0.1.1 新增 Windows 和 Ubuntu 安装包 · 2026-12-14**
 
 - [下载 v0.1.1](https://github.com/biaogd/terust/releases/tag/v0.1.1)，支持 Windows x64、Ubuntu 24.04 amd64 和 Apple Silicon Mac。安装前请[校验文件](docs/release.md#安装与校验)。
 - Windows 接入 ConPTY、DPAPI 和本机 MCP 命名管道。Linux 支持 X11 和 Wayland，使用 Secret Service 保护 Vault 密钥。

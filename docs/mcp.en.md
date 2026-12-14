@@ -42,6 +42,8 @@ Open **Settings → MCP → Other agents** and create a separate client with **A
 2. Enable MCP and confirm which client's name appears in **Manual setup**. Use **Copy Token** to fill `TERUST_MCP_TOKEN` directly in that client's private configuration. The example below is a placeholder for clients using `mcpServers`.
 3. Restart the agent, call `list_hosts` and grant access separately. Sharing a token also shares grants and revocation.
 
+The example uses the macOS app path. For the Ubuntu package, use `/usr/bin/terust`. On Windows, expand `%LOCALAPPDATA%\Programs\Terust\bin\terust.exe` to the full path for your account. Escape backslashes in JSON or copy the command from **Manual setup**.
+
 ```json
 {
   "mcpServers": {

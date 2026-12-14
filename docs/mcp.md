@@ -40,7 +40,7 @@ Terust 的本地 MCP 服务与 Desktop 共用 Vault、Keychain 和已信任主�
 3. 启用 MCP，为这个 Agent 创建或选择专属客户端。核对 **Manual setup** 标题旁的名称，点 **Copy Token** 并确认，自行在私有配置的 `TERUST_MCP_TOKEN` 中替换占位符。若客户端直接接受 `mcpServers` 格式，可改用 **Copy JSON** 复制完整配置。只有 **Copy Instructions** 适合发给 Agent。
 4. 重启 Agent，调用 `list_hosts`。返回空列表表示连接成功，当前客户端尚无可见主机。按需在对应客户端的 **Host access** 中授权。复用同一令牌的 Agent 共享权限和撤销状态。
 
-使用 `mcpServers` 的客户端可以参考以下结构。请使用实际安装路径。在客户端的私有配置里替换令牌占位符，自定义数据目录时按界面说明补上 `TERUST_DATA_DIR`。
+使用 `mcpServers` 的客户端可以参考以下结构。示例使用 macOS 路径。Ubuntu 安装 DEB 后可用 `/usr/bin/terust`。Windows 请将 `%LOCALAPPDATA%\Programs\Terust\bin\terust.exe` 展开为当前用户的完整路径，在 JSON 中转义反斜杠，也可以直接从 **Manual setup** 复制命令。在客户端的私有配置里替换令牌占位符，自定义数据目录时按界面说明补上 `TERUST_DATA_DIR`。
 
 ```json
 {

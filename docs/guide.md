@@ -6,7 +6,21 @@ A **Vault** is the set of hosts, keys, snippets and other records Terust opens t
 
 ## Installation and upgrades
 
-Use a Mac with Apple Silicon, Rust and Xcode Command Line Tools. The tested toolchain is Rust 1.100.0. GPUI compiles Metal shaders at runtime. Node.js is only needed for the optional Worker tooling and some development checks.
+Choose an installer from [GitHub Releases](https://github.com/biaogd/terust/releases/latest) and [check its SHA-256 digest](release.md) before opening it. The Windows and Ubuntu installers are unsigned. The macOS DMG uses an ad hoc signature and has no Apple notarization.
+
+| Platform | Installation | Default vault directory |
+| --- | --- | --- |
+| macOS · Apple Silicon | Drag Terust to Applications | `~/Library/Application Support/Terust` |
+| Windows · x64 | Run Setup and open Terust from Start | `%LOCALAPPDATA%\Terust` |
+| Ubuntu 24.04 · amd64 | [Install the DEB with apt](release.md#windows-and-ubuntu) | `$XDG_DATA_HOME/terust` or `~/.local/share/terust` |
+
+**Before upgrading**, quit Terust and its MCP clients. Back up the entire vault directory, including `vault.sqlite3`. Retain access to macOS Keychain, your Windows account (DPAPI) or your Linux Secret Service keyring. The database alone cannot restore saved credentials.
+
+The current schema is v26. Opening an older vault migrates it. Keep the backup for rollback and upgrade all paired clients before using newer record types. Only one Desktop process can open the same vault at a time. A different `TERUST_DATA_DIR` selects another directory. It does not isolate your shell or agent configuration.
+
+### Optional source build on macOS
+
+For [Windows](../README.md#windows) and [Linux](../README.md#linux), follow the native build instructions. On Apple Silicon, use Rust 1.100.0 and Xcode Command Line Tools. GPUI compiles Metal shaders at runtime. Node.js is only needed for the optional Worker tooling and some development checks.
 
 Run these commands at the root of your source checkout.
 
@@ -25,10 +39,6 @@ If the first check fails, install the command line tools with `xcode-select --in
 | Run a temporary vault | `TERUST_DATA_DIR="$(mktemp -d)" cargo run --locked -p terust` |
 | Run your normal vault | `cargo run --locked -p terust` |
 | Make a debug app | `./scripts/build-app.sh` then `open target/Terust.app` |
-
-**Before upgrading**, quit Desktop and stop MCP clients using this vault. Back up the entire data directory together with access to the relevant macOS Keychain items. The default database is `~/Library/Application Support/Terust/vault.sqlite3`. The database contains host metadata and paths. Saved credentials use a vault key held in macOS Keychain. A database copy by itself may leave those credentials unreadable.
-
-The current schema is v26. Opening an older vault migrates it. Keep the backup for rollback and upgrade all paired clients before using newer record types. Only one Desktop process can open the same vault at a time. A different `TERUST_DATA_DIR` selects another directory. It does not isolate your shell or agent configuration.
 
 ## Connect to a server
 
@@ -76,9 +86,9 @@ Open **Vaults → Port Forwarding → New forwarding**. Choose a type, select th
 
 | Type | Where it listens | Example |
 | --- | --- | --- |
-| Local | Your Mac | `127.0.0.1:15432` on the Mac reaches `127.0.0.1:5432` as seen from the SSH host. |
-| Remote | SSH host | Port 8080 on that host reaches a preview server on port 3000 on the Mac. |
-| Dynamic | Your Mac | Configure an application to use the SOCKS listener at `127.0.0.1:1080`. No fixed destination is needed. |
+| Local | Local computer | `127.0.0.1:15432` on your computer reaches `127.0.0.1:5432` as seen from the SSH host. |
+| Remote | SSH host | Port 8080 on that host reaches a preview server on port 3000 on your computer. |
+| Dynamic | Local computer | Configure an application to use the SOCKS listener at `127.0.0.1:1080`. No fixed destination is needed. |
 
 ![Port forwarding editor for the local database example](screenshots/forwarding.jpg)
 
@@ -101,7 +111,7 @@ Open **Vaults → Logs**, choose a session and click **Saved** to bookmark it or
 | Symptom | Check |
 | --- | --- |
 | Empty host list after restarting | Check the data directory and selected group. Temporary runs start in a new directory. |
-| A saved key is missing on a second Mac | External key paths stay local. Rebind the file and check the vault's credential sync policy. |
+| A saved key is missing on a second device | External key paths stay local. Rebind the file and check the vault's credential sync policy. |
 | Sync is pending | Finish editing, then use [Sync now](sync.md#check-both-devices) on each device. |
 | An agent connects but sees no hosts | [Verify the host and save a grant](mcp.en.md#grant-access) for that client. |
 
