@@ -151,6 +151,7 @@ fn serve(mut device: SerialPort, encoding: &'static Encoding, backend: &Backend)
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn virtual_pair_is_bidirectional_and_releases_on_close() {
         // Darwin pseudo-terminals do not implement the hardware IOSSIOSPEED ioctl.

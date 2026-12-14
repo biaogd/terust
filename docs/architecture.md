@@ -14,7 +14,8 @@
 | `terust-sync` | `vault` | 设备身份、配对、签名、快照与增量加解密、冲突合并、HTTPS 请求 |
 | `terust-model` | 无 | 区分已保存的 `Host`、可编辑的 `HostProfile`、可拨号的 `SshTarget`，定义 `KnownHosts` 契约 |
 | `terust-import` | `model` | 校验主机 CSV 和 OpenSSH known_hosts 文件，生成主机预览或按端点去重的 SHA256 指纹，由桌面提交给 Vault |
-| `terust-vault` | `model` | SQLite schema、主机记录、由地址与端口共同标识的信任记录 |
+| `terust-platform` | 无 | 用户数据目录、同步邀请位置、桌面独占锁、设备密钥的保存和读取 |
+| `terust-vault` | `model`、`platform` | SQLite schema、主机记录、由地址与端口共同标识的信任记录 |
 | `terust-session` | 无 | 前端 `Session` 与后端端点、输入命令、输出事件、认证应答和退出原因 |
 | `terust-pty` | `session` | 启动登录 shell，管理 PTY、阻塞读写、窗口尺寸和子进程回收 |
 | `terust-ssh` | `model`、`session` | 建立网络连接、校验服务器身份、用户认证、交互式 SSH channel |
@@ -40,6 +41,20 @@ Vault v20 另外保存设备本地的桌面偏好和可选的连接事件。它�
 
 Vault v19 保留原 ID 和本机凭据密文，新增本机与同步 ID 的映射、待确认指纹和加密的设备状态。`apps/desktop/src/sync.rs` 把所有窗口的同步请求交给进程内同一个协调器。网络访问在后台执行，不持有 SQLite 锁。Worker 与 D1 单独部署在 `sync-server/cloudflare`，服务器校验设备授权和提交版本，客户端在本机合并并重新封存敏感字段。[部署及协议边界](sync-design.md)
 
+## 平台与本地密钥
+
+桌面和独立启动的 MCP 客户端都通过 [platform](../crates/platform/src/paths.rs) 找到同一个 `vault.sqlite3`。只有桌面持有独占锁。设置非空 `TERUST_DATA_DIR` 可指定其他数据目录，此时不自动读取个人同步邀请。
+
+| 系统 | 默认数据目录 | 设备密钥 |
+| --- | --- | --- |
+| macOS | `~/Library/Application Support/Terust` | 沿用 Keychain 的 `dev.terust.vault-encryption` 服务和原账户名 |
+| Linux | `$XDG_DATA_HOME/terust`，变量为空或相对路径时使用 `~/.local/share/terust` | 通过加密 D-Bus 会话访问 Secret Service，需要已解锁的默认集合 |
+| Windows | `%LOCALAPPDATA%\Terust` | 当前用户范围的 DPAPI，使用服务名和随机账户名作为附加熵 |
+
+Vault 仍使用 v26 表结构和 AES-256-GCM 记录格式。`vault_key.account` 是本机专用引用。macOS 和 Linux 使用随机账户名，Windows 使用 `dpapi:v1:<账户>:<封装后的密钥>`。引用不进入同步快照。设备间迁移用同步配对，每台设备分别保护自己的密钥。单独复制数据库无法保证解密。
+
+系统密钥不可用或已有密文丢失引用时，写入失败并保留原数据。Linux 用户需先解锁桌面密钥环。没有明文或临时密钥回退。内存测试库使用独立的临时密钥。
+
 ## 从主机卡片到屏幕
 
 1. `hosts/editor.rs` 把表单转换成 `HostProfile`。Vault 创建记录并分配 `HostId`，编辑已有记录时按该 ID 更新。用户名、认证方式或标签改变后，服务器指纹仍归属于原地址与端口。
@@ -59,7 +74,7 @@ Vault v26 增加本地表 `recent_connections`，按已保存 SSH 主机成功�
 
 | 要修改的行为 | 入口 |
 | --- | --- |
-| 窗口生命周期、启动目录、应用包元数据 | `apps/desktop/src/main.rs`、`paths.rs`、`apps/desktop/macos/` |
+| 窗口生命周期、启动目录、应用包元数据 | `apps/desktop/src/main.rs`、`crates/platform/src/paths.rs`、`apps/desktop/macos/` |
 | 搜索、分组、主机卡片、编辑抽屉 | `apps/desktop/src/hosts/` |
 | 切换标签、关闭会话、会话焦点 | `apps/desktop/src/workspace/` |
 | 色板、字形、输入法候选位置 | `apps/desktop/src/terminal/` |

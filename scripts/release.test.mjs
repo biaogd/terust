@@ -1,11 +1,24 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { checkPrivatePaths, checkVersion, checksums } from "./release.mjs";
-import { sourceFile } from "./release-sources.mjs";
+import { sourceFile, sourcePaths } from "./release-sources.mjs";
+import { invitationDirectory } from "../sync-server/cloudflare/setup-path.mjs";
+
+test("the invitation follows native data directories, never a test vault", () => {
+  const env = { TERUST_DATA_DIR: "/mock" };
+  assert.ok(sourceFile("sync-server/cloudflare/setup-path.mjs"));
+  assert.equal(invitationDirectory("darwin", "/home/t", env), "/home/t/Library/Application Support/Terust Sync");
+  assert.equal(invitationDirectory("linux", "/home/t", env), "/home/t/.local/share/terust/sync");
+  assert.equal(invitationDirectory("linux", "/home/t", { XDG_DATA_HOME: "relative" }), "/home/t/.local/share/terust/sync");
+  assert.equal(invitationDirectory("linux", "/home/t", { XDG_DATA_HOME: "/data" }), "/data/terust/sync");
+  assert.equal(invitationDirectory("win32", "", { LOCALAPPDATA: "D:\\用户目录" }), "D:\\用户目录\\Terust\\sync");
+  assert.throws(() => invitationDirectory("win32", "", env));
+  assert.throws(() => invitationDirectory("win32", "", { LOCALAPPDATA: "\\relative" }));
+});
 
 test("Cargo version, tag and build number must agree", () => {
   for (const v of ["0.1.0", "12.3.4", "1.0.0-rc.2", "0.2.0-beta.1", "1.2.3-alpha.4"]) {
@@ -20,6 +33,17 @@ test("Cargo version, tag and build number must agree", () => {
   for (const bad of ["", "0", "01", "1.0", "10000", " 10"]) {
     assert.throws(() => checkVersion("0.1.0", "v0.1.0", bad));
   }
+});
+
+test("previews follow unstaged moves without masking missing files in tag builds", t => {
+  const dir = mkdtempSync(join(tmpdir(), "terust-move-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q", dir]);
+  writeFileSync(join(dir, "before.txt"), "fixture");
+  execFileSync("git", ["-C", dir, "add", "-f", "before.txt"]);
+  renameSync(join(dir, "before.txt"), join(dir, "after.txt"));
+  assert.deepEqual(sourcePaths(false, dir), ["after.txt"]);
+  assert.ok(sourcePaths(true, dir).includes("before.txt"));
 });
 
 test("source archive has no implicit inclusion of private or generated files", () => {

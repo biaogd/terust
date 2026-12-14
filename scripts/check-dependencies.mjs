@@ -10,13 +10,14 @@ function cargo(...args) {
   });
 }
 
-const target = "aarch64-apple-darwin";
-const production = cargo(
-  "tree", "--locked", "--color", "never", "-p", "terust", "--target", target,
-  "--edges", "normal,build", "--prefix", "none", "--format", "{p}",
-);
-if (!/^terust v/m.test(production)) throw new Error("Missing desktop dependency graph");
-if (/^git2 v/m.test(production)) throw new Error("Review git2 in the application dependency graph");
+for (const target of ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]) {
+  const production = cargo(
+    "tree", "--locked", "--color", "never", "-p", "terust", "--target", target,
+    "--edges", "normal,build", "--prefix", "none", "--format", "{p}",
+  );
+  if (!/^terust v/m.test(production)) throw new Error("Missing desktop dependency graph for " + target);
+  if (/^git2 v/m.test(production)) throw new Error("Review git2 in the application dependency graph for " + target);
+}
 
 // GPUI 0.2.2 test-support uses git2 to initialize temporary repositories.
 // Keep these diagnostics visible and fail for other versions or advisories.

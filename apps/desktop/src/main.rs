@@ -5,7 +5,6 @@ mod menus;
 #[cfg(all(test, target_os = "macos"))]
 #[path = "../tests/support/openssh.rs"]
 mod openssh;
-mod paths;
 mod preferences;
 mod snippets;
 mod sync;
@@ -18,6 +17,7 @@ use gpui::*;
 use gpui_component::Root;
 use hosts::HostsPage;
 use std::sync::Arc;
+use terust_platform as paths;
 use terust_ssh::SshClient;
 use terust_vault::Vault;
 use workspace::Workspace;

@@ -11,11 +11,20 @@ fn fixture(scope: &str) -> LogInfo {
 }
 
 #[test]
-#[cfg(target_os = "macos")]
-fn encrypted_logs_reopen_with_the_same_mac_keychain_key() -> Result<()> {
+#[cfg_attr(
+    target_os = "linux",
+    ignore = "requires an isolated, unlocked Secret Service"
+)]
+fn encrypted_logs_reopen_with_the_same_device_key() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let path = temp.path().join("logs.db");
     let vault = Vault::open(&path)?;
+    vault.check_sync_storage()?;
+    vault.save_sync_state(Some("fixture-sync-state"))?;
+    let private_key = vault.import_private_key("fixture", "fixture-key-material")?;
+    vault.enable_mcp(true)?;
+    let client = vault.add_mcp_client("fixture")?;
+    let token = vault.mcp_token(&client)?;
     let id = vault.begin_session_log("SSH", &fixture("demo"))?;
     let account: String = vault
         .db()?
@@ -25,9 +34,26 @@ fn encrypted_logs_reopen_with_the_same_mac_keychain_key() -> Result<()> {
     vault.set_log_comment(id, "测试备注")?;
     vault.end_session_log(id, "Closed")?;
     drop(vault);
+    let disk = std::fs::read(&path)?;
+    for secret in [
+        "fixture-sync-state",
+        "fixture-key-material",
+        token.as_str(),
+        "上一轮测试",
+    ] {
+        assert!(!disk.windows(secret.len()).any(|b| b == secret.as_bytes()));
+    }
     let reopened = Vault::open(&path)?;
+    assert!(reopened.mcp_token(&client)? == token);
+    assert!(reopened.key_details(private_key)?.private_key.as_str() == "fixture-key-material");
+    assert!(reopened.sync_state()?.unwrap().as_str() == "fixture-sync-state");
     let output = reopened.session_output(id)?;
     let logs = reopened.session_logs()?;
+    let reference: String = reopened
+        .db()?
+        .query_row("SELECT account FROM vault_key", [], |r| r.get(0))?;
+    assert!(reference == account);
+    #[cfg(target_os = "macos")]
     security_framework::passwords::delete_generic_password(
         "dev.terust.vault-encryption",
         &account,
@@ -35,6 +61,18 @@ fn encrypted_logs_reopen_with_the_same_mac_keychain_key() -> Result<()> {
     assert_eq!(*output.unwrap(), "上一轮测试");
     assert!(logs[0].info.saved);
     assert_eq!(logs[0].info.comment, "测试备注");
+    // Losing access to a key must not create a second key or rewrite metadata.
+    reopened
+        .db()?
+        .execute("UPDATE vault_key SET account='invalid'", [])?;
+    assert!(reopened.session_output(id).is_err());
+    assert!(reopened.write_session_output(id, "other").is_err());
+    assert!(reopened.check_sync_storage().is_err());
+    assert!(reopened.mcp_token(&client).is_err());
+    let after: String = reopened
+        .db()?
+        .query_row("SELECT account FROM vault_key", [], |r| r.get(0))?;
+    assert_eq!(after, "invalid");
     Ok(())
 }
 

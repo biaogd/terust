@@ -91,7 +91,15 @@ curl -fsS "$origin/health"
 node setup.mjs "$origin"
 ```
 
-初始化脚本只将随机邀请的 SHA-256 摘要及有效期写入空实例，完整邀请保存在部署电脑的 `~/Library/Application Support/Terust Sync/Setup.txt`，权限为 0600。有效期 48 小时，使用后数据库触发器立即清除摘要。空实例可以重新执行脚本，旧邀请立即失效。已初始化的实例不能用脚本重置。
+初始化脚本只将随机邀请的 SHA-256 摘要及有效期写入空实例，完整邀请保存在部署电脑上。有效期 48 小时，使用后数据库触发器立即清除摘要。空实例可以重新执行脚本，旧邀请立即失效。已初始化的实例不能用脚本重置。
+
+| 部署电脑 | 邀请文件 |
+| --- | --- |
+| macOS | `~/Library/Application Support/Terust Sync/Setup.txt` |
+| Linux | `$XDG_DATA_HOME/terust/sync/Setup.txt`，默认 `~/.local/share/terust/sync/Setup.txt` |
+| Windows | `%LOCALAPPDATA%\Terust\sync\Setup.txt` |
+
+Unix 上文件权限为 0600，Windows 上继承用户目录权限。指定 `TERUST_DATA_DIR` 的桌面实例不会自动读取该邀请。
 
 
 [桌面使用指南](guide.zh-CN.md) · [MCP 接入](mcp.md)

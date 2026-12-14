@@ -10,6 +10,7 @@ chrono.workspace = true
 gpui.workspace = true
 gpui-component.workspace = true
 terust-model.workspace = true
+terust-platform.workspace = true
 terust-import.workspace = true
 terust-vault.workspace = true
 terust-sync.workspace = true

@@ -9,8 +9,11 @@ license.workspace = true
 terust-session.workspace = true
 portable-pty.workspace = true
 anyhow.workspace = true
-serial2 = { version = "0.2", features = ["unix"] }
+serial2 = "0.2"
 encoding_rs = "0.8"
 
-[dev-dependencies]
+[target.'cfg(unix)'.dependencies]
+serial2 = { version = "0.2", features = ["unix"] }
+
+[target.'cfg(unix)'.dev-dependencies]
 nix = { version = "0.32", features = ["term"] }

@@ -24,7 +24,7 @@ node scripts/check-dependencies.mjs
 npm audit --prefix sync-server/cloudflare --include=dev --ignore-scripts --audit-level=moderate
 ```
 
-Vulnerabilities, yanked crates, unreviewed RustSec soundness warnings and moderate or higher npm findings fail the checks. Unmaintained crates remain visible for review. Only the two documented [git2 test warnings](#依赖审计) are allowed for git2 0.20.4. The Apple Silicon macOS normal and build dependency graph must exclude git2.
+Vulnerabilities, yanked crates, unreviewed RustSec soundness warnings and moderate or higher npm findings fail the checks. Unmaintained crates remain visible for review. Only the two documented [git2 test warnings](#依赖审计) are allowed for git2 0.20.4. The normal and build dependency graphs for Apple Silicon macOS, x64 Linux and x64 Windows MSVC must exclude git2.
 
 After changing Cargo.lock, run `node scripts/check-dependencies.mjs --print-inventory` and check each change against [THIRD_PARTY.md](THIRD_PARTY.md). Use `npm ci --ignore-scripts` in `sync-server/cloudflare` to test locked Worker dependencies. Run the [pre-publication checks](#源码发布前) on a clean checkout. Gitleaks cannot inspect the text in a screenshot.
 
@@ -58,7 +58,7 @@ npm audit --prefix sync-server/cloudflare --include=dev --ignore-scripts --audit
 ```
 
 - RustSec 漏洞、撤回版本和未评估的健全性警告会使检查失败。停止维护的包会逐条显示，需评估替换路径。npm 中危及以上问题会使检查失败。
-- GPUI 0.2.2 的测试功能依赖 git2 0.20.4。仅允许该版本的 [RUSTSEC-2026-0183](https://rustsec.org/advisories/RUSTSEC-2026-0183.html) 与 [RUSTSEC-2026-0184](https://rustsec.org/advisories/RUSTSEC-2026-0184.html) 测试依赖提示。脚本同时检查 Apple Silicon macOS 的常规与构建依赖，发现 git2 即失败。升级 GPUI 时请复查此例外。
+- GPUI 0.2.2 的测试功能依赖 git2 0.20.4。仅允许该版本的 [RUSTSEC-2026-0183](https://rustsec.org/advisories/RUSTSEC-2026-0183.html) 与 [RUSTSEC-2026-0184](https://rustsec.org/advisories/RUSTSEC-2026-0184.html) 测试依赖提示。脚本同时检查 Apple Silicon macOS、x64 Linux 和 x64 Windows MSVC 的常规与构建依赖，发现 git2 即失败。升级 GPUI 时请复查此例外。
 - 更新 Cargo.lock 后，运行 `node scripts/check-dependencies.mjs --print-inventory` 查看清单。检查每个新增包的来源和许可，同步更新 THIRD_PARTY.md 的行数与内容。
 - 同步服务的安装和回归使用 `npm ci --ignore-scripts`。更新 Wrangler 时请同时评估其间接依赖、完整性哈希和本地双设备测试结果。
 

@@ -1,5 +1,5 @@
 use super::{HostId, Vault};
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Result, anyhow, ensure};
 use ring::{
     aead,
     rand::{SecureRandom, SystemRandom},
@@ -37,7 +37,7 @@ impl KeyStorage {
         KEY_LOOKUPS.set(KEY_LOOKUPS.get() + 1);
         let bytes = match &self.0 {
             Some(bytes) => Zeroizing::new(bytes.to_vec()),
-            None => keychain_key(db, create)?,
+            None => device_key(db, create)?,
         };
         Ok(aead::LessSafeKey::new(
             aead::UnboundKey::new(&aead::AES_256_GCM, &bytes)
@@ -109,32 +109,47 @@ impl KeyStorage {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn keychain_key(db: &Connection, create: bool) -> Result<Zeroizing<Vec<u8>>> {
-    use security_framework::passwords::{get_generic_password, set_generic_password};
-    const SERVICE: &str = "dev.terust.vault-encryption";
+fn device_key(db: &Connection, create: bool) -> Result<Zeroizing<Vec<u8>>> {
     let account: Option<String> = db
         .query_row("SELECT account FROM vault_key WHERE singleton=1", [], |r| {
             r.get(0)
         })
         .optional()?;
     if let Some(account) = account {
-        return get_generic_password(SERVICE, &account)
-            .map(Zeroizing::new)
-            .context("Cannot unlock host passwords in macOS Keychain");
+        return terust_platform::keys::load(&account);
     }
     ensure!(create, "Vault encryption key reference is missing");
+    // A damaged reference must not split an existing vault across two keys.
+    let encrypted: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM host_passwords)
+          OR EXISTS(SELECT 1 FROM host_telnet WHERE sealed IS NOT NULL)
+          OR EXISTS(SELECT 1 FROM private_keys)
+          OR EXISTS(SELECT 1 FROM sync_state)
+          OR EXISTS(SELECT 1 FROM session_logs WHERE metadata IS NOT NULL OR transcript IS NOT NULL)
+          OR EXISTS(SELECT 1 FROM mcp_state WHERE control IS NOT NULL)
+          OR EXISTS(SELECT 1 FROM mcp_clients)
+          OR EXISTS(SELECT 1 FROM mcp_audit WHERE source_label IS NOT NULL)",
+        [],
+        |row| row.get(0),
+    )?;
+    ensure!(!encrypted, "Encrypted vault data has no key reference");
     let account: String = db.query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))?;
-    let key = Zeroizing::new(random::<32>()?.to_vec());
-    set_generic_password(SERVICE, &account, &key)
-        .context("Cannot save vault encryption key in macOS Keychain")?;
-    db.execute("INSERT INTO vault_key VALUES(1,?)", [account])?;
-    Ok(key)
+    let key = Zeroizing::new(random::<32>()?);
+    let reference = terust_platform::keys::store(&account, &key)?;
+    db.execute("INSERT INTO vault_key VALUES(1,?)", [reference])?;
+    Ok(Zeroizing::new(key.to_vec()))
 }
 
-#[cfg(not(target_os = "macos"))]
-fn keychain_key(_: &Connection, _: bool) -> Result<Zeroizing<Vec<u8>>> {
-    anyhow::bail!("Saving host passwords requires macOS Keychain")
+#[test]
+fn missing_key_reference_never_rekeys_existing_ciphertext() -> Result<()> {
+    let vault = Vault::open(Path::new(":memory:"))?;
+    let db = vault.db()?;
+    assert!(device_key(&db, false).is_err());
+    db.execute("INSERT INTO sync_state VALUES(1,x'012345')", [])?;
+    assert!(device_key(&db, true).is_err());
+    let count: i64 = db.query_row("SELECT count(*) FROM vault_key", [], |r| r.get(0))?;
+    assert_eq!(count, 0);
+    Ok(())
 }
 
 impl Vault {

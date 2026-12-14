@@ -49,7 +49,15 @@ If the check succeeds, generate a one-time invitation in the same shell.
 node setup.mjs "$origin"
 ```
 
-Only the invitation digest and expiry are written to D1. The full invitation goes to `~/Library/Application Support/Terust Sync/Setup.txt` on the deployment Mac with mode 0600. It expires after 48 hours or first use. Running setup again on an empty instance replaces the previous invitation. It cannot reset an existing vault. Keep the file out of chat, issues and commits.
+Only the invitation digest and expiry are written to D1. The script saves the full invitation on the deployment machine. It expires after 48 hours or first use. Running setup again on an empty instance replaces the previous invitation. It cannot reset an existing vault. Keep the file out of chat, issues and commits.
+
+| Deployment machine | Invitation file |
+| --- | --- |
+| macOS | `~/Library/Application Support/Terust Sync/Setup.txt` |
+| Linux | `$XDG_DATA_HOME/terust/sync/Setup.txt` or `~/.local/share/terust/sync/Setup.txt` |
+| Windows | `%LOCALAPPDATA%\Terust\sync\Setup.txt` |
+
+The file uses mode 0600 on Unix and inherits the user directory's permissions on Windows. Setting `TERUST_DATA_DIR` disables automatic invitation discovery in Desktop.
 
 ## Create the vault
 

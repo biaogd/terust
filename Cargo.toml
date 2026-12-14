@@ -11,6 +11,7 @@ license = "GPL-3.0-only"
 [workspace.dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 terust-model = { path = "crates/model" }
+terust-platform = { path = "crates/platform" }
 terust-import = { path = "crates/import" }
 terust-vault = { path = "crates/vault" }
 terust-session = { path = "crates/session" }

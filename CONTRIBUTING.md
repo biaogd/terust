@@ -19,12 +19,19 @@ Quit the trial before running integration tests. Use disposable hosts and data. 
 | Area | Source location |
 | --- | --- |
 | Desktop UI, keyboard handling and macOS menus | `apps/desktop/src` |
+| Data and invitation paths, desktop locking, Keychain, Secret Service and DPAPI | `crates/platform` |
 | Domain types, local storage, imports and migrations | `crates/model`, `crates/vault`, `crates/import` |
 | Terminal, session transport and file transfers | `crates/terminal`, `crates/session`, `crates/pty`, `crates/ssh` |
 | Agent tools, policy and execution | `crates/mcp`, `crates/automation` |
 | Encrypted sync and storage backend | `crates/sync`, `sync-server/cloudflare` |
 
 The repository's architecture notes in `docs/architecture.md` are in Chinese. Keep old vault fixtures working when changing storage. Check both PTY and SSH consumers when changing session events. Include a regression test for the behavior that changed.
+
+## Platform checks
+
+The desktop release currently targets Apple Silicon macOS. On Windows and Linux, run the shared library tests in the CI workflow at `.github/workflows/ci.yml`. The Windows job exercises the user-scoped DPAPI store. The Linux job also tests SSH, automation and MCP, then starts an isolated D-Bus session and an unlocked disposable GNOME keyring for the disk vault test. Run that test only with a disposable collection. A missing keyring must leave the vault unpaired.
+
+Keep the invitation paths in `sync-server/cloudflare/setup-path.mjs` and `crates/platform/src/paths.rs` aligned. Run `node --test scripts/release.test.mjs` and `cargo test --locked -p terust-platform -p terust-vault` when changing them.
 
 ## Verify a change
 

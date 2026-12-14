@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 terust-model.workspace = true
+terust-platform.workspace = true
 rusqlite.workspace = true
 anyhow.workspace = true
 ring.workspace = true
@@ -14,7 +15,7 @@ serde.workspace = true
 serde_json.workspace = true
 zeroize.workspace = true
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(target_os = "macos")'.dev-dependencies]
 security-framework = "3"
 
 [dev-dependencies]

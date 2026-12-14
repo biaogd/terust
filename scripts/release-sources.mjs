@@ -20,7 +20,7 @@ export function sourceFile(file) {
     || /^docs\/screenshots\/(?:terminal|hosts|snippets|forwarding)\.jpg$/.test(file)
     || /^scripts\/(?:about\.toml|build-app\.sh|check-dependencies\.mjs|release(?:-sources|\.test)?\.mjs|sign-macos\.sh)$/.test(file)
     || /^releases\/v[0-9.]+(?:-(?:alpha|beta|rc)\.\d+)?\.md$/.test(file)
-    || /^sync-server\/cloudflare\/(?:package(?:-lock)?\.json|wrangler\.jsonc|(?:setup|test|worker)\.mjs|migrations\/[\w-]+\.sql)$/.test(file);
+    || /^sync-server\/cloudflare\/(?:package(?:-lock)?\.json|wrangler\.jsonc|(?:setup|setup-path|test|worker)\.mjs|migrations\/[\w-]+\.sql)$/.test(file);
 }
 
 function archive(folder, name, destination) {
@@ -30,9 +30,18 @@ function archive(folder, name, destination) {
   ], { env: { ...process.env, COPYFILE_DISABLE: "1" }, stdio: "inherit" });
 }
 
+export function sourcePaths(tagged, root = process.cwd()) {
+  const list = (...args) => run("git", ["-C", root, "ls-files", "-z", ...args]).split("\0").filter(Boolean);
+  const files = list("--cached", "--others", "--exclude-standard");
+  if (tagged) return files;
+  // The index still lists the old filename after an unstaged move.
+  const removed = new Set(list("--deleted"));
+  return files.filter(file => !removed.has(file));
+}
+
 export function projectSources(work, out, version, tagged) {
   const name = `Terust-${version}`;
-  const files = run("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]).split("\0").filter(Boolean);
+  const files = sourcePaths(tagged);
   if (!files.includes("Cargo.lock") || !files.includes("apps/desktop/src/main.rs")) {
     throw new Error("Run from a Git checkout with the complete source tree");
   }

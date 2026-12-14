@@ -7283,6 +7283,7 @@ dependencies = [
  "terust-import",
  "terust-mcp",
  "terust-model",
+ "terust-platform",
  "terust-pty",
  "terust-session",
  "terust-ssh",
@@ -7345,6 +7346,22 @@ name = "terust-model"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "zeroize",
+]
+
+[[package]]
+name = "terust-platform"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-io",
+ "base64 0.23.1",
+ "futures-lite 2.7.0",
+ "libc",
+ "oo7",
+ "security-framework",
+ "tempfile",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 
@@ -7423,6 +7440,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "terust-model",
+ "terust-platform",
  "zeroize",
 ]
 

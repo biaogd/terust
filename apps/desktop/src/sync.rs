@@ -13,6 +13,7 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
+use terust_platform::setup_path;
 use terust_sync::{Action as Request, Choice, Engine, Output, Status};
 use terust_vault::Vault;
 
@@ -617,8 +618,7 @@ impl Render for Panel {
             );
         }
         if !status.connected {
-            let local = std::env::var_os("TERUST_DATA_DIR").is_none()
-                && setup_path().is_some_and(|p| p.is_file());
+            let local = setup_path().is_some_and(|p| p.is_file());
             let check = Checkbox::new("credentials")
                 .checked(self.credentials)
                 .label("Sync keys and identities (new Vault only)")
@@ -827,10 +827,6 @@ impl Render for Panel {
         }
         body.child(devices)
     }
-}
-
-fn setup_path() -> Option<std::path::PathBuf> {
-    std::env::home_dir().map(|h| h.join("Library/Application Support/Terust Sync/Setup.txt"))
 }
 
 #[cfg(test)]
