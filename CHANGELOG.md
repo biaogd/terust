@@ -1,5 +1,10 @@
 [Terust](README.md) · [简体中文](#中文版)
 
+# Terust 0.1.3 · Floating MCP approvals · 2026-12-14
+
+- [Review MCP commands](docs/mcp.en.md#grant-access) in a floating panel without interrupting terminal input. Switch between requests or reopen the panel from the shield icon. Restart MCP clients after upgrading to see each 90-second countdown.
+- Fixed premature truncation of host names when resizing the window or opening the host editor.
+
 # Terust 0.1.2 · Signed updates and terminal completion · 2026-12-14
 
 - [Install v0.1.2](https://github.com/biaogd/terust/releases/tag/v0.1.2) manually once. Packaged builds check GitHub daily for stable versions. Open **Settings → Version** to check manually or turn off daily checks.
@@ -24,6 +29,11 @@ The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includ
 - Back up your vault before upgrading to schema v26. Keep databases, invitations, recovery codes and MCP tokens out of source control.
 
 ## 中文版
+
+**Terust 0.1.3 全局 MCP 审批浮窗 · 2026-12-14**
+
+- 在[浮窗中审批 MCP 命令](docs/mcp.md)，终端输入不中断。可切换多条请求，收起后点盾牌重新展开。更新后重启 MCP 客户端即可查看每条请求的 90 秒倒计时。
+- 修复缩放窗口或打开主机编辑抽屉后主机名提前截断的问题。
 
 **Terust 0.1.2 应用内更新与终端补全修复 · 2026-12-14**
 

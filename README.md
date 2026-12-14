@@ -4,7 +4,7 @@
 
 **An SSH and SFTP client for macOS, Windows and Linux.**
 
-English · [简体中文](README.zh-CN.md) · [Download v0.1.2](#install-terust) · [Desktop guide](docs/guide.md) · [Sync](docs/sync.md) · [MCP](docs/mcp.en.md)
+English · [简体中文](README.zh-CN.md) · [Download v0.1.3](#install-terust) · [Desktop guide](docs/guide.md) · [Sync](docs/sync.md) · [MCP](docs/mcp.en.md)
 
 Manage SSH hosts, open terminals, transfer files and forward ports in one window. Terust keeps your vault on your computer and requires no account. You can enable self-hosted encrypted sync or grant an MCP agent access to individual hosts. Both are off by default.
 
@@ -14,15 +14,15 @@ Manage SSH hosts, open terminals, transfer files and forward ports in one window
 
 ## Install Terust
 
-Download your installer and [SHA256SUMS](https://github.com/biaogd/terust/releases/download/v0.1.2/SHA256SUMS) from [Terust v0.1.2](https://github.com/biaogd/terust/releases/tag/v0.1.2). [Verify the download](docs/release.md) before installing.
+Download your installer and [SHA256SUMS](https://github.com/biaogd/terust/releases/download/v0.1.3/SHA256SUMS) from [Terust v0.1.3](https://github.com/biaogd/terust/releases/tag/v0.1.3). [Verify the download](docs/release.md) before installing.
 
 | Platform | Download | Signing status |
 | --- | --- | --- |
-| macOS · Apple Silicon | [DMG](https://github.com/biaogd/terust/releases/download/v0.1.2/Terust-0.1.2-macOS-arm64-adhoc.dmg) | Ad hoc signature, no Apple notarization |
-| Windows · x64 | [Setup EXE](https://github.com/biaogd/terust/releases/download/v0.1.2/Terust-0.1.2-Windows-x64-Setup.exe) | Unsigned |
-| Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.1.2/Terust-0.1.2-Linux-amd64.deb) | Unsigned |
+| macOS · Apple Silicon | [DMG](https://github.com/biaogd/terust/releases/download/v0.1.3/Terust-0.1.3-macOS-arm64-adhoc.dmg) | Ad hoc signature, no Apple notarization |
+| Windows · x64 | [Setup EXE](https://github.com/biaogd/terust/releases/download/v0.1.3/Terust-0.1.3-Windows-x64-Setup.exe) | Unsigned |
+| Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.1.3/Terust-0.1.3-Linux-amd64.deb) | Unsigned |
 
-**Upgrading from v0.1.1 or earlier?** Install v0.1.2 manually once. For future releases, open [Settings → Version](docs/guide.md#in-app-updates) to check for updates and review the release notes.
+On v0.1.2, open [Settings → Version](docs/guide.md#in-app-updates) to update. On v0.1.1 or earlier, install v0.1.3 manually.
 
 Open **Vaults → Hosts → New host** to add your first server. For a local terminal, press `⌘L` on macOS or `Ctrl+Shift+L` on Windows and Linux. See the [desktop guide](docs/guide.md) for host verification, file transfers and keyboard shortcuts.
 
