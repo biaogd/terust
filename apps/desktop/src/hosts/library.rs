@@ -162,7 +162,7 @@ impl HostsPage {
         cx.notify();
     }
 
-    fn card(&self, glyph: &'static str, title: String, subtitle: String) -> Div {
+    fn card(&self, glyph: &'static str, title: impl IntoElement, subtitle: String) -> Div {
         row()
             .min_w_0()
             .relative()
@@ -227,7 +227,10 @@ impl HostsPage {
                 Some(tags) => format!("{}, {}", host_subtitle(host), tags.join(", ")),
                 None => host_subtitle(host),
             };
-            self.card("server", host.profile.label.clone(), subtitle)
+            let title = host.profile.label.clone();
+            #[cfg(test)]
+            let title = super::tests::observe_title(host.id, title, cx);
+            self.card("server", title, subtitle)
         };
         card.id(("host", id))
             .group("host-item")
@@ -557,14 +560,16 @@ impl HostsPage {
             parent_by_name.get(name).copied().flatten() == self.group.as_deref()
                 && name.to_lowercase().contains(&query)
         });
-        let available = f32::from(w.viewport_size().width)
-            - NAV_WIDTH
-            - 60.
-            - if self.editor.is_some() || self.group_editor.is_some() {
-                DRAWER_WIDTH
-            } else {
-                0.
-            };
+        let window_width = f32::from(w.viewport_size().width);
+        let drawer_width = if self.editor.is_some() {
+            DRAWER_WIDTH.min(window_width * HOST_DRAWER_MAX_RATIO)
+        } else if self.group_editor.is_some() {
+            DRAWER_WIDTH
+        } else {
+            0.
+        };
+        let content_width = (window_width - NAV_WIDTH - drawer_width).max(0.);
+        let available = content_width - 60.;
         let columns = if self.list {
             1
         } else {
@@ -580,7 +585,12 @@ impl HostsPage {
                     s.w(px(f32::from(tracks) * 360. - 10.)).max_w_full()
                 })
         };
-        let mut content = col().min_w_0().flex_1().child(self.toolbar(&query, cx));
+        // GPUI can shorten text runs during the workspace's first layout pass.
+        // Give the library its actual width before measuring the card labels.
+        let mut content = col()
+            .min_w(px(content_width))
+            .flex_1()
+            .child(self.toolbar(&query, cx));
         if let Some(quick) = &self.quick_connection {
             content = content.child(quick.render(cx));
         }

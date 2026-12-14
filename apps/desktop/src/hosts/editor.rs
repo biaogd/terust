@@ -486,7 +486,7 @@ impl Editor {
             .debug_selector(|| "editor".into())
             .track_focus(&self.focus)
             .w(px(DRAWER_WIDTH))
-            .max_w(relative(0.45))
+            .max_w(relative(HOST_DRAWER_MAX_RATIO))
             .h_full()
             .flex_shrink_0()
             .bg(rgb(palette().canvas))

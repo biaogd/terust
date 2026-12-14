@@ -30,6 +30,117 @@ fn right_click(cx: &mut VisualTestContext, selector: &'static str) {
     });
 }
 
+struct TitleProbe(
+    terust_model::HostId,
+    std::cell::RefCell<Option<gpui::TextLayout>>,
+);
+impl gpui::Global for TitleProbe {}
+
+pub(super) fn observe_title(
+    id: terust_model::HostId,
+    title: String,
+    cx: &gpui::App,
+) -> gpui::StyledText {
+    let text = gpui::StyledText::new(title);
+    if let Some(probe) = cx.try_global::<TitleProbe>()
+        && probe.0 == id
+    {
+        probe.1.replace(Some(text.layout().clone()));
+    }
+    text
+}
+
+#[gpui::test]
+fn host_card_resize_keeps_the_full_text_run(cx: &mut TestAppContext) {
+    use gpui::{px, size};
+    use std::sync::Arc;
+    const LABEL: &str = "qa-cluster-online1";
+    let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();
+    let profile = HostProfile {
+        label: LABEL.into(),
+        group: "Lab".into(),
+        agent_forwarding: false,
+        ssh_theme: None,
+        backspace: Default::default(),
+        telnet: None,
+        target: SshTarget {
+            endpoint: Endpoint {
+                address: "example.test".into(),
+                port: 22,
+            },
+            username: "ops".into(),
+            auth: Authentication::Password,
+        },
+    };
+    let id = vault.save(None, &profile).unwrap();
+    for _ in 0..4 {
+        vault.duplicate_host(id).unwrap();
+    }
+    cx.update(gpui_component::init);
+    cx.update(|cx| cx.set_global(TitleProbe(id, Default::default())));
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let ssh = terust_ssh::SshClient::new(runtime.handle().clone(), Arc::new(vault.clone()));
+    // The workspace performs an extra narrow layout pass that HostsPage alone skips.
+    let mut page = None;
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let hosts =
+            cx.new(|cx| HostsPage::new(vault.clone(), vault.hosts().unwrap(), vec![], w, cx));
+        page = Some(hosts.clone());
+        let workspace = cx.new(|cx| crate::workspace::Workspace::new(hosts, ssh, w, cx));
+        Root::new(workspace, w, cx)
+    });
+    let resize = |w: &mut VisualTestContext, width, fits| {
+        w.simulate_resize(size(px(width), px(700.)));
+        w.run_until_parked();
+        w.update(|win, cx| {
+            let probe = cx.global::<TitleProbe>().1.borrow();
+            let layout = probe.as_ref().unwrap();
+            if fits {
+                assert_eq!(layout.wrapped_text(), LABEL);
+                // GPUI's mock shaper ignores run lengths. Check the cached layout
+                // against a full run, since the source string can still be intact.
+                let line = layout.line_layout_for_index(0).unwrap();
+                let run = win.text_style().to_run(LABEL.len());
+                let full = win
+                    .text_system()
+                    .shape_text(
+                        LABEL.into(),
+                        line.font_size(),
+                        &[run],
+                        line.wrap_width,
+                        Some(1),
+                    )
+                    .unwrap();
+                assert!(
+                    Arc::ptr_eq(&line.unwrapped_layout, &full[0].unwrapped_layout),
+                    "short text run at window width {width}, label width {:?}",
+                    line.wrap_width
+                );
+                assert!(line.unwrapped_layout.width <= layout.bounds().size.width);
+            } else {
+                assert!(layout.text().ends_with('…'));
+            }
+        });
+    };
+    for width in [900., 1280., 1394., 720., 1264.] {
+        resize(w, width, true);
+    }
+    click(w, "new");
+    resize(w, 720., false);
+    resize(w, 1280., true);
+    click(w, "close-editor");
+    let page = page.unwrap();
+    for list in [true, false] {
+        w.update(|_, cx| {
+            page.update(cx, |p, cx| {
+                p.list = list;
+                cx.notify();
+            })
+        });
+        resize(w, 1280., true);
+    }
+}
+
 #[gpui::test]
 fn split_add_control_keeps_new_host_separate_from_group_and_import(cx: &mut TestAppContext) {
     let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();

@@ -714,7 +714,7 @@ impl Render for HostsPage {
             return div()
                 .relative()
                 .w(px(style::DRAWER_WIDTH))
-                .max_w(relative(0.45))
+                .max_w(relative(style::HOST_DRAWER_MAX_RATIO))
                 .flex_shrink_0()
                 .h_full()
                 .when_some(self.editor.as_ref(), |view, editor| {
