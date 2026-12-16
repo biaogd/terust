@@ -106,6 +106,9 @@ fn open_window(
     let bounds = Bounds::centered(None, size(px(1280.), px(800.)), cx);
     cx.open_window(
         WindowOptions {
+            // AppKit otherwise consumes clicks across the transparent titlebar
+            // before GPUI sees the tabs. Only blank areas initiate a drag.
+            is_movable: !cfg!(target_os = "macos"),
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             #[cfg(target_os = "linux")]
             app_id: Some("dev.terust.desktop".into()),

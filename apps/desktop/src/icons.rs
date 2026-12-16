@@ -4,6 +4,22 @@ use std::borrow::Cow;
 // Single-color paths are tinted by GPUI at the display scale of the window.
 const PATHS: &[(&str, &str)] = &[
     (
+        "transfer-pause",
+        r#"<rect x="5" y="4" width="5" height="16" rx="1.5"/><rect x="14" y="4" width="5" height="16" rx="1.5"/>"#,
+    ),
+    (
+        "transfer-resume",
+        r#"<path d="M6 4a1 1 0 0 1 1.5-.9l13 8a1 1 0 0 1 0 1.8l-13 8A1 1 0 0 1 6 20Z"/>"#,
+    ),
+    (
+        "transfer-retry",
+        r#"<path d="M4 4v6h6M4 10a8 8 0 1 1 1 7" stroke="white" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/>"#,
+    ),
+    (
+        "transfer-done",
+        r#"<path d="m4 12 5 5L20 6" stroke="white" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-linecap="round"/>"#,
+    ),
+    (
         "log-time",
         r#"<path fill-rule="evenodd" d="M12 1a11 11 0 1 0 0 22 11 11 0 1 0 0-22zm-1 3h2v9H5v-2h6z"/>"#,
     ),

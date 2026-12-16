@@ -1,11 +1,11 @@
 use super::{FileBrowser, Operation, navigation::Side, pane, valid_name};
+mod reconnect;
 use crate::theme::palette;
 use crate::{icons::icon, ui::*};
 use anyhow::{Context as _, Result, ensure};
 use gpui::{prelude::*, *};
 use std::{
     collections::VecDeque,
-    ffi::OsStr,
     path::{Path, PathBuf},
     sync::Arc,
     time::Instant,
@@ -66,6 +66,10 @@ struct QueuedCopy {
     state: JobState,
     progress: Progress,
     started_at: Instant,
+    started_bytes: u64,
+    reconnect: Option<Task<()>>,
+    retry_in: u64,
+    reconnect_error: Option<String>,
     dismissed: bool,
     _observer: Task<()>,
 }
@@ -85,10 +89,7 @@ impl Transfers {
             || self.checking.is_some()
             || self.conflict.is_some()
             || self.retry_after_connect.is_some()
-            || self
-                .jobs
-                .iter()
-                .any(|j| matches!(j.state, JobState::Pending | JobState::Running))
+            || self.jobs.iter().any(|j| !j.state.finished())
     }
 
     pub(super) fn new(executor: &tokio::runtime::Handle) -> Self {
@@ -574,27 +575,19 @@ impl FileBrowser {
         cx: &mut Context<Self>,
     ) {
         let enqueued = match &pending.request.transfer {
-            Transfer::Upload { .. } => {
-                let Some(client) = self.connection_for(pending.request.target_remote.as_ref())
-                else {
+            Transfer::Upload { .. } | Transfer::Download { .. } => {
+                let Some(client) = self.connection_for(pending.request.primary_remote()) else {
                     self.error = Some("Remote connection is closed".into());
                     cx.notify();
                     return;
                 };
-                self.transfers
-                    .worker
-                    .enqueue(client, pending.request.transfer.clone(), existing)
-            }
-            Transfer::Download { .. } => {
-                let Some(client) = self.connection_for(pending.request.source_remote.as_ref())
-                else {
-                    self.error = Some("Remote connection is closed".into());
-                    cx.notify();
-                    return;
-                };
-                self.transfers
-                    .worker
-                    .enqueue(client, pending.request.transfer.clone(), existing)
+                let worker = &self.transfers.worker;
+                let transfer = pending.request.transfer.clone();
+                if matches!(pending.request.kind, pane::FileKind::Regular) {
+                    worker.enqueue_resumable(client, transfer, existing)
+                } else {
+                    worker.enqueue(client, transfer, existing)
+                }
             }
             Transfer::LocalCopy { source, target } => {
                 self.transfers
@@ -636,16 +629,32 @@ impl FileBrowser {
                 let status = state.borrow_and_update().clone();
                 let count = *progress.borrow_and_update();
                 let completed = matches!(status, JobState::Completed);
-                let final_status = !matches!(status, JobState::Pending | JobState::Running);
+                let final_status = status.finished();
                 let result = page.update_in(cx, |page, w, cx| {
                     let copy = &mut page.transfers.jobs[index];
-                    if matches!(copy.state, JobState::Pending)
+                    if !matches!(copy.state, JobState::Running)
                         && matches!(status, JobState::Running)
                     {
                         copy.started_at = Instant::now();
+                        copy.started_bytes = count.bytes;
+                    }
+                    let waiting = status.needs_connection();
+                    if !waiting
+                        || matches!(status, JobState::WaitingForCleanup)
+                            && !matches!(copy.state, JobState::WaitingForCleanup)
+                    {
+                        copy.reconnect = None;
+                        copy.reconnect_error = None;
                     }
                     copy.state = status;
                     copy.progress = count;
+                    if waiting
+                        && copy.reconnect.is_none()
+                        && copy.reconnect_error.is_none()
+                        && crate::preferences::get(cx).reconnect
+                    {
+                        page.auto_resume(index, w, cx);
+                    }
                     if completed {
                         page.refresh_copy_destination(index, w, cx);
                     }
@@ -673,6 +682,10 @@ impl FileBrowser {
             state: JobState::Pending,
             progress: Progress::default(),
             started_at: Instant::now(),
+            started_bytes: 0,
+            reconnect: None,
+            retry_in: 0,
+            reconnect_error: None,
             dismissed: false,
             _observer: observer,
         };
@@ -744,10 +757,17 @@ impl FileBrowser {
         .flatten()
         .find(|endpoint| self.connection_for(Some(endpoint)).is_none())
         .cloned();
-        if let Some(endpoint) = needs_reconnect {
+        let force_login = self.transfers.jobs[index].state.needs_connection();
+        let reconnect = if force_login {
+            request.primary_remote().cloned()
+        } else {
+            needs_reconnect
+        };
+        if let Some(endpoint) = reconnect {
             if self.remote[endpoint.side.index()].login.is_some() {
                 return;
             }
+            self.transfers.jobs[index].reconnect = None;
             self.connect_on(endpoint.side, endpoint.host, w, cx);
             if self.remote[endpoint.side.index()].login.is_some() {
                 self.transfers.retry_after_connect = Some(index);
@@ -795,6 +815,15 @@ impl FileBrowser {
             }
         }
         let partial = match &copy.state {
+            JobState::Paused | JobState::WaitingForConnection | JobState::WaitingForCleanup => {
+                if let Some(connection) = self.connection_for(copy.request.primary_remote())
+                    && let Err(error) = copy.job.resume(connection)
+                {
+                    self.error = Some(error.to_string());
+                    cx.notify();
+                }
+                return;
+            }
             JobState::Failed { remote_partial, .. } => remote_partial.clone(),
             JobState::Cancelled => None,
             _ => return,
@@ -974,7 +1003,7 @@ impl FileBrowser {
                 .id("sftp-transfer-queue")
                 .w_full()
                 .overflow_y_scroll()
-                .max_h(px(160.))
+                .max_h(px(168.))
                 .min_h_0()
                 .children(
                     visible_jobs
@@ -984,7 +1013,7 @@ impl FileBrowser {
             panel = panel
                 .border_t_1()
                 .border_color(rgb(palette().line))
-                .bg(rgb(palette().control))
+                .bg(rgb(palette().card))
                 .child(queue);
         }
         panel
@@ -996,228 +1025,347 @@ impl FileBrowser {
         copy: &QueuedCopy,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
+        let p = palette();
         let progress = copy.progress;
-        let fraction = progress.total.and_then(|total| {
-            (total > 0).then(|| (progress.bytes as f32 / total as f32).clamp(0.0, 1.0))
-        });
+        let (glyph, direction) = match &copy.request.transfer {
+            Transfer::Upload { .. } => ("arrow-up", "Upload"),
+            Transfer::Download { .. } => ("arrow-down", "Download"),
+            Transfer::LocalCopy { .. } => ("copy", "Local copy"),
+            Transfer::RemoteCopy { .. } => ("copy", "Remote copy"),
+        };
         let name = destination_name(&copy.request.transfer);
-        let left_stats = match &copy.state {
-            JobState::Pending => Some(String::from("Queued")),
-            JobState::Running => Some(format_running_stats(progress, copy.started_at)),
-            JobState::Completed => {
-                let done_bytes = progress.total.unwrap_or(progress.bytes);
-                Some(format!("Completed · {}", pane::file_size(done_bytes)))
-            }
-            JobState::Cancelled => Some(String::from("Cancelled")),
-            JobState::Failed { .. } => None,
+        let hint = format!("{direction} · {name}");
+        let status = copy.status();
+        let color = match copy.state {
+            JobState::Completed => p.success,
+            JobState::Failed { .. } => p.error,
+            JobState::WaitingForConnection | JobState::WaitingForCleanup => p.warning,
+            JobState::Verifying { .. } => p.tag_text,
+            JobState::Running => p.info,
+            _ => p.muted,
         };
-        let right_controls = match &copy.state {
-            JobState::Pending | JobState::Running => row()
-                .flex_none()
-                .gap_3()
-                .child(
-                    div()
-                        .w(px(180.))
-                        .h(px(4.))
-                        .flex_none()
-                        .rounded_full()
-                        .overflow_hidden()
-                        .bg(rgb(palette().edge))
-                        .child(
-                            div()
-                                .h_full()
-                                .w(relative(fraction.unwrap_or(0.0)))
-                                .bg(rgb(pane::PRIMARY)),
-                        ),
-                )
-                .child(
-                    transfer_ghost_button(
-                        ("sftp-transfer-cancel", index),
-                        "sftp-transfer-cancel",
-                        "Discard",
-                        palette().ink,
-                    )
-                    .on_click(cx.listener(move |page, _, _, cx| {
-                        page.transfers.jobs[index].job.cancel();
-                        cx.notify();
-                    })),
-                ),
-            JobState::Failed { error, .. } => row()
-                .flex_none()
-                .gap_3()
-                .child(
-                    div()
-                        .max_w(px(280.))
-                        .truncate()
-                        .text_size(px(12.))
-                        .text_color(rgb(pane::DANGER))
-                        .child(error.clone()),
-                )
-                .child(
-                    transfer_ghost_button(
-                        ("sftp-transfer-retry", index),
-                        "sftp-transfer-retry",
-                        "Retry",
-                        pane::PRIMARY,
-                    )
-                    .on_click(cx.listener(move |page, _, w, cx| page.retry_copy(index, w, cx))),
-                )
-                .child(
-                    transfer_ghost_button(
-                        ("sftp-transfer-dismiss", index),
-                        "sftp-transfer-dismiss",
-                        "Discard",
-                        palette().ink,
-                    )
-                    .on_click(cx.listener(move |page, _, _, cx| {
-                        page.transfers.jobs[index].dismissed = true;
-                        cx.notify();
-                    })),
-                ),
-            JobState::Cancelled => row()
-                .flex_none()
-                .gap_3()
-                .child(
-                    transfer_ghost_button(
-                        ("sftp-transfer-retry", index),
-                        "sftp-transfer-retry",
-                        "Retry",
-                        pane::PRIMARY,
-                    )
-                    .on_click(cx.listener(move |page, _, w, cx| page.retry_copy(index, w, cx))),
-                )
-                .child(
-                    transfer_ghost_button(
-                        ("sftp-transfer-dismiss", index),
-                        "sftp-transfer-dismiss",
-                        "Discard",
-                        palette().ink,
-                    )
-                    .on_click(cx.listener(move |page, _, _, cx| {
-                        page.transfers.jobs[index].dismissed = true;
-                        cx.notify();
-                    })),
-                ),
-            JobState::Completed => row().flex_none().child(
-                transfer_ghost_button(
-                    ("sftp-transfer-dismiss", index),
-                    "sftp-transfer-dismiss",
-                    "Dismiss",
-                    palette().muted,
-                )
-                .on_click(cx.listener(move |page, _, _, cx| {
-                    page.transfers.jobs[index].dismissed = true;
-                    cx.notify();
-                })),
-            ),
-        };
-        row()
-            .id(("sftp-transfer-job", index))
-            .w_full()
+        let show_bar = !copy.state.finished() && !matches!(copy.state, JobState::WaitingForCleanup);
+        let fraction = progress
+            .total
+            .filter(|&total| total != 0)
+            .map(|total| (progress.bytes as f64 / total as f64).min(1.0));
+        let status_hint = status.clone();
+        let details = col()
+            .flex_1()
             .min_w_0()
-            .h(px(40.))
-            .px_4()
-            .gap_4()
-            .text_size(px(12.))
+            .gap(px(6.))
             .child(
                 row()
-                    .flex_1()
-                    .min_w_0()
-                    .overflow_hidden()
+                    .w_full()
                     .gap_2()
-                    .child(div().flex_none().child(pane::file_icon(
-                        copy.request.kind,
-                        OsStr::new(&name),
-                        false,
-                    )))
+                    .when(matches!(copy.state, JobState::Completed), |r| {
+                        r.child(icon("transfer-done", 15., color).flex_shrink_0())
+                    })
                     .child(
                         div()
+                            .id(("transfer-status", index))
+                            .flex_1()
                             .min_w_0()
                             .truncate()
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(rgb(palette().ink))
-                            .child(name),
+                            .text_color(rgb(color))
+                            .tooltip(move |w, cx| {
+                                gpui_component::tooltip::Tooltip::new(status_hint.clone())
+                                    .build(w, cx)
+                            })
+                            .child(status),
                     )
-                    .when_some(left_stats, |r, stats| {
+                    .when_some(fraction.filter(|_| show_bar), |r, ratio| {
                         r.child(
                             div()
                                 .flex_none()
-                                .text_size(px(12.))
-                                .text_color(rgb(palette().muted))
-                                .child(stats),
+                                .text_color(rgb(p.ink))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(format!("{}%", (ratio * 100.) as u8)),
                         )
                     }),
             )
-            .child(right_controls)
+            .when(show_bar, |r| {
+                r.child(
+                    div()
+                        .debug_selector(move || format!("sftp-transfer-track-{index}"))
+                        .w_full()
+                        .h(px(5.))
+                        .rounded_full()
+                        .overflow_hidden()
+                        .bg(rgb(p.edge))
+                        .child(
+                            div()
+                                .h_full()
+                                .w(relative(fraction.unwrap_or_default() as f32))
+                                .rounded_full()
+                                .bg(rgb(if matches!(copy.state, JobState::Running) {
+                                    pane::PRIMARY
+                                } else {
+                                    color
+                                })),
+                        ),
+                )
+            });
+        let action =
+            |selector, glyph, label, color| transfer_button(index, selector, glyph, label, color);
+        let controls = row().flex_none().w(px(64.)).justify_end().gap_1();
+        let controls = match &copy.state {
+            JobState::WaitingForCleanup => controls
+                .when(copy.reconnect.is_none(), |r| {
+                    r.child(
+                        action(
+                            "sftp-transfer-cleanup",
+                            "transfer-retry",
+                            "Reconnect to clean up",
+                            p.info,
+                        )
+                        .on_click(cx.listener(move |page, _, w, cx| page.retry_copy(index, w, cx))),
+                    )
+                })
+                .child(
+                    action(
+                        "sftp-transfer-dismiss",
+                        "close",
+                        "Stop cleanup and dismiss",
+                        p.muted,
+                    )
+                    .on_click(cx.listener(move |page, _, _, cx| {
+                        let copy = &mut page.transfers.jobs[index];
+                        copy.job.cancel();
+                        copy.dismissed = true;
+                        copy.reconnect = None;
+                        cx.notify();
+                    })),
+                ),
+            JobState::Failed { .. } | JobState::Cancelled | JobState::Completed => controls
+                .when(!matches!(copy.state, JobState::Completed), |r| {
+                    r.child(
+                        action(
+                            "sftp-transfer-retry",
+                            "transfer-retry",
+                            "Restart transfer",
+                            p.info,
+                        )
+                        .on_click(cx.listener(move |page, _, w, cx| page.retry_copy(index, w, cx))),
+                    )
+                })
+                .child(
+                    action("sftp-transfer-dismiss", "close", "Dismiss", p.muted).on_click(
+                        cx.listener(move |page, _, _, cx| {
+                            page.transfers.jobs[index].dismissed = true;
+                            cx.notify();
+                        }),
+                    ),
+                ),
+            _ => {
+                controls
+                    .when(
+                        copy.job.can_pause() && !matches!(copy.state, JobState::Pending),
+                        |r| {
+                            if matches!(copy.state, JobState::Paused)
+                                || (matches!(copy.state, JobState::WaitingForConnection)
+                                    && copy.reconnect.is_none())
+                            {
+                                r.child(
+                                    action(
+                                        "sftp-transfer-resume",
+                                        "transfer-resume",
+                                        "Resume transfer",
+                                        p.info,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |page, _, w, cx| page.retry_copy(index, w, cx),
+                                    )),
+                                )
+                            } else {
+                                r.child(
+                                    action(
+                                        "sftp-transfer-pause",
+                                        "transfer-pause",
+                                        "Pause transfer",
+                                        p.ink,
+                                    )
+                                    .on_click(cx.listener(
+                                        move |page, _, _, _| page.transfers.jobs[index].job.pause(),
+                                    )),
+                                )
+                            }
+                        },
+                    )
+                    .child(
+                        action("sftp-transfer-cancel", "close", "Cancel transfer", p.muted)
+                            .on_click(cx.listener(move |page, _, _, cx| {
+                                if page.transfers.retry_after_connect == Some(index) {
+                                    page.transfers.retry_after_connect = None;
+                                }
+                                page.transfers.jobs[index].job.cancel();
+                                cx.notify();
+                            })),
+                    )
+            }
+        };
+        row()
+            .id(("sftp-transfer-job", index))
             .debug_selector(move || format!("sftp-transfer-job-{index}"))
+            .w_full()
+            .min_w_0()
+            .flex_none()
+            .h(px(56.))
+            .px_4()
+            .gap_4()
+            .border_b_1()
+            .border_color(rgb(p.line))
+            .text_size(px(12.))
+            .line_height(px(16.))
+            .child(
+                row()
+                    .flex_none()
+                    .w(relative(0.28))
+                    .min_w(px(204.))
+                    .max_w(px(330.))
+                    .gap_3()
+                    .child(
+                        row()
+                            .id(("transfer-direction", index))
+                            .debug_selector(move || format!("sftp-direction-{glyph}"))
+                            .size(px(30.))
+                            .flex_none()
+                            .rounded(px(9.))
+                            .justify_center()
+                            .bg(rgb(p.info_bg))
+                            .child(icon(glyph, 19., p.info))
+                            .tooltip(move |w, cx| {
+                                gpui_component::tooltip::Tooltip::new(direction).build(w, cx)
+                            }),
+                    )
+                    .child(
+                        col()
+                            .id(("transfer-name", index))
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(2.))
+                            .tooltip(move |w, cx| {
+                                gpui_component::tooltip::Tooltip::new(hint.clone()).build(w, cx)
+                            })
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(13.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(rgb(p.ink))
+                                    .child(name),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_color(rgb(p.muted))
+                                    .child(transfer_size(progress, &copy.state, direction)),
+                            ),
+                    ),
+            )
+            .child(details)
+            .child(controls)
     }
 }
 
-fn transfer_ghost_button(
-    id: (&'static str, usize),
+fn transfer_button(
+    index: usize,
     selector: &'static str,
+    glyph: &'static str,
     label: &'static str,
     color: u32,
 ) -> Stateful<Div> {
     row()
-        .id(id)
+        .id((selector, index))
         .debug_selector(move || selector.to_owned())
-        .h(px(26.))
-        .px_2()
-        .rounded_md()
+        .size(px(30.))
+        .flex_none()
+        .justify_center()
+        .rounded(px(8.))
         .cursor_pointer()
-        .text_size(px(12.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(color))
         .hover(|s| s.bg(rgb(palette().selected)))
-        .child(label)
+        .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(label).build(w, cx))
+        .child(icon(glyph, 16., color))
 }
 
-fn format_running_stats(progress: Progress, started_at: Instant) -> String {
-    let size = progress.total.map_or_else(
-        || pane::file_size(progress.bytes),
-        |total| {
-            format!(
-                "{}/{}",
-                pane::file_size(progress.bytes),
-                pane::file_size(total)
-            )
-        },
-    );
-    let elapsed = started_at.elapsed().as_secs_f64();
-    if elapsed < 0.25 || progress.bytes == 0 {
-        return size;
-    }
-    let bytes_per_sec = progress.bytes as f64 / elapsed;
-    if bytes_per_sec < 1.0 {
-        return size;
-    }
-    let speed = format!("{}/s", pane::file_size(bytes_per_sec as u64));
-    if let Some(total) = progress.total
-        && total > progress.bytes
-    {
-        let remaining_secs = ((total - progress.bytes) as f64 / bytes_per_sec).ceil() as u64;
+fn transfer_size(progress: Progress, state: &JobState, direction: &str) -> String {
+    if matches!(state, JobState::Completed) {
         return format!(
-            "{size},  {speed},  {} remaining",
-            format_eta(remaining_secs)
+            "{direction} · {}",
+            pane::file_size(progress.total.unwrap_or(progress.bytes))
         );
     }
-    format!("{size},  {speed}")
+    match progress.total {
+        Some(total) => format!(
+            "{} / {}",
+            pane::file_size(progress.bytes),
+            pane::file_size(total)
+        ),
+        None if progress.bytes > 0 => pane::file_size(progress.bytes),
+        None => direction.into(),
+    }
 }
 
-fn format_eta(secs: u64) -> String {
-    match secs {
-        0 => String::from("less than a second"),
-        1 => String::from("about ~1 second"),
-        2..=59 => format!("about ~{secs} seconds"),
-        60..=119 => String::from("about ~1 minute"),
-        120..=3599 => format!("about ~{} minutes", (secs + 30) / 60),
-        _ => {
-            let hours = (secs + 1800) / 3600;
-            if hours == 1 {
-                String::from("about ~1 hour")
-            } else {
-                format!("about ~{hours} hours")
+impl QueuedCopy {
+    fn status(&self) -> String {
+        match &self.state {
+            JobState::Pending => "Queued".into(),
+            JobState::Paused => "Paused".into(),
+            JobState::Verifying { percent } => {
+                format!("Verifying partial file · {percent}% checked")
+            }
+            JobState::WaitingForCleanup | JobState::WaitingForConnection => {
+                let cleanup = matches!(self.state, JobState::WaitingForCleanup);
+                if self.reconnect.is_none() {
+                    return if cleanup {
+                        "Cancelled · Remote cleanup pending".into()
+                    } else {
+                        self.reconnect_error
+                            .clone()
+                            .unwrap_or_else(|| "Waiting for connection".into())
+                    };
+                }
+                let label = if cleanup {
+                    "Cancelled · Remote cleanup"
+                } else {
+                    "Waiting for connection"
+                };
+                if self.retry_in == 0 && !cleanup {
+                    "Reconnecting…".into()
+                } else if self.retry_in == 0 {
+                    format!("{label} · Reconnecting…")
+                } else {
+                    format!("{label} · Retrying in {}s", self.retry_in)
+                }
+            }
+            JobState::Completed => "Completed".into(),
+            JobState::Cancelled => "Cancelled".into(),
+            JobState::Failed { error, .. } => error.clone(),
+            JobState::Running => {
+                let label = match self.request.transfer {
+                    Transfer::Upload { .. } => "Uploading",
+                    Transfer::Download { .. } => "Downloading",
+                    _ => "Copying",
+                };
+                let elapsed = self.started_at.elapsed().as_secs_f64();
+                let bytes = self.progress.bytes.saturating_sub(self.started_bytes);
+                if elapsed < 0.25 || bytes == 0 {
+                    return label.into();
+                }
+                let rate = bytes as f64 / elapsed;
+                let mut stats = format!("{label} · {}/s", pane::file_size(rate as u64));
+                if let Some(total) = self.progress.total
+                    && total > self.progress.bytes
+                {
+                    let seconds = ((total - self.progress.bytes) as f64 / rate).ceil() as u64;
+                    let remaining = match seconds {
+                        0..60 => format!("{seconds}s"),
+                        60..3600 => format!("{}m {}s", seconds / 60, seconds % 60),
+                        _ => format!("{}h {}m", seconds / 3600, seconds % 3600 / 60),
+                    };
+                    stats.push_str(&format!(" · {remaining} left"));
+                }
+                stats
             }
         }
     }

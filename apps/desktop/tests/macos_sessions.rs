@@ -4,6 +4,12 @@ mod auth_server;
 #[cfg(unix)]
 #[path = "support/openssh.rs"]
 mod openssh;
+#[cfg(unix)]
+#[path = "support/sftp_permissions.rs"]
+mod sftp_permissions;
+#[cfg(unix)]
+#[path = "support/sftp_resume.rs"]
+mod sftp_resume;
 
 use anyhow::Result;
 #[cfg(unix)]

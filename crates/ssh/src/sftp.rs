@@ -11,6 +11,46 @@ pub use russh_sftp::client::{RawSftpSession, SftpSession, error::Error as SftpEr
 pub use russh_sftp::protocol::OpenFlags;
 pub use russh_sftp::protocol::{FileAttributes, FileType, SftpString as RemotePath, StatusCode};
 
+/// Only retry transport failures. A denied login, key change or rejected
+/// subsystem must not repeatedly submit saved credentials.
+pub fn retryable_connection_error(error: &anyhow::Error) -> bool {
+    use std::io::ErrorKind;
+    error.chain().any(|cause| {
+        cause.is::<tokio::time::error::Elapsed>()
+            || matches!(
+                cause.downcast_ref::<russh::Error>(),
+                Some(
+                    russh::Error::Disconnect
+                        | russh::Error::HUP
+                        | russh::Error::ConnectionTimeout
+                        | russh::Error::KeepaliveTimeout
+                        | russh::Error::SendError
+                )
+            )
+            || cause
+                .downcast_ref::<std::io::Error>()
+                .or_else(|| match cause.downcast_ref::<russh::Error>() {
+                    Some(russh::Error::IO(e)) => Some(e),
+                    _ => None,
+                })
+                .is_some_and(|e| {
+                    matches!(
+                        e.kind(),
+                        ErrorKind::ConnectionRefused
+                            | ErrorKind::ConnectionReset
+                            | ErrorKind::ConnectionAborted
+                            | ErrorKind::NetworkUnreachable
+                            | ErrorKind::HostUnreachable
+                            | ErrorKind::NetworkDown
+                            | ErrorKind::TimedOut
+                            | ErrorKind::UnexpectedEof
+                            | ErrorKind::BrokenPipe
+                            | ErrorKind::NotConnected
+                    )
+                })
+    })
+}
+
 /// A file subsystem and the connection reference that keeps its transport alive.
 pub struct SftpConnection<T = SftpSession> {
     session: T,

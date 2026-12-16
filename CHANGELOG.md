@@ -1,5 +1,12 @@
 [Terust](README.md) · [简体中文](#中文版)
 
+# Terust 0.1.6 · Resumable SFTP transfers and file permissions · 2026-12-16
+
+- Pause and resume individual SFTP uploads and downloads while Terust stays open. With **Settings → Terminal → Autoreconnect** enabled, interrupted transfers retry automatically and verify the partial file before continuing.
+- The transfer queue shows direction, bytes transferred, speed, time remaining and the retry countdown. Verification has its own percentage.
+- SFTP uploads and remote copies preserve ordinary Unix permissions subject to server policy. When replacing a remote file, Terust keeps its existing permissions, owner and group or stops the replacement.
+- Fixed clicks near the top of the SFTP and Vaults tabs on macOS.
+
 # Terust 0.1.5 · MCP command results and terminal memory · 2026-12-16
 
 **Before upgrading**, finish transfers, quit Terust and its MCP clients, and back up the entire vault directory. Keep access to your system keychain. Terust migrates local vaults to schema v27. To roll back to v0.1.4, restore the pre-upgrade backup.
@@ -43,6 +50,13 @@ The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includ
 - Back up your vault before upgrading to schema v26. Keep databases, invitations, recovery codes and MCP tokens out of source control.
 
 ## 中文版
+
+**Terust 0.1.6 SFTP 断点续传与文件权限修复 · 2026-12-16**
+
+- 桌面 SFTP 支持暂停和继续单文件上传、下载。开启 **Settings → Terminal → Autoreconnect** 后，断线时自动重连，校验已传部分后继续传输。
+- 传输队列显示方向、已传大小、速度、剩余时间和重试倒计时。校验进度与传输进度分开显示。
+- SFTP 上传和远程复制保留普通 Unix 权限，服务器策略可能进一步收紧权限。覆盖远端文件时保留目标原有权限、所有者和用户组，无法保留时停止替换。
+- 修复 macOS 下点击 SFTP 和 Vaults 标签上半部分无响应的问题。
 
 **Terust 0.1.5 MCP 执行结果与终端内存优化 · 2026-12-16**
 

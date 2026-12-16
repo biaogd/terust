@@ -121,6 +121,30 @@ fn new_pages_replace_in_place_and_jump_preserves_existing_sessions(cx: &mut Test
 }
 
 #[gpui::test]
+fn sftp_tab_clicks_work_across_the_titlebar(cx: &mut TestAppContext) {
+    let (ws, w, _runtime) = setup(cx, Vault::open(std::path::Path::new(":memory:")).unwrap());
+    for compact in [false, true] {
+        if compact {
+            w.simulate_resize(size(px(740.), px(510.)));
+            for _ in 0..4 {
+                w.simulate_keystrokes(native_key("cmd-t", "ctrl-shift-t"));
+                w.run_until_parked();
+            }
+        }
+        for offset in [3., 14., 26.] {
+            let bounds = w.debug_bounds("sftp-tab").unwrap();
+            assert_eq!(bounds.size.width == px(30.), compact);
+            let point = gpui::point(bounds.center().x, bounds.top() + px(offset));
+            w.simulate_click(point, Modifiers::default());
+            w.run_until_parked();
+            w.update(|_, cx| assert_eq!(ws.read(cx).current_tab(), Tab::Sftp));
+            click(w, "vault-tab");
+            w.update(|_, cx| assert_eq!(ws.read(cx).current_tab(), Tab::Vaults));
+        }
+    }
+}
+
+#[gpui::test]
 fn new_tab_navigation_survives_overflow_and_sftp(cx: &mut TestAppContext) {
     let (ws, w, _runtime) = setup(cx, Vault::open(std::path::Path::new(":memory:")).unwrap());
     w.simulate_resize(size(px(740.), px(510.)));

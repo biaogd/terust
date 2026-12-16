@@ -16,3 +16,4 @@ zeroize.workspace = true
 async-channel.workspace = true
 rand = "0.10"
 tempfile.workspace = true
+ring.workspace = true

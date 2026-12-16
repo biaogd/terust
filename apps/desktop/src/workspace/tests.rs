@@ -1064,7 +1064,7 @@ fn sftp_file_actions_handle_copy_conflicts_and_tab_switches(cx: &mut TestAppCont
     use gpui::{MouseDownEvent, MouseUpEvent, VisualTestContext};
     use std::{
         fs,
-        os::unix::fs::symlink,
+        os::unix::fs::{PermissionsExt, symlink},
         path::Path,
         time::{Duration, Instant},
     };
@@ -1078,6 +1078,7 @@ fn sftp_file_actions_handle_copy_conflicts_and_tab_switches(cx: &mut TestAppCont
     let file = "中文.txt";
     let content = vec![42; 1024 * 1024];
     fs::write(local.join(file), &content).unwrap();
+    fs::set_permissions(local.join(file), fs::Permissions::from_mode(0o640)).unwrap();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let username = std::env::var("USER").unwrap();
     let identity = data.path().join("identity");
@@ -1086,7 +1087,10 @@ fn sftp_file_actions_handle_copy_conflicts_and_tab_switches(cx: &mut TestAppCont
         .block_on(start_openssh(
             data.path(),
             &username,
-            &format!("Subsystem sftp internal-sftp -d {}", remote.display()),
+            &format!(
+                "Subsystem sftp internal-sftp -u 0022 -d {}",
+                remote.display()
+            ),
         ))
         .unwrap();
     let endpoint = Endpoint {
@@ -1269,6 +1273,14 @@ fn sftp_file_actions_handle_copy_conflicts_and_tab_switches(cx: &mut TestAppCont
         assert_eq!(workspace.read(cx).sftp.as_ref(), Some(&browser));
     });
     verify_file(w, &remote.join(file));
+    assert_eq!(
+        fs::metadata(remote.join(file))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o640
+    );
     click(w, "sftp-tab");
     wait(w, "sftp-transfer-job-0");
 
@@ -1288,6 +1300,11 @@ fn sftp_file_actions_handle_copy_conflicts_and_tab_switches(cx: &mut TestAppCont
     let upload_dir = local.join("upload-dir");
     fs::create_dir(&upload_dir).unwrap();
     fs::write(upload_dir.join("inside.txt"), b"remote folder payload").unwrap();
+    fs::set_permissions(
+        upload_dir.join("inside.txt"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
     w.update(|w, cx| {
         browser.update(cx, |page, cx| {
             page.open_local(Side::Left, local.clone(), w, cx);
@@ -1330,6 +1347,7 @@ fn sftp_file_actions_handle_copy_conflicts_and_tab_switches(cx: &mut TestAppCont
         "upload-dir copied recursively to remote",
         Box::new(move |_| {
             fs::read(&remote_inside).ok().as_deref() == Some(b"remote folder payload")
+                && fs::metadata(&remote_inside).unwrap().permissions().mode() & 0o777 == 0o755
         }),
     );
     let browser_check = browser.clone();
@@ -1359,7 +1377,6 @@ fn sftp_file_actions_handle_copy_conflicts_and_tab_switches(cx: &mut TestAppCont
         w,
         "remote upload-dir chmod 750",
         Box::new(move |_| {
-            use std::os::unix::fs::PermissionsExt;
             fs::metadata(&remote_upload_dir_check)
                 .map(|m| m.permissions().mode() & 0o777 == 0o750)
                 .unwrap_or(false)

@@ -94,6 +94,14 @@ In **Settings → Shortcuts**, choose Mac, PC or disabled. Select an action and 
 
 **SFTP** opens two panes. Choose a source and destination, double-click a saved host in the picker and open the destination directory first. Select files on the source side and choose **Copy to target directory**. Confirm the direction and choose **Skip** or **Replace** if a name already exists. Check the transfer queue before closing. On macOS, remove file associations under **Settings → SFTP**. Windows and Linux use system defaults for supported local documents.
 
+Use **Pause** and **Resume** in the transfer queue for single-file uploads and downloads. With **Settings → Terminal → Autoreconnect** enabled, the queue shows the delay before the next connection attempt. If login requires your input, resume manually. Verification reads back the uploaded portion from the server, which uses download bandwidth. If verification fails, check both files before choosing **Restart** to begin again.
+
+Finish or cancel transfers before quitting. Closing the app loses resume points and may leave partial files on the server. Folder transfers, server-to-server copies and MCP transfers cannot resume.
+
+Desktop SFTP uploads and remote copies apply permissions to each file, including files inside folders. New files inherit the source's ordinary Unix permission bits, subject to the destination server's creation policy (such as its umask). Windows local files have no Unix mode, so new uploads default to owner-only read/write or owner-only read for read-only files. The server sets permissions on new directories.
+
+**Replace** keeps the destination file's ordinary permissions, owner and group. If the server cannot preserve them, the transfer stops before replacement. For files already changed to `0600` by an earlier version, use the remote pane's context menu to edit permissions. Special mode bits, ACLs and extended attributes are outside the scope of this transfer.
+
 ## Forward a port
 
 Open **Vaults → Port Forwarding → New forwarding**. Choose a type, select the SSH host via **Hosts** and fill in the required fields. Close the completed form to save, then use the rule's **Connect** action. Use **Disconnect** to stop it. Saved rules do not start automatically on another device.

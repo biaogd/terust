@@ -1,6 +1,8 @@
 use super::{RemotePath, SftpConnection, SftpError, StatusCode};
 
+mod publish;
 mod queue;
+mod resume;
 mod staged;
 #[cfg(test)]
 mod tests;
@@ -312,7 +314,7 @@ async fn ensure_remote_dir(files: &SftpSession, path: &RemotePath) -> Result<()>
         Ok(()) => Ok(()),
         Err(SftpError::Status(_)) => {
             let meta = files
-                .metadata(path.clone())
+                .symlink_metadata(path.clone())
                 .await
                 .context("Create remote folder")?;
             ensure!(meta.is_dir(), "Target path is not a folder");
@@ -334,71 +336,41 @@ async fn upload_file(
         let mut source = fs::File::open(local).await.context("Open local source")?;
         let info = source.metadata().await?;
         ensure!(info.is_file(), "Select a regular local file");
-        let path = remote_staging_path(remote);
-        let mut attributes = FileAttributes::empty();
-        attributes.permissions = Some(0o600);
-        let stage = files
-            .open_with_flags_and_attributes(
-                path.clone(),
-                OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
-                attributes,
-            )
-            .await;
-        let mut stage = match stage {
-            Ok(stage) => stage,
-            Err(error) => {
-                let was_rejected = matches!(error, SftpError::Status(_));
-                let outcome = Outcome::Failed {
-                    error: anyhow::Error::from(error).context("Create remote temporary file"),
-                    remote_partial: None,
-                };
-                return Ok(if was_rejected {
-                    outcome
-                } else {
-                    clean_remote_stage(files, path, outcome).await
-                });
-            }
-        };
-        let result = async {
-            let completed =
-                copy(&mut source, &mut stage, Some(info.len()), cancel, progress).await?;
-            stage
-                .shutdown()
-                .await
-                .context("Close remote temporary file")?;
-            Ok::<_, anyhow::Error>(completed)
-        }
-        .await;
-        drop(stage);
-        let outcome = match result {
-            Ok(true) if !cancelled(cancel) => {
-                let committed = match existing {
-                    ExistingFile::Keep => files
-                        .rename(path.clone(), remote.clone())
-                        .await
-                        .map_err(Into::into),
-                    ExistingFile::Replace => atomic_replace(files, &path, remote).await,
-                };
-                match committed {
-                    Ok(()) => return Ok(Outcome::Completed),
-                    Err(error) => Outcome::Failed {
-                        error,
-                        remote_partial: None,
-                    },
-                }
-            }
-            Ok(_) => Outcome::Cancelled,
-            Err(error) => Outcome::Failed {
-                error,
-                remote_partial: None,
+        let mode = local_mode(&info);
+        publish::copy_file(
+            files,
+            remote,
+            existing,
+            &mut source,
+            publish::Source {
+                size: Some(info.len()),
+                mode,
             },
-        };
-        Ok(clean_remote_stage(files, path, outcome).await)
+            cancel,
+            progress,
+        )
+        .await
     };
     opened.await.unwrap_or_else(|error| Outcome::Failed {
         error,
         remote_partial: None,
     })
+}
+
+#[cfg(unix)]
+fn local_mode(info: &std::fs::Metadata) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    info.permissions().mode() & 0o777
+}
+
+// Windows has no Unix mode. Never infer execute or public access.
+#[cfg(windows)]
+fn local_mode(info: &std::fs::Metadata) -> u32 {
+    if info.permissions().readonly() {
+        0o400
+    } else {
+        0o600
+    }
 }
 
 async fn clean_remote_stage(files: &SftpSession, path: RemotePath, outcome: Outcome) -> Outcome {
@@ -418,13 +390,17 @@ async fn clean_remote_stage(files: &SftpSession, path: RemotePath, outcome: Outc
 }
 
 fn remote_staging_path(target: &RemotePath) -> RemotePath {
+    remote_temporary_path(target, "part")
+}
+
+fn remote_temporary_path(target: &RemotePath, suffix: &str) -> RemotePath {
     let bytes = target.as_bytes();
     let prefix = bytes
         .iter()
         .rposition(|&byte| byte == b'/')
         .map_or(&[][..], |i| &bytes[..=i]);
     let mut name = prefix.to_vec();
-    name.extend_from_slice(format!(".terust-{:032x}.part", rand::random::<u128>()).as_bytes());
+    name.extend_from_slice(format!(".terust-{:032x}.{suffix}", rand::random::<u128>()).as_bytes());
     RemotePath::from(name)
 }
 
@@ -727,7 +703,6 @@ async fn remote_copy(
                             target_files,
                             &child_src,
                             &child_dst,
-                            entry.metadata().size,
                             existing,
                             cancel,
                             progress,
@@ -749,7 +724,6 @@ async fn remote_copy(
         target_files,
         source,
         target,
-        info.size,
         existing,
         cancel,
         progress,
@@ -757,13 +731,11 @@ async fn remote_copy(
     .await
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn remote_copy_file(
     source_files: &SftpSession,
     target_files: &SftpSession,
     source: &RemotePath,
     target: &RemotePath,
-    size: Option<u64>,
     existing: ExistingFile,
     cancel: &mut oneshot::Receiver<()>,
     progress: &watch::Sender<Progress>,
@@ -773,65 +745,24 @@ async fn remote_copy_file(
             .open(source.clone())
             .await
             .context("Open remote source")?;
-        let path = remote_staging_path(target);
-        let mut attributes = FileAttributes::empty();
-        attributes.permissions = Some(0o600);
-        let stage = target_files
-            .open_with_flags_and_attributes(
-                path.clone(),
-                OpenFlags::WRITE | OpenFlags::CREATE | OpenFlags::EXCLUDE,
-                attributes,
-            )
-            .await;
-        let mut stage = match stage {
-            Ok(stage) => stage,
-            Err(error) => {
-                let was_rejected = matches!(error, SftpError::Status(_));
-                let outcome = Outcome::Failed {
-                    error: anyhow::Error::from(error).context("Create remote temporary file"),
-                    remote_partial: None,
-                };
-                return Ok(if was_rejected {
-                    outcome
-                } else {
-                    clean_remote_stage(target_files, path, outcome).await
-                });
-            }
-        };
-        let result = async {
-            let completed = copy(&mut reader, &mut stage, size, cancel, progress).await?;
-            stage
-                .shutdown()
-                .await
-                .context("Close remote temporary file")?;
-            Ok::<_, anyhow::Error>(completed)
-        }
-        .await;
-        drop(stage);
-        let outcome = match result {
-            Ok(true) if !cancelled(cancel) => {
-                let committed = match existing {
-                    ExistingFile::Keep => target_files
-                        .rename(path.clone(), target.clone())
-                        .await
-                        .map_err(Into::into),
-                    ExistingFile::Replace => atomic_replace(target_files, &path, target).await,
-                };
-                match committed {
-                    Ok(()) => return Ok(Outcome::Completed),
-                    Err(error) => Outcome::Failed {
-                        error,
-                        remote_partial: None,
-                    },
-                }
-            }
-            Ok(_) => Outcome::Cancelled,
-            Err(error) => Outcome::Failed {
-                error,
-                remote_partial: None,
+        let info = reader
+            .metadata()
+            .await
+            .context("Read remote source attributes")?;
+        let mode = info.permissions.context("Missing remote source mode")? & 0o777;
+        publish::copy_file(
+            target_files,
+            target,
+            existing,
+            &mut reader,
+            publish::Source {
+                size: info.size,
+                mode,
             },
-        };
-        Ok(clean_remote_stage(target_files, path, outcome).await)
+            cancel,
+            progress,
+        )
+        .await
     };
     opened.await.unwrap_or_else(|error| Outcome::Failed {
         error,

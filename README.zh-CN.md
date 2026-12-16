@@ -4,7 +4,7 @@
 
 **适用于 macOS、Windows 和 Linux 的 SSH 与 SFTP 客户端。**
 
-[English](README.md) · 简体中文 · [下载 v0.1.5](#安装-terust) · [桌面使用指南](docs/guide.zh-CN.md) · [同步部署](docs/sync-design.md) · [MCP 接入](docs/mcp.md)
+[English](README.md) · 简体中文 · [下载 v0.1.6](#安装-terust) · [桌面使用指南](docs/guide.zh-CN.md) · [同步部署](docs/sync-design.md) · [MCP 接入](docs/mcp.md)
 
 在一个窗口里管理 SSH 主机、打开终端、传输文件和配置端口转发。主机资料保存在本机，无需注册账号。你可以自托管加密同步服务，也可以通过 MCP 逐台授权 Agent 访问主机。这两项功能默认关闭。
 
@@ -14,16 +14,16 @@
 
 ## 安装 Terust
 
-从 [Terust v0.1.5](https://github.com/biaogd/terust/releases/tag/v0.1.5) 下载对应平台的安装包和 [SHA256SUMS](https://github.com/biaogd/terust/releases/download/v0.1.5/SHA256SUMS)，安装前请按[安装与校验步骤](docs/release.md#安装与校验)核对文件。
+从 [Terust v0.1.6](https://github.com/biaogd/terust/releases/tag/v0.1.6) 下载对应平台的安装包和 [SHA256SUMS](https://github.com/biaogd/terust/releases/download/v0.1.6/SHA256SUMS)，安装前请按[安装与校验步骤](docs/release.md#安装与校验)核对文件。
 
 | 平台 | 下载 | 签名状态 |
 | --- | --- | --- |
-| macOS · Apple Silicon | [DMG](https://github.com/biaogd/terust/releases/download/v0.1.5/Terust-0.1.5-macOS-arm64-adhoc.dmg) | 临时签名，未经 Apple 公证 |
-| Windows · x64 | [Setup EXE](https://github.com/biaogd/terust/releases/download/v0.1.5/Terust-0.1.5-Windows-x64-Setup.exe) | 未签名 |
-| Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.1.5/Terust-0.1.5-Linux-amd64.deb) | 未签名 |
-| Linux · x86_64，glibc 2.39+ | [tar.gz](https://github.com/biaogd/terust/releases/download/v0.1.5/Terust-0.1.5-Linux-amd64.tar.gz) | 未签名，[手动安装](docs/release.md#linux-x86_64-archive) |
+| macOS · Apple Silicon | [DMG](https://github.com/biaogd/terust/releases/download/v0.1.6/Terust-0.1.6-macOS-arm64-adhoc.dmg) | 临时签名，未经 Apple 公证 |
+| Windows · x64 | [Setup EXE](https://github.com/biaogd/terust/releases/download/v0.1.6/Terust-0.1.6-Windows-x64-Setup.exe) | 未签名 |
+| Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.1.6/Terust-0.1.6-Linux-amd64.deb) | 未签名 |
+| Linux · x86_64，glibc 2.39+ | [tar.gz](https://github.com/biaogd/terust/releases/download/v0.1.6/Terust-0.1.6-Linux-amd64.tar.gz) | 未签名，[手动安装](docs/release.md#linux-x86_64-archive) |
 
-v0.1.2 至 v0.1.4 用户可在 [Settings → Version](docs/guide.zh-CN.md#应用内更新) 检查更新。v0.1.1 或更早版本请手动安装 v0.1.5。
+v0.1.2 至 v0.1.5 用户可在 [Settings → Version](docs/guide.zh-CN.md#应用内更新) 检查更新。v0.1.1 或更早版本请手动安装 v0.1.6。
 
 打开 **Vaults → Hosts → New host** 添加第一台服务器。要打开本地终端，macOS 按 `⌘L`，Windows 和 Linux 按 `Ctrl+Shift+L`。主机指纹验证、文件传输和更多快捷键见[桌面使用指南](docs/guide.zh-CN.md)。
 

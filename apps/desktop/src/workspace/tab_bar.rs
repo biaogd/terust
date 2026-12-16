@@ -10,6 +10,29 @@ const MIN_INACTIVE: f32 = 140.;
 const FADE: f32 = 28.;
 const ACTION: f32 = 30.;
 
+fn drag_titlebar(event: &MouseDownEvent, w: &mut Window, _: &mut App) {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::MainThreadMarker;
+        use objc2_app_kit::{NSApplication, NSEventType};
+        if event.click_count == 2 {
+            w.titlebar_double_click();
+        } else if let Some(main) = MainThreadMarker::new()
+            && let Some(mouse) = NSApplication::sharedApplication(main).currentEvent()
+            && mouse.r#type() == NSEventType::LeftMouseDown
+            && let Some(window) = mouse.window(main)
+        {
+            // Give AppKit the original mouse-down only for the drag surface.
+            window.performWindowDragWithEvent(&mouse);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = event;
+        w.start_window_move();
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Strip {
     scroll: ScrollHandle,
@@ -423,7 +446,7 @@ impl Workspace {
                 div()
                     .flex_1()
                     .h_full()
-                    .on_mouse_down(MouseButton::Left, |_, w, _| w.start_window_move()),
+                    .on_mouse_down(MouseButton::Left, drag_titlebar),
             )
     }
 
@@ -450,7 +473,7 @@ impl Workspace {
                     }))
                     .h_full()
                     .flex_shrink_0()
-                    .on_mouse_down(MouseButton::Left, |_, w, _| w.start_window_move()),
+                    .on_mouse_down(MouseButton::Left, drag_titlebar),
             )
             // Lay out against the remaining width after the trailing controls.
             .child(

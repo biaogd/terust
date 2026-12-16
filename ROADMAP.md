@@ -4,6 +4,8 @@
 
 ## 公开源码验收
 
+- [SFTP 单文件续传](apps/desktop/src/workspace/sftp/transfers/reconnect/tests.rs)验证断线重试、暂停、继续、取消和撤销信任。[文件权限测试](apps/desktop/tests/support/sftp_permissions.rs)覆盖上传与远程复制。[标签测试](apps/desktop/src/workspace/launcher/tests.rs)验证 SFTP 在宽、窄窗口的点击区域。入口参照 macOS Termius 10.4.1，断点续传按 Terust 的交互验收。
+
 - [MCP 任务状态](crates/automation/src/jobs/tests.rs)和[回环 SSH 断线测试](apps/desktop/tests/support/mcp_recovery.rs)覆盖取消、超时、结果未知、退出码与命令执行次数。MCP 属于 Terust 扩展，macOS Termius 10.4.1 未对照此交互。
 - [终端回滚测试](crates/terminal/src/scrollback.rs)检查 1 万行历史在窗口缩放后的内存、内容、选区和搜索。[桌面测试](apps/desktop/src/terminal/tests.rs)验证停止调整尺寸后才分批回收。
 
