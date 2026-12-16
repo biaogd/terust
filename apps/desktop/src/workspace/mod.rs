@@ -35,7 +35,7 @@ pub(crate) struct Workspace {
     ssh: SshClient,
     tabs: Vec<(String, Entity<Terminal>)>,
     launcher: launcher::Launcher,
-    tab_scroll: ScrollHandle,
+    tab_strip: tab_bar::Strip,
     active: Option<Entity<Terminal>>,
     editing_host: Option<Entity<Terminal>>,
     session_page_focus: FocusHandle,
@@ -252,7 +252,7 @@ impl Workspace {
             ssh,
             tabs: Vec::new(),
             launcher: launcher::Launcher::new(w, cx),
-            tab_scroll: ScrollHandle::new(),
+            tab_strip: tab_bar::Strip::default(),
             active: None,
             editing_host: None,
             session_page_focus: cx.focus_handle(),
@@ -578,20 +578,10 @@ impl Workspace {
         if let Some(page) = &self.sftp {
             page.update(cx, |page, _| page.hide());
         }
+        self.tab_strip.reveal_active();
         if let Some(terminal) = &view {
-            let id = terminal.entity_id();
-            let owner = self.split_owner(id).unwrap_or(id);
-            if let Some(index) = self
-                .visible_tabs()
-                .iter()
-                .position(|t| *t == launcher::Tab::Session(owner))
-            {
-                // Vaults, SFTP and the divider precede the terminal tabs.
-                self.tab_scroll.scroll_to_item(3 + index);
-            }
             terminal.read(cx).take_focus(window, cx);
         } else {
-            self.tab_scroll.scroll_to_item(0);
             self.hosts
                 .update(cx, |page, cx| page.focus_navigation(window, cx));
         }
@@ -622,7 +612,6 @@ impl Workspace {
         });
         page.update(cx, |page, cx| page.take_focus(w, cx));
         self.sftp_visible = true;
-        self.tab_scroll.scroll_to_item(1);
         cx.notify();
     }
 

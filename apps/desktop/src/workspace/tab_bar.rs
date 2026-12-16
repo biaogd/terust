@@ -3,20 +3,103 @@ use crate::{icons::icon, ui::*};
 use gpui::{prelude::*, *};
 use gpui_component::menu::{ContextMenuExt, PopupMenuItem};
 
+const GAP: f32 = 5.;
+const ACTIVE: f32 = 240.;
+const INACTIVE: f32 = 180.;
+const MIN_INACTIVE: f32 = 140.;
+const FADE: f32 = 28.;
+const ACTION: f32 = 30.;
+
+#[derive(Default)]
+pub(super) struct Strip {
+    scroll: ScrollHandle,
+    last: Option<(Option<usize>, usize, Pixels)>,
+}
+
+impl Strip {
+    pub(super) fn reveal_active(&mut self) {
+        self.last = None;
+    }
+
+    // ScrollHandle::scroll_to_item uses the previous frame's viewport. Use this
+    // frame's geometry instead, and leave manual scrolling alone between changes.
+    fn position(&mut self, selected: Option<usize>, count: usize, width: Pixels) {
+        if self.last.replace((selected, count, width)) == Some((selected, count, width)) {
+            return;
+        }
+        let Some(index) = selected else { return };
+        // Only minimum-width tabs can overflow. Keep the selected tab clear
+        // of the fades. GPUI clamps the offset at the first and last tabs.
+        let left = px(index as f32 * (MIN_INACTIVE + GAP));
+        let spare = (width - px(ACTIVE)).max(px(0.));
+        let margin = px(FADE).min(spare / 2.);
+        let x = (-self.scroll.offset().x).clamp(left - spare + margin, left - margin);
+        self.scroll.set_offset(point(-x, px(0.)));
+    }
+
+    fn fades(&self, bg: Rgba) -> impl IntoElement {
+        let scroll = self.scroll.clone();
+        canvas(
+            |_, _, _| (),
+            move |bounds, _, w, _| {
+                let x = -scroll.offset().x;
+                let right = bounds.right() - px(FADE);
+                for (hidden, left, angle) in [
+                    (x, bounds.left(), 90.),
+                    (scroll.max_offset().width - x, right, 270.),
+                ] {
+                    if hidden > px(0.5) {
+                        w.paint_quad(fill(
+                            Bounds::new(
+                                point(left, bounds.top()),
+                                size(px(FADE), bounds.size.height),
+                            ),
+                            linear_gradient(
+                                angle,
+                                linear_color_stop(bg, 0.),
+                                linear_color_stop(bg, 1.).opacity(0.),
+                            ),
+                        ));
+                    }
+                }
+            },
+        )
+        .absolute()
+        .inset_0()
+        .size_full()
+    }
+}
+
 impl Workspace {
-    pub(super) fn tabbar(&self, cx: &mut Context<Self>) -> Div {
+    fn strip_contents(&mut self, width: Pixels, cx: &mut Context<Self>) -> Div {
         let in_terminal = (self.active.is_some() && !self.sftp_visible) || self.new_tab_visible();
         let (p, frame) = self.session_colors(cx);
         let chrome = if in_terminal { p.muted } else { 0xffffff };
         let secondary = if in_terminal { p.muted } else { 0xabb1c5 };
-        let mut tabs = row()
-            .id("tabs")
-            .track_scroll(&self.tab_scroll)
-            .min_w_0()
-            .gap(px(if in_terminal { 5. } else { 4. }))
-            .overflow_x_scroll()
-            .items_center()
-            .h_full()
+        let visible = self.visible_tabs();
+        let current = self.current_tab();
+        let selected = visible.iter().position(|t| *t == current);
+        let count = visible.len();
+        let others = (count - usize::from(selected.is_some())) as f32;
+        let gaps = count.saturating_sub(1) as f32 * GAP;
+        let active = if selected.is_some() { ACTIVE } else { 0. };
+        let desired = others * INACTIVE + gaps + active;
+        // Reserve the trailing action and keep both navigation shortcuts pinned.
+        let wide_nav = if in_terminal { 176. } else { 216. };
+        let usable = f32::from(width) - ACTION - GAP;
+        let compact_nav = count > 0 && (width < px(800.) || usable < wide_nav + desired);
+        let nav = if compact_nav { 76. } else { wide_nav };
+        let available = (usable - nav).max(0.);
+        let viewport = available.min(desired);
+        let active_width = viewport.min(active);
+        let inactive_width =
+            ((viewport - gaps - active_width) / others.max(1.)).clamp(MIN_INACTIVE, INACTIVE);
+        let jump = count > 0 && desired + GAP > available;
+        self.tab_strip.position(selected, count, px(viewport));
+        let navigation = row()
+            .flex_none()
+            .gap(px(GAP))
+            .when(count > 0, |s| s.w(px(nav)))
             .child(
                 row()
                     .id("vault-tab")
@@ -25,8 +108,8 @@ impl Workspace {
                     .debug_selector(|| "vault-tab".into())
                     .rounded_md()
                     .px_4()
-                    .when(in_terminal, |s| {
-                        s.w(px(80.))
+                    .when(in_terminal || compact_nav, |s| {
+                        s.w(px(if compact_nav { 30. } else { 80. }))
                             .justify_center()
                             .px_0()
                             .rounded(px(10.))
@@ -40,8 +123,8 @@ impl Workspace {
                         s.bg(rgb(p.active_tab))
                     })
                     .child(icon("vault", 16., chrome).flex_shrink_0())
-                    .child("Vaults")
-                    .when(!in_terminal, |s| {
+                    .when(!compact_nav, |s| s.child("Vaults"))
+                    .when(!in_terminal && !compact_nav, |s| {
                         s.child(icon("chevron-down", 12., chrome).flex_shrink_0())
                     })
                     .on_click(cx.listener(|s, _, w, cx| s.activate(None, w, cx))),
@@ -54,8 +137,8 @@ impl Workspace {
                     .debug_selector(|| "sftp-tab".into())
                     .rounded_md()
                     .px_3()
-                    .when(in_terminal, |s| {
-                        s.w(px(80.))
+                    .when(in_terminal || compact_nav, |s| {
+                        s.w(px(if compact_nav { 30. } else { 80. }))
                             .justify_center()
                             .px_0()
                             .rounded(px(10.))
@@ -67,16 +150,28 @@ impl Workspace {
                     .cursor_pointer()
                     .when(self.sftp_visible, |tab| tab.bg(rgb(p.active_tab)))
                     .child(icon("folder", 16., chrome).flex_shrink_0())
-                    .child("SFTP")
+                    .when(!compact_nav, |s| s.child("SFTP"))
                     .on_click(cx.listener(|workspace, _, w, cx| workspace.show_sftp(w, cx))),
-            );
-        if in_terminal {
-            tabs = tabs.child(div().flex_none().w(px(1.)).h(px(20.)).bg(rgb(p.line)));
-        }
+            )
+            .when(in_terminal, |s| {
+                s.child(div().flex_none().w(px(1.)).h(px(20.)).bg(rgb(p.line)))
+            });
+        let mut tabs = row()
+            .id("tabs")
+            .debug_selector(|| "tab-viewport".into())
+            .track_scroll(&self.tab_strip.scroll)
+            .gap(px(GAP))
+            .overflow_x_scroll()
+            .size_full();
         let mut sessions = self.tabs.iter().enumerate();
-        for tab in self.visible_tabs() {
+        for tab in visible {
+            let selected = current == tab;
+            let tab_width = px(if selected {
+                active_width
+            } else {
+                inactive_width
+            });
             if let super::launcher::Tab::New(id) = tab {
-                let selected = self.current_tab() == tab;
                 let fg = if in_terminal { p.ink } else { 0xffffff };
                 tabs = tabs.child(
                     row()
@@ -86,7 +181,7 @@ impl Workspace {
                         .flex_none()
                         .gap_1()
                         .h(px(30.))
-                        .w(px(if selected { 240. } else { 168. }))
+                        .w(tab_width)
                         .px(px(8.))
                         .rounded(px(10.))
                         .cursor_pointer()
@@ -130,7 +225,7 @@ impl Workspace {
                                     ws.close_blank(id, w, cx);
                                 })),
                         )
-                        .child("New Tab")
+                        .child(div().min_w_0().truncate().child("New Tab"))
                         .on_click(cx.listener(move |ws, _, w, cx| ws.navigate_tab(tab, w, cx))),
                 );
                 continue;
@@ -147,36 +242,38 @@ impl Workspace {
                 id,
                 title: title.clone(),
             };
-            let selected = self.active.as_ref().is_some_and(|active| {
-                self.split_owner(active.entity_id())
-                    .unwrap_or(active.entity_id())
-                    == id
-            });
             let is_connected = terminal.read(cx).is_active();
-            let compact = self.new_tab_visible();
-            let (tab_bg, title_color) = if !self.sftp_visible && selected {
+            let compact = !selected;
+            let (tab_bg, title_color) = if selected {
                 if is_connected {
                     (p.connected_tab, p.connected)
                 } else {
                     (p.selected, p.ink)
                 }
             } else {
-                (p.terminal_tab, if compact { p.ink } else { chrome })
+                let fg = if self.new_tab_visible() {
+                    p.ink
+                } else {
+                    chrome
+                };
+                (p.terminal_tab, fg)
             };
             tabs = tabs.child(
                 row()
                     .group("session-tab")
+                    .debug_selector(move || format!("session-frame-{index}"))
                     .flex_shrink_0()
                     .gap_1()
                     .px(px(if compact { 5. } else { 10. }))
                     .h(px(30.))
-                    .when(in_terminal, |s| s.w(px(if compact { 168. } else { 240. })))
+                    .w(tab_width)
                     .rounded(px(10.))
-                    .when(in_terminal, |s| s.bg(rgb(tab_bg)))
+                    .bg(rgb(if in_terminal { tab_bg } else { p.tab }))
                     .child(
                         div()
                             .id(("close", id))
                             .debug_selector(|| "close-session".into())
+                            .flex_none()
                             .w(px(if compact { 20. } else { 16. }))
                             .text_size(px(18.))
                             .cursor_pointer()
@@ -193,7 +290,7 @@ impl Workspace {
                                 s.relative()
                                     .h(px(20.))
                                     .child(
-                                        self.session_badge(id, is_connected, p.ink)
+                                        self.session_badge(id, is_connected, title_color)
                                             .group_hover("session-tab", |s| s.invisible()),
                                     )
                                     .child(
@@ -202,7 +299,7 @@ impl Workspace {
                                             .inset_0()
                                             .invisible()
                                             .group_hover("session-tab", |s| s.visible())
-                                            .child(icon("close", 20., p.ink)),
+                                            .child(icon("close", 20., title_color)),
                                     )
                             })
                             .on_click(cx.listener(move |s, _, w, cx| s.close(id, w, cx))),
@@ -211,8 +308,7 @@ impl Workspace {
                         div()
                             .id(("session", id))
                             .debug_selector(move || format!("session-tab-{index}"))
-                            .when(in_terminal, |s| s.flex_1())
-                            .when(!in_terminal, |s| s.max_w(px(165.)))
+                            .flex_1()
                             .min_w_0()
                             .truncate()
                             .cursor_pointer()
@@ -247,6 +343,7 @@ impl Workspace {
                             div()
                                 .id(("restart", id))
                                 .debug_selector(|| "restart-tab".into())
+                                .flex_none()
                                 .px_1()
                                 .cursor_pointer()
                                 .text_color(rgb(secondary))
@@ -282,6 +379,59 @@ impl Workspace {
                     }),
             );
         }
+        let bg = rgb(if in_terminal { frame } else { p.titlebar });
+        let action = if jump { "jump-tabs" } else { "new-tab" };
+        row()
+            .size_full()
+            .child(navigation)
+            .when(count > 0, |s| {
+                s.child(
+                    div()
+                        .relative()
+                        .flex_none()
+                        .w(px(viewport))
+                        .h_full()
+                        .child(tabs)
+                        .child(self.tab_strip.fades(bg)),
+                )
+            })
+            .child(
+                row()
+                    .id(action)
+                    .debug_selector(move || action.into())
+                    .ml(px(GAP))
+                    .size(px(ACTION))
+                    .flex_none()
+                    .justify_center()
+                    .rounded(px(10.))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(rgb(if in_terminal { p.hover } else { p.active_tab })))
+                    .child(icon(
+                        if jump { "more-horizontal" } else { "plus" },
+                        18.,
+                        secondary,
+                    ))
+                    .on_click(cx.listener(move |ws, _, w, cx| {
+                        if jump {
+                            ws.show_palette(true, w, cx);
+                        } else {
+                            ws.new_tab(w, cx);
+                        }
+                    })),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .h_full()
+                    .on_mouse_down(MouseButton::Left, |_, w, _| w.start_window_move()),
+            )
+    }
+
+    pub(super) fn tabbar(&self, cx: &mut Context<Self>) -> Div {
+        let in_terminal = (self.active.is_some() && !self.sftp_visible) || self.new_tab_visible();
+        let (p, frame) = self.session_colors(cx);
+        let chrome = if in_terminal { p.muted } else { 0xffffff };
+        let workspace = cx.entity();
         row()
             .h(px(50.))
             .flex_shrink_0()
@@ -301,26 +451,22 @@ impl Workspace {
                     .flex_shrink_0()
                     .on_mouse_down(MouseButton::Left, |_, w, _| w.start_window_move()),
             )
-            .child(tabs)
+            // Lay out against the remaining width after the variable-size
+            // sync, update and approval controls have been measured.
             .child(
-                row()
-                    .id("new-tab")
-                    .debug_selector(|| "new-tab".into())
-                    .ml(px(5.))
-                    .size(px(30.))
-                    .flex_none()
-                    .justify_center()
-                    .rounded(px(10.))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(rgb(if in_terminal { p.hover } else { p.active_tab })))
-                    .child(icon("plus", 18., secondary))
-                    .on_click(cx.listener(|ws, _, w, cx| ws.new_tab(w, cx))),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .h_full()
-                    .on_mouse_down(MouseButton::Left, |_, w, _| w.start_window_move()),
+                canvas(
+                    move |bounds, w, cx| {
+                        let mut strip = workspace
+                            .update(cx, |ws, cx| ws.strip_contents(bounds.size.width, cx))
+                            .into_any_element();
+                        strip.prepaint_as_root(bounds.origin, bounds.size.into(), w, cx);
+                        strip
+                    },
+                    |_, mut strip, w, cx| strip.paint(w, cx),
+                )
+                .flex_1()
+                .min_w_0()
+                .h_full(),
             )
             .children(crate::agents::approval::badge(cx))
             .when(crate::update::available(cx), |bar| {

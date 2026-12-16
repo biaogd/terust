@@ -127,12 +127,26 @@ fn new_tab_navigation_survives_overflow_and_sftp(cx: &mut TestAppContext) {
     for dark in [true, false] {
         w.update(|_, cx| crate::theme::apply(dark, cx));
         for _ in 0..4 {
-            click(w, "new-tab");
+            w.simulate_keystrokes(native_key("cmd-t", "ctrl-shift-t"));
+            w.run_until_parked();
         }
         let search = w.debug_bounds("new-tab-search").unwrap();
-        let plus = w.debug_bounds("new-tab").unwrap();
+        let jump = w.debug_bounds("jump-tabs").unwrap();
+        let viewport = w.debug_bounds("tab-viewport").unwrap();
+        let active = w
+            .debug_bounds(if dark { "new-page-3" } else { "new-page-7" })
+            .unwrap();
         assert!(search.left() >= px(10.) && search.right() <= px(730.));
-        assert!(plus.right() <= px(740.));
+        assert!(jump.right() <= px(740.) && jump.left() >= viewport.right());
+        assert_eq!(active.size.width, px(240.));
+        assert!(active.left() >= viewport.left() && active.right() <= viewport.right());
+        assert_eq!(w.debug_bounds("vault-tab").unwrap().size.width, px(30.));
+        assert_eq!(w.debug_bounds("sftp-tab").unwrap().size.width, px(30.));
+        click(w, "jump-tabs");
+        w.update(|_, cx| assert!(ws.read(cx).launcher.jump));
+        w.simulate_keystrokes("escape");
+        w.run_until_parked();
+        w.update(|w, cx| assert!(ws.read(cx).launcher.input.focus_handle(cx).is_focused(w)));
     }
     w.simulate_keystrokes("secondary-2");
     w.run_until_parked();
@@ -161,6 +175,84 @@ fn new_tab_navigation_survives_overflow_and_sftp(cx: &mut TestAppContext) {
     w.run_until_parked();
     click(w, "palette-choice-0");
     w.update(|_, cx| assert_eq!(ws.read(cx).current_tab(), Tab::Vaults));
+}
+
+#[gpui::test]
+fn session_strip_keeps_selection_visible_across_resize_and_jump(cx: &mut TestAppContext) {
+    use crate::terminal::{SessionKind, Terminal};
+
+    let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();
+    cx.update(|cx| crate::sync::install(vault.clone(), cx));
+    let (ws, w, _runtime) = setup(cx, vault);
+    let mut backends = Vec::new();
+    let open = |w: &mut VisualTestContext, title: &str| {
+        let (session, backend) = terust_session::channel();
+        w.update(|w, cx| {
+            let view = cx.new(|cx| Terminal::new(session, title.into(), SessionKind::Local, w, cx));
+            ws.update(cx, |ws, cx| ws.open_tab((title.to_owned(), view), w, cx));
+        });
+        w.run_until_parked();
+        backend
+    };
+    let long = "a-very-long-name-终端".repeat(5);
+    for title in ["first", "second", &long] {
+        backends.push(open(w, title));
+    }
+    let check = |w: &mut VisualTestContext, selector| {
+        let viewport = w.debug_bounds("tab-viewport").unwrap();
+        let active = w.debug_bounds(selector).unwrap();
+        assert_eq!(active.size.width, px(240.));
+        assert!(active.left() >= viewport.left() && active.right() <= viewport.right());
+        assert!(w.debug_bounds("sftp-tab").unwrap().right() <= viewport.left());
+        assert!(viewport.right() <= w.debug_bounds("sync-indicator").unwrap().left());
+    };
+    check(w, "session-frame-2");
+    assert_eq!(
+        w.debug_bounds("session-frame-0").unwrap().size.width,
+        px(180.)
+    );
+    for width in [1016., 853., 740., 1280.] {
+        w.simulate_resize(size(px(width), px(640.)));
+        w.run_until_parked();
+        check(w, "session-frame-2");
+        let inactive = w.debug_bounds("session-frame-1").unwrap().size.width;
+        assert!((px(140.)..=px(180.)).contains(&inactive));
+    }
+    for title in ["fourth", "fifth", "sixth", "seventh"] {
+        backends.push(open(w, title));
+    }
+    w.simulate_resize(size(px(740.), px(510.)));
+    w.run_until_parked();
+    check(w, "session-frame-6");
+    let nav = w.debug_bounds("sftp-tab").unwrap();
+    let before = w.debug_bounds("session-frame-6").unwrap();
+    let position = w.debug_bounds("tab-viewport").unwrap().center();
+    w.simulate_event(gpui::ScrollWheelEvent {
+        position,
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(90.), px(0.))),
+        ..Default::default()
+    });
+    w.run_until_parked();
+    assert_eq!(w.debug_bounds("sftp-tab").unwrap(), nav);
+    assert!(w.debug_bounds("session-frame-6").unwrap().left() > before.left());
+    w.simulate_resize(size(px(853.), px(510.)));
+    w.run_until_parked();
+    check(w, "session-frame-6");
+    click(w, "jump-tabs");
+    w.simulate_input("first");
+    w.run_until_parked();
+    w.simulate_keystrokes("enter");
+    w.run_until_parked();
+    check(w, "session-frame-0");
+    w.update(|_, cx| {
+        let s = ws.read(cx);
+        assert_eq!(s.current_tab(), Tab::Session(s.tabs[0].1.entity_id()));
+    });
+    w.simulate_resize(size(px(2000.), px(700.)));
+    w.run_until_parked();
+    assert_eq!(w.debug_bounds("vault-tab").unwrap().size.width, px(80.));
+    click(w, "new-tab");
+    check(w, "new-page-0");
 }
 
 #[gpui::test]

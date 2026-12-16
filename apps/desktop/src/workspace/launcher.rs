@@ -147,9 +147,9 @@ impl Workspace {
                 }
             }
             Tab::New(id) => {
-                let Some(pos) = self.visible_tabs().iter().position(|t| *t == tab) else {
+                if !self.launcher.pages.iter().any(|page| page.id == id) {
                     return;
-                };
+                }
                 if !self.close_session_editor(w, cx) {
                     return;
                 }
@@ -161,7 +161,7 @@ impl Workspace {
                 self.active = None;
                 self.launcher.active = Some(id);
                 self.refresh_launcher(cx);
-                self.tab_scroll.scroll_to_item(3 + pos);
+                self.tab_strip.reveal_active();
                 self.launcher.input.focus_handle(cx).focus(w);
                 cx.notify();
             }
