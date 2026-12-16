@@ -11,7 +11,7 @@ Terust's original software is licensed under [GPL-3.0-only](LICENSE). The deskto
 
 ## Source dependency inventory
 
-The table lists **897 external Rust package versions** resolved from `Cargo.lock`, including build, test and platform-specific dependencies. Crates are fetched separately by Cargo. Each link points to the exact upstream release. License expressions are preserved as declared, including older slash notation. To reproduce this inventory with Cargo, select packages with a non-null `source` from `cargo metadata --format-version 1 --locked` and compare the `name`, `version` and `license` fields.
+The table lists **900 external Rust package versions** resolved from `Cargo.lock`, including build, test and platform-specific dependencies. Crates are fetched separately by Cargo. Each link points to the exact upstream release. License expressions are preserved as declared, including older slash notation. To reproduce this inventory with Cargo, select packages with a non-null `source` from `cargo metadata --format-version 1 --locked` and compare the `name`, `version` and `license` fields.
 
 - For `self_cell`, use the Apache-2.0 option. For `r-efi`, use MIT. Honor all parts of expressions joined by `AND`, including ring's Apache-2.0 and ISC notices and Unicode data notices.
 - Keep the MPL-2.0 notices and corresponding source for `cbindgen`, `dwrote` and `option-ext` wherever applicable. These upstream crates have not been modified here.
@@ -324,6 +324,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [http-body](https://crates.io/crates/http-body/1.1.0) | 1.1.0 | `MIT` |
 | [http-body-util](https://crates.io/crates/http-body-util/0.1.5) | 0.1.5 | `MIT` |
 | [httparse](https://crates.io/crates/httparse/1.10.1) | 1.10.1 | `MIT OR Apache-2.0` |
+| [httpdate](https://crates.io/crates/httpdate/1.0.3) | 1.0.3 | `MIT OR Apache-2.0` |
 | [hybrid-array](https://crates.io/crates/hybrid-array/0.4.15) | 0.4.15 | `MIT OR Apache-2.0` |
 | [hyper](https://crates.io/crates/hyper/1.13.1) | 1.13.1 | `MIT` |
 | [hyper-rustls](https://crates.io/crates/hyper-rustls/0.27.10) | 0.27.10 | `Apache-2.0 OR ISC OR MIT` |
@@ -655,6 +656,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [spki](https://crates.io/crates/spki/0.8.1) | 0.8.1 | `Apache-2.0 OR MIT` |
 | [sponge-cursor](https://crates.io/crates/sponge-cursor/0.1.0) | 0.1.0 | `MIT OR Apache-2.0` |
 | [sqlite-wasm-rs](https://crates.io/crates/sqlite-wasm-rs/0.7.0) | 0.7.0 | `MIT` |
+| [sse-stream](https://crates.io/crates/sse-stream/0.2.6) | 0.2.6 | `MIT OR Apache-2.0` |
 | [ssh-cipher](https://crates.io/crates/ssh-cipher/0.4.0-rc.0) | 0.4.0-rc.0 | `Apache-2.0 OR MIT` |
 | [ssh-encoding](https://crates.io/crates/ssh-encoding/0.4.0-rc.2) | 0.4.0-rc.2 | `Apache-2.0 OR MIT` |
 | [ssh-key](https://crates.io/crates/ssh-key/0.7.0-rc.13) | 0.7.0-rc.13 | `Apache-2.0 OR MIT` |
@@ -714,6 +716,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [tokio-macros](https://crates.io/crates/tokio-macros/2.7.2) | 2.7.2 | `MIT` |
 | [tokio-rustls](https://crates.io/crates/tokio-rustls/0.26.6) | 0.26.6 | `MIT OR Apache-2.0` |
 | [tokio-socks](https://crates.io/crates/tokio-socks/0.5.3) | 0.5.3 | `MIT` |
+| [tokio-stream](https://crates.io/crates/tokio-stream/0.1.19) | 0.1.19 | `MIT` |
 | [tokio-util](https://crates.io/crates/tokio-util/0.7.20) | 0.7.20 | `MIT` |
 | [toml](https://crates.io/crates/toml/0.8.23) | 0.8.23 | `MIT OR Apache-2.0` |
 | [toml](https://crates.io/crates/toml/1.2.3+spec-1.1.0) | 1.2.3+spec-1.1.0 | `MIT OR Apache-2.0` |

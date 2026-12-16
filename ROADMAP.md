@@ -4,6 +4,8 @@
 
 ## 公开源码验收
 
+- **v0.2.0**。[三平台检查](https://github.com/biaogd/terust/actions/runs/49825583419)覆盖 [MCP 会话隔离](crates/automation/src/engine/tests.rs)、[本机 HTTP](apps/desktop/tests/support/mcp_http.rs)、[配置切换](crates/mcp/src/config/transport.rs)和旧 Vault 升级。stdio 保持默认，HTTP 需要手动启用。MCP 是 Terust 扩展，macOS Termius 10.4.1 未对照该场景。
+
 - [SFTP 单文件续传](apps/desktop/src/workspace/sftp/transfers/reconnect/tests.rs)验证断线重试、暂停、继续、取消和撤销信任。[文件权限测试](apps/desktop/tests/support/sftp_permissions.rs)覆盖上传与远程复制。[标签测试](apps/desktop/src/workspace/launcher/tests.rs)验证 SFTP 在宽、窄窗口的点击区域。入口参照 macOS Termius 10.4.1，断点续传按 Terust 的交互验收。
 
 - [MCP 任务状态](crates/automation/src/jobs/tests.rs)和[回环 SSH 断线测试](apps/desktop/tests/support/mcp_recovery.rs)覆盖取消、超时、结果未知、退出码与命令执行次数。MCP 属于 Terust 扩展，macOS Termius 10.4.1 未对照此交互。

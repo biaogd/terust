@@ -378,9 +378,16 @@ fn grant_logs_page_past_activity_and_recheck_access_on_every_edit() -> Result<()
     assert!(access(LogAction::Read).is_err());
     assert!(access(LogAction::Comment("denied")).is_err());
     v.grant_mcp(client, &v.mcp_targets()?, &policy)?;
+    // Restoring permission allows access to the same grant's history using
+    // a fresh snapshot. It must not resurrect an in-flight stale edit.
+    assert!(access(LogAction::Bookmark(false)).is_err());
+    let refreshed = v.mcp_grants(client)?.remove(0);
+    assert_eq!(refreshed.id, grant.id);
+    let access = |action| v.mcp_log(client, &refreshed, id, action);
+    assert_eq!(access(LogAction::Read)?.unwrap().as_str(), "old output");
     access(LogAction::Bookmark(false))?;
     assert!(access(LogAction::Read).is_err());
-    let (page, end) = v.mcp_logs(client, &grant, 0)?;
+    let (page, end) = v.mcp_logs(client, &refreshed, 0)?;
     assert_eq!(page.len(), 100);
     assert!(end.is_none());
     let recent = page[0].id;
@@ -389,6 +396,7 @@ fn grant_logs_page_past_activity_and_recheck_access_on_every_edit() -> Result<()
     let replacement = v.mcp_grants(client)?.remove(0);
     assert_ne!(grant.id, replacement.id);
     assert!(v.mcp_logs(client, &grant, 0).is_err());
+    assert!(v.mcp_logs(client, &refreshed, 0).is_err());
     assert!(v.mcp_logs(client, &replacement, 0)?.0.is_empty());
     assert!(
         v.mcp_log(client, &replacement, recent, LogAction::Read)

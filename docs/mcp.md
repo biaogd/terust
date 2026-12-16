@@ -2,15 +2,15 @@
 
 # Terust MCP
 
-Terust 的本地 MCP 服务与 Desktop 共用 Vault、Keychain 和已信任主机。每个 Agent 启动自己的 stdio 子进程。Desktop 的标签页、当前目录和输入流保持独立。不同连接对同一台服务器的文件和服务所做的改动仍会彼此影响。
+Terust 的本地 MCP 服务与 Desktop 共用 Vault、Keychain 和已信任主机。默认使用 stdio，v0.2.0 还支持由桌面进程提供的本机 HTTP。两种方式使用同一套工具和授权。Desktop 的标签页、当前目录和输入流保持独立。不同连接对同一台服务器的文件和服务所做的改动仍会彼此影响。
 
 ## 首次接入
 
-1. 先把 Terust 放到固定位置。客户端配置使用当前可执行文件的绝对路径。更换应用位置后需更新配置。
-2. 在 **Settings → MCP** 点击 **Connect Codex**。首次接入会自动启用本机 MCP、创建客户端并写入 Codex 配置。重启 Codex 后调用 `list_hosts`，新客户端看到的列表为空。
+1. 先把 Terust 放到固定位置。stdio 配置使用当前可执行文件的绝对路径。更换应用位置后需更新配置。
+2. 在 **Settings → MCP** 选择 Agent（默认 Codex），点击 **Connect Codex**，核对文件路径并确认。首次接入会启用本机 MCP、创建客户端并写入 Codex 配置。重启 Codex 后调用 `list_hosts`，新客户端看到的列表为空。
 3. 在 Desktop 保存主机和 SSH 用户名。在 **Host access** 选择主机。若本机尚未信任，点击 **Verify Host**，核对地址、端口、算法和 SHA256 指纹，确认无误后点 **Trust Host**。也可在普通 SSH 连接时选 **Add and continue**。
 4. 在 Host access 选择主机，核对用户名、端点及指纹。设置权限并确认 Save Access。也可从已保存的主机编辑页选择 MCP Access → Manage。Apply to Group 会把当前设置应用到同组现有主机，覆盖其原授权。任一目标不满足条件则整批回滚。新增、移入或从其他设备同步的主机需要单独授权。
-5. 其他客户端可展开 **Other agents**，按需开启 MCP，通过 **Add Client** 创建独立身份。内置安装支持从 **Install…** 选择目标应用，其他应用可按下文手动接入。
+5. 自定义客户端可展开 **Manage clients**，按需开启 MCP，通过 **Add Client** 创建独立身份。内置安装支持从 **Install…** 选择目标应用，其他应用可按下文手动接入。
 6. 在 **Vaults → Agent Activity** 查看在线客户端、连接、活动任务和近期记录。点击待审批任务的 **Review** 可打开对应浮窗。仍可取消任务、断开指定主机或撤销客户端。撤销后客户端配置文件中的旧令牌失效，旧条目可在对应应用中移除。
 
 配置中包含明文客户端令牌。只把它放在自己的私有用户配置中，不要粘贴到聊天、项目文件或工单。配置安装使用临时文件合并。macOS 和 Linux 使用 0600 权限，Windows 在创建文件时就只授权当前用户。遇到无效格式、符号链接或读取后发现内容变化时会停止。安装和修复只会在用户确认后写入。默认位置见下表。
@@ -19,11 +19,22 @@ Terust 的本地 MCP 服务与 Desktop 共用 Vault、Keychain 和已信任主�
 | --- | --- |
 | [Codex](https://developers.openai.com/codex/mcp/) | `~/.codex/config.toml`，支持 `CODEX_HOME` |
 | [Cursor](https://cursor.com/docs/context/mcp) | `~/.cursor/mcp.json` |
-| [Claude Code](https://code.claude.com/docs/en/mcp) | `~/.claude.json` |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | `~/.claude.json`，支持 `CLAUDE_CONFIG_DIR` |
 
-只有能启动本机子进程的客户端可以使用此入口。应用不监听 TCP 端口，不需要服务器、云账号或 Cloudflare。在客户端提供的进程环境中使用 `TERUST_MCP_TOKEN`。自定义数据目录时，生成的配置也会包含 `TERUST_DATA_DIR`。
+默认的 stdio 由客户端启动本机子进程，不需要 TCP 监听、服务器、云账号或 Cloudflare。在客户端提供的进程环境中使用 `TERUST_MCP_TOKEN`。自定义数据目录时，生成的配置也会包含 `TERUST_DATA_DIR`。
 
 首次验证时，可以只让 Agent 调用 `list_hosts`。授权前列表为空，授权后应只列出预期主机。若要验证单次审批，可在测试主机选择 **Ask Before Execution**，请求执行 `uptime` 并在 Desktop 核对目标和命令。测试完设为 **Disabled** 并保存。
+
+## 可选的本机 HTTP
+
+适合多个 Agent 共用一台可信电脑。使用带 `initialize` 和会话 ID 的 [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)。每个连接仍独立管理任务和 SSH 通道。升级到 v0.2.0 前请[备份 Vault](guide.zh-CN.md#安装与升级)，旧版本无法打开迁移后的 v29 数据库。
+
+1. 在 **Settings → MCP** 启用 MCP，点 **Start HTTP**。检查 **Local HTTP · Running**。仅监听 `http://127.0.0.1:47861/mcp`。占用时停止接入，核实占用程序，再点 **Retry**。地址固定，其他本机进程也可能在 Terust 关闭后占用它，不能仅凭 URL 识别服务。不要转发端口，多用户设备建议保留 stdio。
+2. 在 **Setup transport** 选择 HTTP，通过 Agent 下拉菜单选择 Codex、Claude Code 或 Cursor。首次接入点 Connect，已有配置点 **Switch to HTTP**。确认身份和配置路径后才写入。切换保留该身份的主机权限。重启 Agent，用 `list_hosts` 验证。单独启动服务或更改下拉选项都不会写入客户端配置。
+3. 其他客户端通过 **Manage clients** 单独创建身份。**Copy URL** 只复制地址。**Copy Instructions** 生成去掉令牌的模板。在私有设置中用 **Copy Token** 填充 `Authorization: Bearer <private token>`，每次请求都要携带。不要把令牌放进 URL、聊天或项目仓库。
+4. HTTP 运行时需保持桌面应用开启。关闭设置窗口不影响连接。**Stop HTTP** 结束 HTTP 会话及其任务，保留 stdio。关闭 MCP 总开关会使两种会话失效并复位 HTTP 开关。恢复 stdio 时选 **Switch to stdio** 并重启客户端。
+
+缺失或错误的凭据返回 401。主机或来源不匹配返回 403。重启、会话过期或身份不匹配时旧会话返回 404，重新初始化并核查上次任务结果。不要自动重放命令。客户端异常退出时，空闲 HTTP 会话通常约 5 分钟后回收，活动事件流可延长会话。
 
 ## 在 MCP 页面核对主机
 
@@ -35,7 +46,7 @@ Terust 的本地 MCP 服务与 Desktop 共用 Vault、Keychain 和已信任主�
 
 ## 其他 Agent 手动接入
 
-1. 打开 **Settings → MCP → Other agents**。在 **Manual setup** 点 **Copy Instructions**，把说明交给 Agent。即使 MCP 尚未启用，也可以复制。说明含本机路径、stdio 配置模板和验证方法，令牌位置是占位符。
+1. 打开 **Settings → MCP → Manage clients**。在 **Manual setup** 点 **Copy Instructions**，把说明交给 Agent。即使 MCP 尚未启用，也可以复制。以下以 stdio 为例。说明含本机路径、stdio 配置模板和验证方法，令牌位置是占位符。
 2. 请 Agent 将模板合并到它自己的私有用户配置中。不同应用的外层字段可能不同，启动命令使用界面显示的可执行文件路径，参数是单独的 `mcp`，传输类型是 `stdio`。如果模板包含 `TERUST_DATA_DIR`，一并保留。
 3. 启用 MCP，为这个 Agent 创建或选择专属客户端。核对 **Manual setup** 标题旁的名称，点 **Copy Token** 并确认，自行在私有配置的 `TERUST_MCP_TOKEN` 中替换占位符。若客户端直接接受 `mcpServers` 格式，可改用 **Copy JSON** 复制完整配置。只有 **Copy Instructions** 适合发给 Agent。
 4. 重启 Agent，调用 `list_hosts`。返回空列表表示连接成功，当前客户端尚无可见主机。按需在对应客户端的 **Host access** 中授权。复用同一令牌的 Agent 共享权限和撤销状态。
@@ -56,14 +67,14 @@ Terust 的本地 MCP 服务与 Desktop 共用 Vault、Keychain 和已信任主�
 
 ## 检查和修复 Codex
 
-打开 **Settings → MCP** 或切回设置窗口时会重新检查，也可以点 **Check again**。检查只比对配置和本机令牌校验值。优先沿用配置中已绑定的身份，其次查找名为 Codex 的客户端。重装后从同步恢复的 Vault 不包含 MCP 客户端，点击 **Repair** 即可重建本机身份并修复旧条目。
+打开 **Settings → MCP** 或切回设置窗口时会重新检查，也可以点 **Check again**。检查只比对配置和本机令牌校验值。优先沿用配置中已绑定的身份，其次查找与 Agent 同名的客户端。重装后从同步恢复的 Vault 不包含 MCP 客户端，点击 **Repair** 即可重建本机身份并修复旧条目。
 
 | 状态 | 含义与操作 |
 | --- | --- |
 | Not configured | 用户配置缺少 Terust。点击 **Connect Codex** 即可接入。复用已有身份时会提示确认。 |
-| MCP disabled | 配置有效，本机服务已关闭。点击 **Connect Codex** 并确认恢复，已有客户端会按保存的权限重新生效。 |
+| MCP disabled | 配置有效，本机服务已关闭。点击 **Enable** 恢复，已有客户端会按保存的权限重新生效。 |
 | Needs repair | 程序路径、启动参数、数据目录、启用状态或令牌需要更新。点击 **Repair**，核对提示中的客户端及配置路径后确认。 |
-| Configured | 配置有效，当前没有活动的 MCP 进程。修改配置后重启 Codex 再试。 |
+| Configured | 配置有效，当前没有活动的 MCP 会话。修改配置后重启 Codex 再试。 |
 | Connected | 该客户端当前已连接。正在运行的进程可继续使用旧配置，下一次启动时才读取新值。 |
 
 自定义名称的客户端也可通过 **Install… → Codex** 检查和修复。修复使用当前运行的 Terust 路径，保留其他服务、额外环境变量及主机授权。遇到另一个有效客户端、同名的其他服务或无法解析的配置，先手动核对再检查。Cursor 和 Claude Code 安装仍保留已有同名条目。
@@ -87,7 +98,7 @@ Terust 的本地 MCP 服务与 Desktop 共用 Vault、Keychain 和已信任主�
 SFTP 和日志读取独立授权，默认关闭。允许脚本即允许读取内容及运行，不能给脚本传入附加命令或改变目标。脚本正文变化后内容摘要不再匹配。主机地址、用户、认证方式、分组、已保存指纹等变化会使原授权失效或停止可用。
 
 - Full Access 具有远端 SSH 用户的权限。限制 SFTP 工具无法限制通过 shell 访问的路径。高权限场景建议使用低权限远程账户和服务端隔离。SFTP 目录校验会拒绝越界、上级目录和可见的符号链接。远端文件系统可并发改变，客户端路径校验无法提供服务端沙箱的隔离保证。
-- 每个客户端进程单独管理任务，最多保留 32 个任务，每台主机最多同时运行 4 个。空闲连接约 5 分钟后回收。普通命令默认 30 秒，持久会话默认 1 小时。单次审批最多等待 90 秒。客户端退出、撤权、超时或取消会关闭相应通道，已经在远端脱离会话的进程可能继续运行。
+- 每个 MCP 会话单独管理任务，最多保留 32 个任务，每台主机最多同时运行 4 个。空闲连接约 5 分钟后回收。普通命令默认 30 秒，持久会话默认 1 小时。单次审批最多等待 90 秒。会话终止、撤权、超时或取消会关闭相应通道，已经在远端脱离会话的进程可能继续运行。
 - **Agent Activity → Recent activity** 展示最近 100 条活动。点击任意行查看操作、记录时间、本地客户端、主机、结果和耗时。超时和取消后，远端进程仍有可能继续运行。用返回箭头或 Esc 返回列表。
 - 带终端图标的行有关联日志。开启 **Settings → Logs → Personal** 后，新任务结束时将命令、脚本和终端输出加密保存在本机。记录包含执行时的目标，有退出码时显示退出码。超时任务可能只有部分输出。交互式输入仅记录终端回显，SFTP 文件正文不进入日志。未记录、已删除或已过期的内容无法恢复。
 - MCP 按任务结束顺序跨主机和客户端保留最近 100 条有内容的日志。更早的书签在 **Vaults → Logs** 中保留，取消这些书签会清理相应旧日志。普通终端的保留规则不变。删除日志会移除关联内容，保留审计摘要。日志和授权均不参与个人同步。
@@ -95,7 +106,7 @@ SFTP 和日志读取独立授权，默认关闭。允许脚本即允许读取内
 
 ## 工具
 
-使用 [MCP 官方 Rust SDK](https://github.com/modelcontextprotocol/rust-sdk) 的 stdio 传输，stdout 仅承载协议消息。工具返回结构化结果，并附兼容文本。主机、脚本、任务和日志 ID 均为整数。
+使用 [MCP 官方 Rust SDK](https://github.com/modelcontextprotocol/rust-sdk) ，支持 stdio 和本机 Streamable HTTP。stdio 的 stdout 仅承载协议消息。工具返回结构化结果，并附兼容文本。主机、脚本、任务和日志 ID 均为整数。
 
 | 场景 | 工具 |
 | --- | --- |
@@ -112,6 +123,10 @@ SFTP 和日志读取独立授权，默认关闭。允许脚本即允许读取内
 - `list_logs` 按任务结束时写入日志的顺序从新到旧返回，每页最多 100 条。第一次只传 `host_id`，后续将返回的 `next_cursor` 作为同一主机的 `cursor`，直到 `next_cursor` 为 `null`。仍在当前授权下保留的书签可以翻页查找，也可以用 `log_id` 直接读取或编辑。撤销主机授权后再授权，旧授权下的日志不会转给新授权。
 
 ### 判断命令结果
+
+每次启动 stdio 或初始化 HTTP 连接都会建立独立的 MCP 会话。即使用同一个令牌，两个会话也不能互相查询任务、读写 Shell、取消任务或断开对方的连接。令牌对应的主机权限、已授权历史日志和撤销状态仍由同一客户端共享。
+
+请原样使用返回的整数 `task_id`，不要从 1 开始枚举。编号可能跳跃。跨会话或过期的编号返回 `task_unavailable`。重启后请丢弃旧编号，先检查远端状态再决定是否重新执行。MCP 总开关关闭后，旧会话失效，重新启用时需要重新连接。
 
 `exec` 和 `run_snippet` 创建任务后，`status` 表示任务进度，终态的 `outcome` 表示命令结果。后台执行时用 `list_tasks` 看摘要，用 `get_task` 读取输出。运行中的任务没有最终结果。参数或权限检查在创建任务前拒绝请求时，仍直接返回错误。
 

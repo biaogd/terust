@@ -38,6 +38,97 @@ fn seed_v18(db: &Connection) -> Result<()> {
 }
 
 #[test]
+fn partial_v28_upgrade_resets_http_restores_trigger_and_keeps_task_counter() -> Result<()> {
+    let dir = tempdir()?;
+    let path = dir.path().join("partial.sqlite3");
+    let vault = Vault::open(&path)?;
+    let end = vault.reserve_mcp_task_ids()?.end;
+    drop(vault);
+    Connection::open(&path)?.execute_batch(
+        "DROP TRIGGER mcp_http_disabled;
+         UPDATE mcp_state SET enabled=1;
+         UPDATE mcp_runtime SET http=1;
+         PRAGMA user_version=28;",
+    )?;
+    let upgraded = Vault::open(&path)?;
+    assert!(upgraded.mcp_enabled()?);
+    assert!(!upgraded.mcp_http_enabled()?);
+    assert_eq!(upgraded.reserve_mcp_task_ids()?.start, end);
+    upgraded.enable_mcp_http(true)?;
+    upgraded.enable_mcp(false)?;
+    Connection::open(path)?.execute("UPDATE mcp_state SET enabled=1", [])?;
+    assert!(!upgraded.mcp_http_enabled()?);
+    Ok(())
+}
+
+#[test]
+fn v27_upgrade_keeps_client_binding_audit_and_reserves_disjoint_task_ranges() -> Result<()> {
+    let dir = tempdir()?;
+    let path = dir.path().join("v27.sqlite3");
+    let db = Connection::open(&path)?;
+    seed_v18(&db)?;
+    db.execute_batch(concat!(
+        include_str!("../migrations/019_sync.sql"),
+        include_str!("../migrations/020_desktop.sql"),
+        include_str!("../migrations/021_snippet_packages.sql"),
+        include_str!("../migrations/022_session_logs.sql"),
+        include_str!("../migrations/023_mcp.sql"),
+        include_str!("../migrations/023_mcp_bindings.sql"),
+        include_str!("../migrations/024_host_versions.sql"),
+        include_str!("../migrations/025_activity.sql"),
+        include_str!("../migrations/026_recent_connections.sql"),
+        include_str!("../migrations/027_mcp_results.sql"),
+        "UPDATE mcp_state SET enabled=1;
+         INSERT INTO known_hosts VALUES('example.test',22,'pinned');
+         INSERT INTO mcp_audit(client,host,operation,outcome,duration,grant_id,exit_code)
+         VALUES(2,9,'exec','success',10,1,0);
+         PRAGMA user_version=27;"
+    ))?;
+    let verifier = ring::digest::digest(&ring::digest::SHA256, b"fixture-token");
+    db.execute(
+        "INSERT INTO mcp_clients(id,label,verifier,sealed) VALUES(2,'Demo',?,X'9876')",
+        [verifier.as_ref()],
+    )?;
+    db.execute(
+        "INSERT INTO mcp_grants(id,client,host,address,port,fingerprint,policy)
+         VALUES(1,2,9,'example.test',22,'pinned',?)",
+        [r#"{"access":"ask","snippets":{},"files":"disabled","root":"","logs":false,"group":null}"#],
+    )?;
+    let first = Vault::open(&path)?;
+    let (client, generation) = first.authenticate_mcp_session("fixture-token")?;
+    assert!(!first.mcp_http_enabled()?);
+    first.enable_mcp_http(true)?;
+    assert_eq!(client.label, "Demo");
+    let grants = first.mcp_session_grants(&client, generation)?;
+    assert_eq!(grants.len(), 1);
+    assert_eq!(grants[0].host.id, HostId(9));
+    assert_eq!(grants[0].policy.access, terust_vault::mcp::Access::Ask);
+    assert_eq!(first.recent_activity()?[0].exit_code, Some(0));
+    assert_eq!(
+        db.query_row("SELECT hex(sealed) FROM mcp_clients", [], |r| r
+            .get::<_, String>(0))?,
+        "9876"
+    );
+    let second = Vault::open(&path)?;
+    let before = (first.local_revision(), first.access_revision()?);
+    let a = first.reserve_mcp_task_ids()?;
+    let b = second.reserve_mcp_task_ids()?;
+    assert!(a.start > u64::from(u32::MAX) && b.start >= a.end);
+    assert_eq!(before, (first.local_revision(), first.access_revision()?));
+    drop((first, second));
+    let reopened = Vault::open(&path)?;
+    assert!(reopened.reserve_mcp_task_ids()?.start >= b.end);
+    assert!(reopened.mcp_http_enabled()?);
+    reopened.enable_mcp(false)?;
+    assert!(!reopened.mcp_http_enabled()?);
+    assert!(reopened.enable_mcp_http(true).is_err());
+    db.execute("UPDATE mcp_runtime SET next_task=?1", [(1i64 << 53) - 1024])?;
+    assert_eq!(reopened.reserve_mcp_task_ids()?.last(), Some((1 << 53) - 1));
+    assert!(reopened.reserve_mcp_task_ids().is_err());
+    Ok(())
+}
+
+#[test]
 fn v26_audit_keeps_old_outcomes_without_guessing_exit_codes() -> Result<()> {
     let dir = tempdir()?;
     let path = dir.path().join("v26.sqlite3");
@@ -273,7 +364,7 @@ fn upgrades_unversioned_hosts_and_pins_without_reassigning_ids() -> Result<()> {
     assert_eq!(Vault::open(&path)?.hosts()?[0].profile, profile);
     let version: i64 =
         Connection::open(&path)?.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    assert_eq!(version, 27);
+    assert_eq!(version, 29);
     assert!(profile.telnet.is_none());
     let copy = vault.duplicate_host(host.id)?;
     assert!(

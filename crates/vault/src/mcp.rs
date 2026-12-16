@@ -170,6 +170,23 @@ impl Vault {
             .db()?
             .query_row("SELECT enabled FROM mcp_state", [], |r| r.get(0))?)
     }
+    pub fn mcp_http_enabled(&self) -> Result<bool> {
+        Ok(self.db()?.query_row(
+            "SELECT enabled AND http FROM mcp_state,mcp_runtime",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+    pub fn enable_mcp_http(&self, enable: bool) -> Result<()> {
+        ensure!(
+            self.db()?.execute(
+                "UPDATE mcp_runtime SET http=?1 WHERE NOT ?1 OR (SELECT enabled FROM mcp_state)",
+                [enable],
+            )? == 1,
+            "Enable MCP first."
+        );
+        Ok(())
+    }
     pub fn enable_mcp(&self, enable: bool) -> Result<()> {
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -300,25 +317,41 @@ impl Vault {
         Ok(client)
     }
     pub fn authenticate_mcp(&self, token: &str) -> Result<Client> {
+        Ok(self.authenticate_mcp_session(token)?.0)
+    }
+
+    /// Read identity and service generation in the same snapshot. No bearer
+    /// token needs to be retained by the session after authentication.
+    pub fn authenticate_mcp_session(&self, token: &str) -> Result<(Client, i64)> {
         self.lookup_mcp_token(token, false)?
             .context("MCP is disabled or this client is not authorized.")
     }
 
     /// Resolve a saved binding even while MCP is off. Never use for authentication.
     pub fn mcp_config_owner(&self, token: &str) -> Result<Option<Client>> {
-        self.lookup_mcp_token(token, true)
+        Ok(self
+            .lookup_mcp_token(token, true)?
+            .map(|(client, _)| client))
     }
-    fn lookup_mcp_token(&self, token: &str, include_disabled: bool) -> Result<Option<Client>> {
+    fn lookup_mcp_token(
+        &self,
+        token: &str,
+        include_disabled: bool,
+    ) -> Result<Option<(Client, i64)>> {
         Ok(self
             .db()?
             .query_row(
-                "SELECT id,label FROM mcp_clients,mcp_state WHERE (enabled=1 OR ?) AND verifier=?",
+                "SELECT id,label,generation FROM mcp_clients,mcp_state,mcp_runtime
+                 WHERE (enabled=1 OR ?) AND verifier=?",
                 params![include_disabled, hash(token)],
                 |r| {
-                    Ok(Client {
-                        id: r.get(0)?,
-                        label: r.get(1)?,
-                    })
+                    Ok((
+                        Client {
+                            id: r.get(0)?,
+                            label: r.get(1)?,
+                        },
+                        r.get(2)?,
+                    ))
                 },
             )
             .optional()?)
@@ -424,7 +457,9 @@ impl Vault {
                 params![client,current.id.0,target.endpoint.address,target.endpoint.port,fp])?;
             tx.execute(
                 "INSERT INTO mcp_grants(client,host,address,port,fingerprint,policy) VALUES(?,?,?,?,?,?)
-                 ON CONFLICT(client,host) DO UPDATE SET policy=excluded.policy",
+                 ON CONFLICT(client,host) DO UPDATE SET
+                   credential_epoch=credential_epoch+(policy<>excluded.policy),
+                   policy=excluded.policy",
                 params![client,current.id.0,target.endpoint.address,target.endpoint.port,fp,serde_json::to_string(policy)?]
             )?;
         }
@@ -459,6 +494,38 @@ impl Vault {
         let mut db = self.db()?;
         let tx = db.transaction()?;
         Self::read_grants(&tx, client, None)
+    }
+
+    pub fn mcp_session_grants(&self, client: &Client, generation: i64) -> Result<Vec<Grant>> {
+        let mut db = self.db()?;
+        let tx = db.transaction()?;
+        ensure!(
+            tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM mcp_clients,mcp_state,mcp_runtime
+                 WHERE id=? AND label=? AND enabled=1 AND generation=?)",
+                params![client.id, client.label, generation],
+                |row| row.get::<_, bool>(0),
+            )?,
+            "client_revoked"
+        );
+        Self::read_grants(&tx, client.id, None)
+    }
+
+    /// One atomic SQLite write per block across all processes sharing this vault.
+    /// Unused numbers are discarded on exit. Never wrap or exceed JS safe integers.
+    pub fn reserve_mcp_task_ids(&self) -> Result<std::ops::Range<u64>> {
+        const BLOCK: i64 = 1024;
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let end: i64 = tx.query_row(
+            "UPDATE mcp_runtime SET next_task=next_task+?1
+             WHERE singleton=1 AND next_task BETWEEN 1 AND ?2 RETURNING next_task",
+            params![BLOCK, (1i64 << 53) - BLOCK],
+            |row| row.get(0),
+        )?;
+        // Do not hand out a range if another connection prevented the commit.
+        tx.commit()?;
+        Ok((end - BLOCK) as u64..end as u64)
     }
 
     fn read_grants(tx: &Connection, client: i64, grant: Option<i64>) -> Result<Vec<Grant>> {

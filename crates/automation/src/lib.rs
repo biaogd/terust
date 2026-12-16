@@ -1,8 +1,10 @@
-//! One isolated pool per client process. There is no desktop terminal handle here.
+//! One isolated pool per authenticated MCP session, independent of transport.
+mod engine;
 mod files;
 pub mod ipc;
 mod jobs;
 use anyhow::{Context, Result, bail, ensure};
+pub use engine::{Engine, SessionId};
 use ipc::{Action, Activity, Report};
 use jobs::{Job, Operation};
 use serde_json::{Value, json};
@@ -22,7 +24,7 @@ use terust_vault::{
     mcp::{Access, Client, Files, Grant, LogAction, Policy},
 };
 use tokio::{sync::Mutex as AsyncMutex, time::sleep};
-use tokio_util::sync::CancellationToken;
+use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 struct Pinned(String);
 impl KnownHosts for Pinned {
@@ -50,12 +52,16 @@ impl Slot {
     }
 }
 
-pub struct Engine {
+pub struct Session {
+    id: SessionId,
     vault: Vault,
     client: Client,
+    generation: i64,
     slots: Mutex<BTreeMap<i64, Arc<Slot>>>,
     jobs: Mutex<BTreeMap<u64, Arc<Job>>>,
-    next: AtomicU64,
+    ids: Mutex<std::ops::Range<u64>>,
+    closed: CancellationToken,
+    workers: TaskTracker,
     revision: AtomicU64,
     online: AtomicBool,
 }
@@ -76,69 +82,73 @@ fn label(g: &Grant) -> String {
         h.label.clone()
     }
 }
-impl Engine {
-    pub fn new(vault: Vault, token: &str) -> Result<Arc<Self>> {
-        let client = vault.authenticate_mcp(token)?;
+impl Session {
+    fn new(vault: Vault, token: &str) -> Result<Arc<Self>> {
+        let (client, generation) = vault.authenticate_mcp_session(token)?;
         Ok(Arc::new(Self {
+            id: SessionId::generate()?,
             vault,
             client,
+            generation,
             slots: Default::default(),
             jobs: Default::default(),
-            next: AtomicU64::new(1),
+            ids: Mutex::new(0..0),
+            closed: CancellationToken::new(),
+            workers: TaskTracker::new(),
             revision: Default::default(),
             online: Default::default(),
         }))
     }
+    pub fn id(&self) -> SessionId {
+        self.id
+    }
+    pub async fn closed(&self) {
+        self.closed.cancelled().await;
+    }
+    fn check_open(&self) -> Result<()> {
+        ensure!(!self.closed.is_cancelled(), "session_unavailable");
+        Ok(())
+    }
     fn grants(&self) -> Result<Vec<Grant>> {
-        ensure!(
-            self.vault.mcp_enabled()? && self.vault.mcp_clients()?.contains(&self.client),
-            "client_revoked"
-        );
-        self.vault.mcp_grants(self.client.id)
+        self.check_open()?;
+        self.vault.mcp_session_grants(&self.client, self.generation)
     }
     fn verify(&self, grant: &Grant) -> Result<()> {
         ensure!(self.grants()?.contains(grant), "access_revoked");
         Ok(())
     }
-    pub async fn maintain(&self) {
-        let mut revision = None;
-        let mut grants = Vec::new();
-        loop {
-            sleep(Duration::from_millis(500)).await;
-            let Ok(current) = self.vault.access_revision() else {
-                self.shutdown();
-                return;
-            };
-            if revision != Some(current) {
-                let Ok(updated) = self.grants() else {
-                    self.shutdown();
-                    return;
-                };
-                grants = updated;
-                revision = Some(current);
+    fn prune(&self, grants: &[Grant]) {
+        let jobs = self.jobs.lock().unwrap();
+        for job in jobs.values() {
+            if !grants.contains(&job.grant) {
+                job.cancel();
             }
-            let jobs = self.jobs.lock().unwrap();
-            for job in jobs.values() {
-                if !grants.contains(&job.grant) {
-                    job.cancel();
-                }
-            }
-            self.slots.lock().unwrap().retain(|_, s| {
-                let active = jobs
-                    .values()
-                    .any(|j| j.grant.id == s.grant.id && !j.finished());
-                grants.contains(&s.grant)
-                    && (active
-                        || (s.connected()
-                            && s.last.lock().unwrap().elapsed() < Duration::from_secs(300)))
-            });
         }
+        self.slots.lock().unwrap().retain(|_, s| {
+            let active = jobs
+                .values()
+                .any(|j| j.grant.id == s.grant.id && !j.finished());
+            grants.contains(&s.grant)
+                && (active
+                    || (s.connected()
+                        && s.last.lock().unwrap().elapsed() < Duration::from_secs(300)))
+        });
     }
-    pub fn shutdown(&self) {
-        for j in self.jobs.lock().unwrap().values() {
+    fn shutdown(&self) {
+        let mut jobs = self.jobs.lock().unwrap();
+        self.closed.cancel();
+        self.online.store(false, Ordering::Release);
+        for j in jobs.values() {
             j.cancel();
         }
+        jobs.clear();
         self.slots.lock().unwrap().clear();
+        self.workers.close();
+    }
+
+    /// Wait until cancellation and final audit writes have completed.
+    pub async fn drained(&self) {
+        self.workers.wait().await;
     }
     fn disconnect(&self, host: i64) {
         for j in self
@@ -153,6 +163,9 @@ impl Engine {
         self.slots.lock().unwrap().remove(&host);
     }
     fn control(&self, action: Action) {
+        if self.closed.is_cancelled() {
+            return;
+        }
         let id = match action {
             Action::Disconnect(host) => {
                 self.disconnect(host);
@@ -202,6 +215,7 @@ impl Engine {
         let id = grant.host.id;
         let slot = {
             let mut slots = self.slots.lock().unwrap();
+            self.check_open()?;
             if slots.get(&id.0).is_some_and(|s| s.grant != *grant) {
                 slots.remove(&id.0);
             }
@@ -323,6 +337,7 @@ impl Engine {
                     .filter(|j| grants.contains(&j.grant))
                     .cloned()
                     .context("task_unavailable")?;
+                self.check_open()?;
                 return job.command(op, &args);
             }
             _ => {}

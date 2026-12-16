@@ -20,6 +20,7 @@ struct Hub {
     runtime: Handle,
     vault: Vault,
     monitor: Option<Monitor>,
+    http: Option<terust_mcp::http::Listener>,
     reports: Vec<(u64, Report)>,
     approvals: approval::Queue,
     error: Option<String>,
@@ -31,6 +32,15 @@ impl Global for Changed {}
 
 pub(crate) fn install(vault: Vault, path: &std::path::Path, runtime: Handle, cx: &mut App) {
     let hub = cx.new(|cx: &mut Context<Hub>| {
+        cx.on_app_quit(|hub, _| {
+            let listener = hub.http.take();
+            async move {
+                if let Some(listener) = listener {
+                    listener.shutdown().await;
+                }
+            }
+        })
+        .detach();
         cx.spawn(async move |weak, cx| {
             loop {
                 cx.background_executor()
@@ -47,6 +57,7 @@ pub(crate) fn install(vault: Vault, path: &std::path::Path, runtime: Handle, cx:
             vault,
             runtime,
             monitor: None,
+            http: None,
             reports: vec![],
             approvals: Default::default(),
             error: None,
@@ -74,11 +85,42 @@ pub(crate) fn refresh(cx: &mut App) {
                 s.reports.clear();
                 s.approvals = Default::default();
             }
+            if let Some(monitor) = &s.monitor
+                && s.vault.mcp_http_enabled().unwrap_or(false)
+            {
+                if !s.http.as_ref().is_some_and(|h| h.running()) {
+                    match terust_mcp::http::Listener::start(
+                        s.vault.clone(),
+                        monitor.local_control(),
+                        if cfg!(test) {
+                            0
+                        } else {
+                            terust_mcp::http::PORT
+                        },
+                        &s.runtime,
+                    ) {
+                        Ok(listener) => s.http = Some(listener),
+                        Err(_) => {
+                            s.error = Some(format!(
+                                "Cannot listen on {}. Check for a port conflict and retry.",
+                                terust_mcp::http::endpoint()
+                            ));
+                        }
+                    }
+                }
+            } else {
+                s.http = None;
+            }
             cx.set_global(Changed);
         });
     } else {
         cx.set_global(Changed);
     }
+}
+pub(crate) fn http_running(cx: &App) -> bool {
+    cx.try_global::<Shared>()
+        .and_then(|s| s.0.read(cx).http.as_ref())
+        .is_some_and(|h| h.running())
 }
 pub(crate) fn reports(cx: &App) -> &[(u64, Report)] {
     cx.try_global::<Shared>()
@@ -100,6 +142,11 @@ fn send(peer: u64, action: Control, cx: &App) {
 
 impl Hub {
     fn tick(&mut self, cx: &mut Context<Self>) {
+        if self.http.as_ref().is_some_and(|h| !h.running()) {
+            self.http = None;
+            self.error = Some("Local HTTP stopped. Check the listener and retry.".into());
+            cx.set_global(Changed);
+        }
         let Some(m) = &self.monitor else { return };
         let reports = m.reports();
         if self.reports != reports {

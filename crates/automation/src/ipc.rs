@@ -1,6 +1,6 @@
 //! Only the Desktop receives reports. Execution and cancellation ownership stay
-//! in each stdio process, so closing a window cannot kill a remote job.
-use super::Engine;
+//! in each MCP session, so closing a window cannot kill a remote job.
+use super::Session;
 #[cfg(unix)]
 use anyhow::Context;
 use anyhow::{Result, ensure};
@@ -62,6 +62,46 @@ struct Peer {
     actions: Vec<Action>,
 }
 type Peers = Arc<Mutex<BTreeMap<u64, Peer>>>;
+fn next_peer() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// HTTP sessions already run inside Desktop. Share the approval queue without
+/// opening another socket, serializing previews or exposing control to HTTP.
+#[derive(Clone)]
+pub struct LocalControl(Peers);
+
+impl LocalControl {
+    pub async fn publish(&self, session: &Session) {
+        struct Registration(u64, Peers);
+        impl Drop for Registration {
+            fn drop(&mut self) {
+                self.1.lock().unwrap().remove(&self.0);
+            }
+        }
+        let peer = Registration(next_peer(), self.0.clone());
+        session
+            .online
+            .store(true, std::sync::atomic::Ordering::Release);
+        loop {
+            let report = session.report();
+            let actions = {
+                let mut peers = self.0.lock().unwrap();
+                let slot = peers.entry(peer.0).or_default();
+                slot.report = Some(report);
+                std::mem::take(&mut slot.actions)
+            };
+            for action in actions {
+                session.control(action);
+            }
+            tokio::select! {
+                _ = session.closed() => break,
+                _ = sleep(Duration::from_millis(200)) => {}
+            }
+        }
+    }
+}
 pub struct Monitor {
     peers: Peers,
     task: JoinHandle<()>,
@@ -133,7 +173,6 @@ impl Monitor {
         let key = Arc::new(key);
         let task = runtime.spawn(async move {
             let mut clients = tokio::task::JoinSet::new();
-            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
             loop {
                 tokio::select! {
                     result = accept(&mut listener) => {
@@ -144,7 +183,7 @@ impl Monitor {
                         if clients.len() >= 64 {
                             continue;
                         }
-                        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let id = next_peer();
                         let (peers, key) = (directory.clone(), key.clone());
                         clients.spawn(async move {
                             let _ = serve(stream, &key, peers.clone(), id).await;
@@ -161,6 +200,9 @@ impl Monitor {
             #[cfg(unix)]
             path,
         })
+    }
+    pub fn local_control(&self) -> LocalControl {
+        LocalControl(self.peers.clone())
     }
     pub fn reports(&self) -> Vec<(u64, Report)> {
         self.peers
@@ -240,6 +282,35 @@ async fn receive<T: DeserializeOwned>(io: &mut (impl AsyncRead + Unpin)) -> Resu
 const DEADLINE: Duration = Duration::from_secs(4);
 
 #[tokio::test]
+async fn control_peer_cannot_change_identity_to_receive_queued_decisions() -> Result<()> {
+    let peers = Peers::default();
+    let (mut client, server) = tokio::io::duplex(1024);
+    let mut report = Report {
+        client: 1,
+        label: "QA".into(),
+        jobs: vec![],
+        connections: vec![],
+        revision: 0,
+    };
+    let task = tokio::spawn(serve(server, "key", peers.clone(), 7));
+    handshake(&mut client, "key", false).await?;
+    send(&mut client, &report).await?;
+    assert!(receive::<Vec<Action>>(&mut client).await?.is_empty());
+    peers
+        .lock()
+        .unwrap()
+        .get_mut(&7)
+        .unwrap()
+        .actions
+        .push(Action::Allow(42));
+    report.client = 2;
+    send(&mut client, &report).await?;
+    assert!(task.await?.is_err());
+    assert!(receive::<Vec<Action>>(&mut client).await.is_err());
+    Ok(())
+}
+
+#[tokio::test]
 async fn control_channel_requires_matching_device_keys() {
     for (other, expected) in [("test", true), ("wrong", false)] {
         let (mut a, mut b) = tokio::io::duplex(128);
@@ -260,23 +331,33 @@ async fn serve(
 ) -> Result<()> {
     timeout(DEADLINE, handshake(&mut io, key, true)).await??;
     loop {
-        let report = timeout(DEADLINE, receive(&mut io)).await??;
+        let report: Report = timeout(DEADLINE, receive(&mut io)).await??;
         let actions = {
             let mut peers = peers.lock().unwrap();
             let peer = peers.entry(id).or_default();
+            ensure!(
+                peer.report
+                    .as_ref()
+                    .is_none_or(|r| r.client == report.client),
+                "MCP control peer changed client"
+            );
             peer.report = Some(report);
             std::mem::take(&mut peer.actions)
         };
         timeout(DEADLINE, send(&mut io, &actions)).await??;
     }
 }
-impl Engine {
+impl Session {
     pub async fn publish(&self, path: &Path) {
         let Ok(key) = self.vault.mcp_control_key() else {
             return;
         };
         loop {
-            let _ = self.exchange(path, &key).await;
+            tokio::select! {
+                biased;
+                _ = self.closed() => return,
+                _ = self.exchange(path, &key) => {}
+            }
             self.online
                 .store(false, std::sync::atomic::Ordering::Release);
             sleep(Duration::from_millis(500)).await;

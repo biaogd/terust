@@ -2,11 +2,15 @@
 
 # Connect an agent with MCP
 
-Terust exposes a local **stdio** server. Each client starts a separate process using the same vault as Desktop. The two use independent SSH sessions. An agent can connect while the host has no open tab. It cannot type into your existing tab or inherit its working directory. Changes to remote files or services are visible to other sessions.
+Terust defaults to **stdio** and offers optional local **Streamable HTTP**. Both transports use the same tools, grants and local vault as Desktop. The two use independent SSH sessions. An agent can connect while the host has no open tab. It cannot type into your existing tab or inherit its working directory. Changes to remote files or services are visible to other sessions.
 
-MCP is disabled by default. No Cloudflare account or listening TCP port is required. Clients must be able to launch a local process.
+MCP is disabled by default. No Cloudflare account or listening TCP port is required. With stdio each client launches a local process.
 
-On Windows, point the client at the full path of `terust.exe` with the argument `mcp`. Desktop and the client must use the same Windows account and vault. They exchange activity and approvals over a local named pipe. Configuration files installed by Terust grant access only to the current user.
+Each MCP session owns its tasks, live output, interactive shells and SSH connections. Sessions using the same token share host grants, access to authorized historical logs and revocation. Only the originating session can read, write or cancel a live task.
+
+Use each returned integer `task_id` unchanged. IDs can have gaps. A foreign or expired ID returns `task_unavailable`. Discard IDs when reconnecting and check remote state before retrying work. Turning MCP off invalidates all sessions even if you immediately turn it back on.
+
+For stdio on Windows, point the client at the full path of `terust.exe` with the argument `mcp`. Desktop and the client must use the same Windows account and vault. They exchange activity and approvals over a local named pipe. Configuration files installed by Terust grant access only to the current user.
 
 ## Connect Codex
 
@@ -14,6 +18,17 @@ On Windows, point the client at the full path of `terust.exe` with the argument 
 2. Restart Codex and call `list_hosts`. A new client should receive an empty list. This is a successful connection with no grants.
 3. [Grant access](#grant-access) to one test host. Call `list_hosts` again and check that only the expected host appears. For a first command, request `uptime` in **Ask Before Execution** mode and check the target and command before approving once.
 4. Inspect **Vaults → Agent Activity**. When finished, change the grant to **Disabled** and save it. Revoke the whole client if you no longer use it.
+
+## Optional local HTTP
+
+Use [stateful Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) to connect multiple agents without a helper process per client. [Back up your vault](guide.md) before upgrading to v0.2.0. Older releases cannot open the upgraded v29 database.
+
+1. Enable MCP in **Settings → MCP**, then choose **Start HTTP**. Confirm **Local HTTP · Running**. The only endpoint is `http://127.0.0.1:47861/mcp`. If the port is busy, check which program owns it before selecting **Retry**. Another local process could claim this port while Desktop is closed. Use this only on trusted machines, never forward the port and prefer stdio on shared computers.
+2. Set **Setup transport** to HTTP and choose Codex, Claude Code or Cursor from the agent menu. Choose Connect or **Switch to HTTP** and verify the client identity and file path. Terust writes only after confirmation and preserves the client's grants. Restart the agent and call `list_hosts`. Starting the listener alone never edits an agent configuration.
+3. For manual clients, create one identity per agent in **Manage clients**. **Copy URL** and **Copy Instructions** omit credentials. Use **Copy Token** privately to supply `Authorization: Bearer <private token>` on every request. Never put a token in the URL.
+4. Keep Desktop running. Closing Settings is safe. **Stop HTTP** closes HTTP sessions and cancels their jobs while leaving stdio available. Disabling MCP invalidates both transports and resets the HTTP switch. To return to stdio choose **Switch to stdio**, confirm and restart the client.
+
+Expect 401 for missing or invalid credentials, 403 for a mismatched host or origin and 404 for an unknown or foreign session. Initialize a fresh session after a restart. Check prior command results before retrying. Idle sessions normally expire after about five minutes once event streams close.
 
 ## Grant access
 
@@ -40,7 +55,7 @@ The agent does not use an interactive Desktop login. Preapproved tasks can run w
 
 ## Other agents
 
-Open **Settings → MCP → Other agents** and create a separate client with **Add Client**. Use **Install…** for a supported client, or configure another stdio application manually.
+Open **Settings → MCP → Manage clients** and create a separate client with **Add Client**. Use **Install…** for a supported client, or configure another application manually. The example below uses stdio.
 
 1. In **Manual setup**, use **Copy Instructions** for a token-free template. Check the local executable path and keep `mcp` as its only argument. Preserve `TERUST_DATA_DIR` if provided.
 2. Enable MCP and confirm which client's name appears in **Manual setup**. Use **Copy Token** to fill `TERUST_MCP_TOKEN` directly in that client's private configuration. The example below is a placeholder for clients using `mcpServers`.
@@ -66,11 +81,11 @@ Only **Copy Instructions** is intended to be shared with an agent in chat. **Cop
 | --- | --- |
 | Codex | `~/.codex/config.toml` or `CODEX_HOME/config.toml` |
 | Cursor | `~/.cursor/mcp.json` |
-| Claude Code | `~/.claude.json` |
+| Claude Code | `~/.claude.json` or `CLAUDE_CONFIG_DIR/.claude.json` |
 
 ## Connection status and errors
 
-**Configured** means the saved configuration is valid. **Connected** means a client process is active. Neither grants host access. After moving the app or restoring a vault, choose **Check again → Repair** when offered. Verify the path and restart the client. A malformed file, symlink or conflicting entry needs review before repair.
+**Configured** means the saved configuration is valid. **Connected** means there is an active session for this identity. Neither grants host access. After moving the app or restoring a vault, choose **Check again → Repair** when offered. Verify the path and restart the client. A malformed file, symlink or conflicting entry needs review before repair.
 
 | Result | Next step |
 | --- | --- |

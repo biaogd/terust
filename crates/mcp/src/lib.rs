@@ -1,13 +1,14 @@
 //! Thin MCP and CLI adapters. Authorization and session ownership are shared.
 pub mod config;
+pub mod http;
 use anyhow::{Context, Result, bail, ensure};
 use rmcp::{RoleServer, ServerHandler, ServiceExt, model::*, service::RequestContext};
 use serde_json::{Value, json};
 use std::{path::Path, sync::Arc};
-use terust_automation::{Engine, ipc};
+use terust_automation::{Engine, Session, ipc};
 use tokio_util::sync::CancellationToken;
 
-struct Server(Arc<Engine>);
+struct Server(Arc<Session>);
 
 // Parameter names ending in ? are optional. The same descriptor validates
 // incoming JSON and generates the tools/list schema.
@@ -40,7 +41,7 @@ const TOOLS: &[(&str, &str, &str)] = &[
     ),
     (
         "list_tasks",
-        "List jobs and shells owned by this process. Finished commands include outcome and any exit_code or error. Completed alone does not imply success.",
+        "List jobs and shells owned by this MCP session. Finished commands include outcome and any exit_code or error. Completed alone does not imply success.",
         "",
     ),
     (
@@ -55,7 +56,7 @@ const TOOLS: &[(&str, &str, &str)] = &[
     ),
     (
         "disconnect",
-        "Cancel jobs and disconnect this process from an authorized host.",
+        "Cancel jobs and disconnect this MCP session from an authorized host.",
         "host_id",
     ),
     (
@@ -263,13 +264,14 @@ pub async fn run(path: &Path, args: Vec<String>) -> Result<()> {
     let vault = terust_vault::Vault::open(path)?;
     let token = std::env::var("TERUST_MCP_TOKEN")
         .context("Copy a client configuration from Settings → MCP.")?;
-    let engine = Engine::new(vault, &token)?;
+    let engine = Engine::new(vault);
+    let session = engine.open_session(&token)?;
     drop(token);
     let control = ipc::socket_path(path);
     let service = async {
         if args[0] == "mcp" {
             ensure!(args.len() == 1, "Expected: Terust mcp");
-            let running = Server(engine.clone())
+            let running = Server(session.clone())
                 .serve(rmcp::transport::stdio())
                 .await?;
             running.waiting().await?;
@@ -293,7 +295,7 @@ pub async fn run(path: &Path, args: Vec<String>) -> Result<()> {
                     "Expected hosts list, exec HOST_ID COMMAND, or snippet run HOST_ID SNIPPET_ID"
                 ),
             };
-            let result = engine.call(op, params, CancellationToken::new()).await?;
+            let result = session.call(op, params, CancellationToken::new()).await?;
             println!("{}", serde_json::to_string_pretty(&result)?);
             ensure!(
                 result.get("error").is_none()
@@ -306,9 +308,12 @@ pub async fn run(path: &Path, args: Vec<String>) -> Result<()> {
     let result = tokio::select! {
        value=service=>value,
        _=engine.maintain()=>Err(anyhow::anyhow!("MCP access revoked")),
-       _=engine.publish(&control)=>Err(anyhow::anyhow!("MCP control key unavailable")),
+       _=session.closed()=>Err(anyhow::anyhow!("MCP access revoked")),
+       _=session.publish(&control)=>Err(anyhow::anyhow!("MCP control channel unavailable")),
     };
-    engine.shutdown();
-    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    engine.close_session(&session);
+    tokio::time::timeout(std::time::Duration::from_secs(4), session.drained())
+        .await
+        .context("MCP session shutdown timed out")?;
     result
 }

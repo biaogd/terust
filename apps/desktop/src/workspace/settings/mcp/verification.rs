@@ -35,7 +35,7 @@ impl Panel {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.check_codex(cx);
+        self.check_agent(cx);
         let targets = match self.vault.mcp_targets() {
             Ok(targets) => targets,
             Err(e) => {

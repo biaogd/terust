@@ -1,11 +1,11 @@
-use super::{Format, merge, read, write_checked};
+use super::{Format, Transport, merge, read, transport, write_checked};
 use anyhow::{Context, Result, ensure};
 use std::path::{Path, PathBuf};
 use terust_vault::{Vault, mcp::Client};
 use toml_edit::{DocumentMut, Item, TableLike, value};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CodexStatus {
+pub enum ClientStatus {
     Missing,
     Ready,
     Stale(Vec<&'static str>),
@@ -13,13 +13,18 @@ pub enum CodexStatus {
 }
 
 // Only hold the configuration while confirming a write. Never log this value.
-pub struct CodexPlan {
+pub struct ClientPlan {
+    format: Format,
+    transport: Transport,
     path: PathBuf,
     client: Option<Client>,
     enabled: bool,
     old: Option<String>,
-    status: CodexStatus,
+    status: ClientStatus,
 }
+#[cfg(test)]
+use ClientPlan as CodexPlan;
+use ClientStatus as CodexStatus;
 
 pub(super) fn parse(text: &str) -> Result<DocumentMut> {
     text.parse()
@@ -30,21 +35,27 @@ fn data_dir() -> Option<PathBuf> {
     std::env::var_os("TERUST_DATA_DIR").map(PathBuf::from)
 }
 
-impl CodexPlan {
+impl ClientPlan {
     pub fn inspect(path: &Path, vault: &Vault, client: &Client) -> Result<Self> {
         ensure!(vault.mcp_enabled()?, "MCP is disabled.");
-        Self::prepare(path, vault, Some(client))
+        Self::prepare(Format::Codex, path, vault, Some(client))
     }
 
     /// Prefer the identity already bound to Codex, including custom names.
     pub fn automatic(path: &Path, vault: &Vault) -> Result<Self> {
-        Self::prepare(path, vault, None)
+        Self::prepare(Format::Codex, path, vault, None)
     }
 
-    fn prepare(path: &Path, vault: &Vault, explicit: Option<&Client>) -> Result<Self> {
+    pub fn prepare(
+        format: Format,
+        path: &Path,
+        vault: &Vault,
+        explicit: Option<&Client>,
+    ) -> Result<Self> {
         let old = read(path)?;
         let mut owner = None;
-        let mut status = check(
+        let (transport, mut status) = transport::inspect(
+            format,
             old.as_deref().unwrap_or_default(),
             &std::env::current_exe()?,
             data_dir().as_deref(),
@@ -64,15 +75,17 @@ impl CodexPlan {
             let mut matches = vault
                 .mcp_clients()?
                 .into_iter()
-                .filter(|c| c.label.eq_ignore_ascii_case("Codex"));
+                .filter(|c| c.label.eq_ignore_ascii_case(format.label()));
             let first = matches.next();
             ensure!(
                 matches.next().is_none(),
-                "Multiple Codex clients. Choose one in Advanced."
+                "Multiple matching clients. Choose a client first."
             );
             first
         };
         Ok(Self {
+            format,
+            transport,
             path: path.into(),
             client,
             enabled: vault.mcp_enabled()?,
@@ -94,45 +107,72 @@ impl CodexPlan {
     }
 
     pub fn apply(self, vault: &Vault) -> Result<Client> {
+        let mode = self.transport;
+        self.apply_as(vault, mode)
+    }
+    pub fn transport(&self) -> Transport {
+        self.transport
+    }
+    pub fn apply_as(self, vault: &Vault, mode: Transport) -> Result<Client> {
+        ensure!(
+            mode != Transport::Http || vault.mcp_http_enabled()?,
+            "Enable local HTTP first."
+        );
         ensure!(
             self.status != CodexStatus::OtherClient,
-            "Codex is already linked to another client."
+            "This agent is linked to another client."
         );
         ensure!(
             read(&self.path)? == self.old,
             "Configuration changed. Please retry."
         );
-        if self.status == CodexStatus::Ready && self.enabled {
-            let current = Self::automatic(&self.path, vault)?;
+        if self.status == CodexStatus::Ready && self.enabled && self.transport == mode {
+            let current = Self::prepare(self.format, &self.path, vault, None)?;
             ensure!(
                 current.enabled
                     && current.status == CodexStatus::Ready
                     && current.client == self.client,
                 "MCP settings changed. Check again."
             );
-            return self.client.context("Codex client unavailable.");
+            return self.client.context("Client unavailable.");
         }
         let exe = std::env::current_exe()?;
         let dir = data_dir();
         let old = self.old.as_deref().unwrap_or_default();
-        vault.configure_mcp_client(self.client.as_ref(), "Codex", self.enabled, |token| {
-            let new = match self.status {
-                CodexStatus::Missing => merge(Format::Codex, old, &exe, token, dir.as_deref())?,
-                CodexStatus::Stale(_) => repair(old, &exe, token, dir.as_deref())?,
-                CodexStatus::Ready => old.to_owned(),
-                CodexStatus::OtherClient => unreachable!(),
-            };
-            ensure!(
-                check(&new, &exe, dir.as_deref(), |configured| Ok(
-                    configured == token
-                ))? == CodexStatus::Ready,
-                "Could not verify the updated Codex configuration."
-            );
-            if new != old {
-                write_checked(&self.path, self.old.as_deref(), &new)?;
-            }
-            Ok(())
-        })
+        vault.configure_mcp_client(
+            self.client.as_ref(),
+            self.format.label(),
+            self.enabled,
+            |token| {
+                let new = if self.status == CodexStatus::Ready && self.transport == mode {
+                    old.to_owned()
+                } else if self.format != Format::Codex
+                    || mode == Transport::Http
+                    || self.transport == Transport::Http
+                {
+                    transport::render(self.format, mode, old, token)?
+                } else {
+                    match self.status {
+                        CodexStatus::Missing => {
+                            merge(Format::Codex, old, &exe, token, dir.as_deref())?
+                        }
+                        CodexStatus::Stale(_) => repair(old, &exe, token, dir.as_deref())?,
+                        CodexStatus::Ready => old.to_owned(),
+                        CodexStatus::OtherClient => unreachable!(),
+                    }
+                };
+                ensure!(
+                    transport::inspect(self.format, &new, &exe, dir.as_deref(), |configured| Ok(
+                        configured == token
+                    ))? == (mode, CodexStatus::Ready),
+                    "Could not verify the updated configuration."
+                );
+                if new != old {
+                    write_checked(&self.path, self.old.as_deref(), &new)?;
+                }
+                Ok(())
+            },
+        )
     }
 }
 
@@ -140,7 +180,7 @@ const CONFLICT: &str = "Another server uses the name terust in Codex. Review con
 const TOKEN: &str = "TERUST_MCP_TOKEN";
 const DATA: &str = "TERUST_DATA_DIR";
 
-fn check(
+pub(super) fn check(
     text: &str,
     exe: &Path,
     dir: Option<&Path>,

@@ -66,7 +66,7 @@ impl Vault {
                 // Version zero includes the original unversioned schema.
                 tx.execute_batch(include_str!("../migrations/001_initial.sql"))?;
             }
-            1..=27 => (),
+            1..=29 => (),
             _ => anyhow::bail!("Unsupported vault schema version {version}"),
         }
         // An earlier development build used version 9 for group policy and hierarchy.
@@ -211,6 +211,26 @@ impl Vault {
                 tx.execute_batch(include_str!("../migrations/027_mcp_results.sql"))?;
             }
             tx.pragma_update(None, "user_version", 27)?;
+        }
+        if version < 28 {
+            tx.execute_batch(include_str!("../migrations/028_mcp_runtime.sql"))?;
+            tx.pragma_update(None, "user_version", 28)?;
+        }
+        if version < 29 {
+            // Partial upgrades can already contain the column but lack the
+            // reset trigger. Always require fresh consent on an old schema.
+            let has_http = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('mcp_runtime') WHERE name='http')",
+                [],
+                |r| r.get::<_, bool>(0),
+            )?;
+            if !has_http {
+                tx.execute_batch(
+                    "ALTER TABLE mcp_runtime ADD COLUMN http INTEGER NOT NULL DEFAULT 0 CHECK(http IN (0,1));",
+                )?;
+            }
+            tx.execute_batch(include_str!("../migrations/029_mcp_http.sql"))?;
+            tx.pragma_update(None, "user_version", 29)?;
         }
         tx.commit()?;
         Ok(Self {

@@ -1,3 +1,8 @@
+#[path = "support/mcp_http.rs"]
+mod http;
+#[cfg(unix)]
+#[path = "support/mcp_isolation.rs"]
+mod isolation;
 #[cfg(unix)]
 #[path = "support/openssh.rs"]
 mod openssh;

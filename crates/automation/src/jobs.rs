@@ -12,7 +12,7 @@ pub(super) enum Operation {
     Shell,
 }
 impl Operation {
-    pub fn parse(engine: &Engine, g: &Grant, op: &str, args: &Value) -> Result<Self> {
+    pub fn parse(owner: &Session, g: &Grant, op: &str, args: &Value) -> Result<Self> {
         let p = &g.policy;
         match op {
             "exec" => {
@@ -29,7 +29,7 @@ impl Operation {
             }
             "run_snippet" => {
                 let id = number(args, "snippet_id")?;
-                let snippet = engine
+                let snippet = owner
                     .vault
                     .snippets()?
                     .into_iter()
@@ -306,14 +306,14 @@ impl Job {
         }
         Ok(v)
     }
-    async fn approve(&self, engine: &Engine, command: &str) -> Result<()> {
+    async fn approve(&self, owner: &Session, command: &str) -> Result<()> {
         for _ in 0..10 {
-            if engine.online.load(Ordering::Acquire) {
+            if owner.online.load(Ordering::Acquire) {
                 break;
             }
             sleep(Duration::from_millis(100)).await;
         }
-        ensure!(engine.online.load(Ordering::Acquire), "approval_required");
+        ensure!(owner.online.load(Ordering::Acquire), "approval_required");
         let target = &self.grant.host.profile.target;
         let (tx, rx) = oneshot::channel();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
@@ -337,24 +337,24 @@ impl Job {
     }
     async fn execute(
         self: &Arc<Self>,
-        engine: &Engine,
+        owner: &Session,
         operation: Operation,
         args: &Value,
     ) -> Result<Value> {
         if self.grant.policy.access == Access::Ask
             && let Operation::Command(command) = &operation
         {
-            self.approve(engine, command).await?;
+            self.approve(owner, command).await?;
         }
         self.state.lock().unwrap().status = "connecting";
         let work =
             async {
-                let conn = engine.connect(&self.grant).await?;
-                engine.verify(&self.grant)?;
+                let conn = owner.connect(&self.grant).await?;
+                owner.verify(&self.grant)?;
                 self.state.lock().unwrap().status = "running";
                 if let Operation::Snippet(id, code) = &operation {
                     ensure!(
-                        engine.vault.snippets()?.iter().any(|s| s.id == *id
+                        owner.vault.snippets()?.iter().any(|s| s.id == *id
                             && s.script == *code
                             && self.grant.policy.allows(s)),
                         "snippet_changed"
@@ -408,7 +408,7 @@ impl Job {
             .await
             .context("timed_out")?
     }
-    fn finish(&self, engine: &Engine, result: Result<Value>) {
+    fn finish(&self, owner: &Session, result: Result<Value>) {
         let (dispatch, duration) = {
             let mut s = self.state.lock().unwrap();
             let duration = self.duration(&s);
@@ -417,7 +417,7 @@ impl Job {
             s.input = None;
             (s.dispatch, duration)
         };
-        if let Some(slot) = engine.slots.lock().unwrap().get(&self.grant.host.id.0)
+        if let Some(slot) = owner.slots.lock().unwrap().get(&self.grant.host.id.0)
             && slot.grant == self.grant
         {
             *slot.last.lock().unwrap() = Instant::now();
@@ -490,7 +490,7 @@ impl Job {
                 epoch,
                 LogInfo {
                     scope: format!("mcp:{}", self.grant.id),
-                    account: engine.client.label.clone(),
+                    account: owner.client.label.clone(),
                     device: "MCP".into(),
                     host: label(&self.grant),
                     detail,
@@ -516,11 +516,11 @@ impl Job {
             };
             (event, None)
         };
-        if engine
+        if owner
             .vault
             .mcp_record(Record {
                 host_label: &label(&self.grant),
-                client: engine.client.id,
+                client: owner.client.id,
                 host: self.grant.host.id.0,
                 grant_id: self.grant.id,
                 operation: &self.op,
@@ -537,11 +537,19 @@ impl Job {
         let mut s = self.state.lock().unwrap();
         s.status = status;
         s.result = Some(value);
-        engine.revision.fetch_add(1, Ordering::Relaxed);
+        owner.revision.fetch_add(1, Ordering::Relaxed);
     }
 }
 
-impl Engine {
+impl Session {
+    fn next_task_id(&self) -> Result<u64> {
+        let mut ids = self.ids.lock().unwrap();
+        if ids.is_empty() {
+            *ids = self.vault.reserve_mcp_task_ids()?;
+        }
+        ids.next().context("task_unavailable")
+    }
+
     pub(super) async fn submit(
         self: &Arc<Self>,
         grant: Grant,
@@ -550,10 +558,11 @@ impl Engine {
         args: Value,
         cancel: CancellationToken,
     ) -> Result<Value> {
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let id = self.next_task_id()?;
         let job = Arc::new(Job::new(id, grant, op, self.vault.mcp_log_epoch()?));
-        {
+        let worker = {
             let mut jobs = self.jobs.lock().unwrap();
+            self.check_open()?;
             ensure!(
                 jobs.values()
                     .filter(|j| j.grant.host.id == job.grant.host.id && !j.finished())
@@ -570,19 +579,23 @@ impl Engine {
                 jobs.remove(&old);
             }
             jobs.insert(id, job.clone());
-        }
+            // Register under the admission lock so shutdown cannot finish
+            // draining between admitting a job and spawning its worker.
+            self.workers.token()
+        };
         let background = args["background"] == true || op == "open_session";
         let (tx, mut rx) = oneshot::channel();
-        let engine = self.clone();
+        let owner = self.clone();
         let running = job.clone();
         tokio::spawn(async move {
+            let _worker = worker;
             let result = tokio::select! {
                 biased;
                 _=running.stop.cancelled()=>Err(anyhow::anyhow!("cancelled")),
                 _=cancel.cancelled(),if !background=>Err(anyhow::anyhow!("cancelled")),
-                result=running.execute(&engine,operation,&args)=>result,
+                result=running.execute(&owner,operation,&args)=>result,
             };
-            running.finish(&engine, result);
+            running.finish(&owner, result);
             let _ = tx.send(());
         });
         if !background {
@@ -603,4 +616,4 @@ impl Engine {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

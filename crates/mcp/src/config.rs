@@ -12,7 +12,10 @@ use std::{
 use toml_edit::{Item, Table, value};
 
 mod codex;
-pub use codex::{CodexPlan, CodexStatus};
+mod transport;
+pub use codex::{ClientPlan, ClientStatus};
+pub use codex::{ClientPlan as CodexPlan, ClientStatus as CodexStatus};
+pub use transport::Transport;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -29,7 +32,10 @@ impl Format {
                 .unwrap_or_else(|| home.join(".codex"))
                 .join("config.toml"),
             Self::Cursor => home.join(".cursor/mcp.json"),
-            Self::Claude => home.join(".claude.json"),
+            Self::Claude => std::env::var_os("CLAUDE_CONFIG_DIR")
+                .map(PathBuf::from)
+                .unwrap_or(home)
+                .join(".claude.json"),
         })
     }
     pub fn configuration(self, token: &str) -> Result<String> {

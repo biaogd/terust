@@ -4,7 +4,7 @@
 
 **An SSH and SFTP client for macOS, Windows and Linux.**
 
-English · [简体中文](README.zh-CN.md) · [Download v0.1.6](#install-terust) · [Desktop guide](docs/guide.md) · [Sync](docs/sync.md) · [MCP](docs/mcp.en.md)
+English · [简体中文](README.zh-CN.md) · [Download v0.2.0](#install-terust) · [Desktop guide](docs/guide.md) · [Sync](docs/sync.md) · [MCP](docs/mcp.en.md)
 
 Manage SSH hosts, open terminals, transfer files and forward ports in one window. Terust keeps your vault on your computer and requires no account. You can enable self-hosted encrypted sync or grant an MCP agent access to individual hosts. Both are off by default.
 
@@ -14,16 +14,18 @@ Manage SSH hosts, open terminals, transfer files and forward ports in one window
 
 ## Install Terust
 
-Download your installer and [SHA256SUMS](https://github.com/biaogd/terust/releases/download/v0.1.6/SHA256SUMS) from [Terust v0.1.6](https://github.com/biaogd/terust/releases/tag/v0.1.6). [Verify the download](docs/release.md) before installing.
+Download your installer and [SHA256SUMS](https://github.com/biaogd/terust/releases/download/v0.2.0/SHA256SUMS) from [Terust v0.2.0](https://github.com/biaogd/terust/releases/tag/v0.2.0). [Verify the download](docs/release.md) before installing.
 
 | Platform | Download | Signing status |
 | --- | --- | --- |
-| macOS · Apple Silicon | [DMG](https://github.com/biaogd/terust/releases/download/v0.1.6/Terust-0.1.6-macOS-arm64-adhoc.dmg) | Ad hoc signature, no Apple notarization |
-| Windows · x64 | [Setup EXE](https://github.com/biaogd/terust/releases/download/v0.1.6/Terust-0.1.6-Windows-x64-Setup.exe) | Unsigned |
-| Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.1.6/Terust-0.1.6-Linux-amd64.deb) | Unsigned |
-| Linux · x86_64, glibc 2.39+ | [tar.gz](https://github.com/biaogd/terust/releases/download/v0.1.6/Terust-0.1.6-Linux-amd64.tar.gz) | Unsigned, [manual installation](docs/release.md#linux-x86_64-archive) |
+| macOS · Apple Silicon | [DMG](https://github.com/biaogd/terust/releases/download/v0.2.0/Terust-0.2.0-macOS-arm64-adhoc.dmg) | Ad hoc signature, no Apple notarization |
+| Windows · x64 | [Setup EXE](https://github.com/biaogd/terust/releases/download/v0.2.0/Terust-0.2.0-Windows-x64-Setup.exe) | Unsigned |
+| Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.2.0/Terust-0.2.0-Linux-amd64.deb) | Unsigned |
+| Linux · x86_64, glibc 2.39+ | [tar.gz](https://github.com/biaogd/terust/releases/download/v0.2.0/Terust-0.2.0-Linux-amd64.tar.gz) | Unsigned, [manual installation](docs/release.md#linux-x86_64-archive) |
 
-On v0.1.2 through v0.1.5, open [Settings → Version](docs/guide.md#in-app-updates) to update. On v0.1.1 or earlier, install v0.1.6 manually.
+**Back up your vault before upgrading.** Desktop, MCP and the CLI migrate it to v29 on first open. Earlier releases require the [pre-upgrade backup](docs/guide.md#installation-and-upgrades).
+
+On v0.1.2 through v0.1.6, open [Settings → Version](docs/guide.md#in-app-updates) to update. On v0.1.1 or earlier, install v0.2.0 manually.
 
 Open **Vaults → Hosts → New host** to add your first server. For a local terminal, press `⌘L` on macOS or `Ctrl+Shift+L` on Windows and Linux. See the [desktop guide](docs/guide.md) for host verification, file transfers and keyboard shortcuts.
 
@@ -109,7 +111,7 @@ The shell still receives `Ctrl+C`. Text fields use `Ctrl+C` and `Ctrl+V`. The lo
 
 **[Sync your devices](docs/sync.md)** with one Cloudflare Worker and D1 database per personal vault. The desktop encrypts data before upload. Saved passwords and managed keys are excluded by default. Keep the recovery code separate from your backups.
 
-**[Connect an agent](docs/mcp.en.md)** through a local MCP process. Use **Settings → MCP → Connect Codex** or configure another stdio client. Each client starts with zero host grants. Review commands in Desktop and inspect results in **Agent Activity**.
+**[Connect an agent](docs/mcp.en.md)** in **Settings → MCP**. Choose Codex, Claude Code, Cursor or manual setup. stdio remains the default. Multiple agents can also share an optional local HTTP listener while Desktop is running. Each client starts with zero host grants. Review commands in Desktop and inspect results in **Agent Activity**.
 
 ## Project
 

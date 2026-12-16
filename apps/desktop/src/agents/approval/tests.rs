@@ -268,12 +268,15 @@ fn card_decisions_reach_the_ssh_job_over_ipc(cx: &mut TestAppContext) {
             },
         )
         .unwrap();
-    let engine = Engine::new(vault.clone(), &vault.mcp_token(&client).unwrap()).unwrap();
+    let engine = Engine::new(vault.clone());
+    let session = engine
+        .open_session(&vault.mcp_token(&client).unwrap())
+        .unwrap();
     let (_, mut ui) = workspace(cx, &vault, &rt, &path);
-    let publisher = engine.clone();
+    let publisher = session.clone();
     let control = rt.spawn(async move { publisher.publish(&ipc::socket_path(&path)).await });
     for allow in [false, true] {
-        let client = engine.clone();
+        let client = session.clone();
         let result = rt.spawn(async move {
             client
                 .call(

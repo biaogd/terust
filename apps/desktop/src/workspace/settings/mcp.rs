@@ -1,7 +1,7 @@
 use super::*;
 use crate::agents;
 use gpui_component::checkbox::Checkbox;
-use terust_mcp::config::{CodexPlan, CodexStatus, Format};
+use terust_mcp::config::{ClientPlan, ClientStatus, Format, Transport};
 use terust_model::Host;
 use terust_vault::mcp::{Access, Client, Files, Policy};
 
@@ -13,7 +13,6 @@ const CONTROL_HEIGHT: f32 = 36.;
 pub(super) const PAGE_PADDING: f32 = 30.;
 
 enum SetupAction {
-    Install(Format, std::path::PathBuf),
     CopyConfig(Format),
     CopyToken,
 }
@@ -39,9 +38,12 @@ pub(super) struct Panel {
     targets: Vec<Target>,
     message: Option<String>,
     error: Option<String>,
+    agent: Format,
+    configured: Transport,
+    setup: Transport,
     codex_path: Result<std::path::PathBuf, String>,
-    codex: Result<CodexStatus, String>,
-    codex_client: Option<Client>,
+    status: Result<ClientStatus, String>,
+    agent_client: Option<Client>,
     advanced: bool,
 }
 fn display(host: &Host) -> String {
@@ -110,33 +112,43 @@ const FILES: [(&str, Files); 3] = [
     ("Read & Write", Files::Write),
 ];
 
-fn codex_state(
-    status: &Result<CodexStatus, String>,
+fn agent_state(
+    agent: Format,
+    status: &Result<ClientStatus, String>,
     connected: bool,
 ) -> (&'static str, String, Option<&'static str>) {
     match status {
-        Ok(CodexStatus::Missing) => (
+        Ok(ClientStatus::Missing) => (
             "Not configured",
-            "Enable local MCP and save a private token in the Codex configuration.".into(),
-            Some("Connect Codex"),
+            format!(
+                "Connect {} with a private token. New clients start without host access.",
+                agent.label()
+            ),
+            Some(match agent {
+                Format::Codex => "Connect Codex",
+                Format::Cursor => "Connect Cursor",
+                Format::Claude => "Connect Claude Code",
+            }),
         ),
-        Ok(CodexStatus::Stale(issues)) => (
+        Ok(ClientStatus::Stale(issues)) => (
             "Needs repair",
-            format!("Codex needs repair ({})", issues.join(", ")),
+            format!("{} needs repair ({})", agent.label(), issues.join(", ")),
             Some("Repair"),
         ),
-        Ok(CodexStatus::OtherClient) => (
+        Ok(ClientStatus::OtherClient) => (
             "Other client",
-            "Codex is configured for another Terust client.".into(),
+            "This agent is configured for another Terust client.".into(),
             None,
         ),
         Err(e) => ("Check config", e.clone(), None),
-        Ok(CodexStatus::Ready) if connected => {
-            ("Connected", "Codex configuration verified.".into(), None)
-        }
-        Ok(CodexStatus::Ready) => (
+        Ok(ClientStatus::Ready) if connected => (
+            "Connected",
+            format!("{} configuration verified.", agent.label()),
+            None,
+        ),
+        Ok(ClientStatus::Ready) => (
             "Configured",
-            "No active session. Restart Codex if it was open during setup.".into(),
+            "No active session. Restart the agent if it was open during setup.".into(),
             None,
         ),
     }
@@ -163,13 +175,20 @@ impl Panel {
             selected: None,
             policy: Default::default(),
             targets: vec![],
+            agent: Format::Codex,
+            configured: Transport::Stdio,
+            setup: if agents::http_running(cx) {
+                Transport::Http
+            } else {
+                Transport::Stdio
+            },
             codex_path: if cfg!(test) {
                 Err("No test configuration selected.".into())
             } else {
                 Format::Codex.path().map_err(|e| e.to_string())
             },
-            codex: Ok(CodexStatus::Missing),
-            codex_client: None,
+            status: Ok(ClientStatus::Missing),
+            agent_client: None,
             advanced: false,
             message: None,
             error: None,
@@ -191,12 +210,12 @@ impl Panel {
         self.cancel_verification();
         self.message = None;
         self.error = None;
-        self.check_codex(cx);
+        self.check_agent(cx);
         let mut load = || -> anyhow::Result<()> {
             self.targets = self.vault.mcp_targets()?;
             let clients = self.vault.mcp_clients()?;
             if !clients.iter().any(|c| Some(c.id) == self.selected) {
-                self.selected = self.codex_client.as_ref().or(clients.first()).map(|c| c.id);
+                self.selected = self.agent_client.as_ref().or(clients.first()).map(|c| c.id);
             }
             if !self.targets.iter().any(|(h, _)| Some(h.id) == self.host) {
                 self.host = self.targets.first().map(|(h, _)| h.id);
@@ -221,113 +240,136 @@ impl Panel {
         }
         cx.notify();
     }
-    fn plan(&self, explicit: Option<&Client>) -> Result<CodexPlan, String> {
-        let path = self.codex_path.as_ref().map_err(Clone::clone)?;
-        match explicit {
-            Some(c) => CodexPlan::inspect(path, &self.vault, c),
-            None => CodexPlan::automatic(path, &self.vault),
-        }
-        .map_err(|e| e.to_string())
+    fn plan(&self, agent: Format, explicit: Option<&Client>) -> Result<ClientPlan, String> {
+        let path = if agent == Format::Codex {
+            self.codex_path.clone()?
+        } else if cfg!(test) {
+            self.codex_path
+                .as_ref()
+                .map_err(Clone::clone)?
+                .with_file_name(agent.label())
+        } else {
+            agent.path().map_err(|e| e.to_string())?
+        };
+        ClientPlan::prepare(agent, &path, &self.vault, explicit).map_err(|e| e.to_string())
     }
 
-    pub(super) fn check_codex(&mut self, cx: &mut Context<Self>) {
-        let plan = self.plan(None);
-        self.codex_client = plan.as_ref().ok().and_then(|p| p.client().cloned());
-        self.codex = plan.map(|p| p.status().clone());
+    pub(super) fn check_agent(&mut self, cx: &mut Context<Self>) {
+        let plan = self.plan(self.agent, None);
+        self.agent_client = plan.as_ref().ok().and_then(|p| p.client().cloned());
+        self.configured = plan.as_ref().map(|p| p.transport()).unwrap_or_default();
+        self.status = plan.map(|p| p.status().clone());
         cx.notify();
     }
 
-    fn finish_codex(&mut self, plan: CodexPlan, w: &mut Window, cx: &mut Context<Self>) {
-        match plan.apply(&self.vault) {
-            Ok(client) => {
-                self.selected = Some(client.id);
-                agents::refresh(cx);
-                self.reload(w, cx);
-            }
-            Err(e) => {
-                self.error = Some(e.to_string());
-                self.check_codex(cx);
-            }
-        }
-    }
-
-    fn configure_codex(
+    fn configure_agent(
         &mut self,
+        agent: Format,
         explicit: Option<&Client>,
+        mode: Transport,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.message = None;
         self.error = None;
+        self.message = None;
         cx.notify();
-        let plan = match self.plan(explicit) {
-            Ok(plan) => plan,
+        let plan = match self.plan(agent, explicit) {
+            Ok(p) => p,
             Err(e) => {
                 self.error = Some(e);
-                self.check_codex(cx);
                 return;
             }
         };
+        if plan.status() == &ClientStatus::OtherClient {
+            self.error = Some(format!(
+                "{} is already linked to another client.",
+                agent.label()
+            ));
+            return;
+        }
+        if mode == Transport::Http && !agents::http_running(cx) {
+            self.error = Some("Start local HTTP first.".into());
+            return;
+        }
         let enabled = self.vault.mcp_enabled().unwrap_or(false);
-        let (action, detail) = match plan.status() {
-            CodexStatus::OtherClient => {
-                self.error =
-                    Some("Codex is linked to another client. Select it under Other agents.".into());
-                return;
-            }
-            CodexStatus::Ready if enabled => {
+        let action = match plan.status() {
+            ClientStatus::Missing => "Connect",
+            _ if plan.transport() != mode => "Switch",
+            ClientStatus::Stale(_) => "Repair",
+            _ if !enabled => "Connect",
+            _ => {
                 self.selected = plan.client().map(|c| c.id);
                 self.reload(w, cx);
-                self.message = Some("Codex is already configured.".into());
+                self.message = Some(format!("{} is already configured.", agent.label()));
                 return;
             }
-            CodexStatus::Missing
-                if explicit.is_none()
-                    && plan.client().is_none()
-                    && (enabled
-                        || self
-                            .vault
-                            .mcp_clients()
-                            .is_ok_and(|clients| clients.is_empty())) =>
-            {
-                // Fresh setup is a single action. Rebinding or resuming existing
-                // grants always requires a separate confirmation.
-                self.finish_codex(plan, w, cx);
-                return;
-            }
-            CodexStatus::Stale(issues) => (
-                "Repair",
-                format!("Update the Terust entry ({})", issues.join(", ")),
-            ),
-            CodexStatus::Missing => ("Connect", "Add the Terust entry".into()),
-            CodexStatus::Ready => ("Connect", "Use the existing Terust entry".into()),
         };
-        let label = plan
-            .client()
-            .map_or("Codex", |client| client.label.as_str());
+        let label = plan.client().map_or(agent.label(), |c| c.label.as_str());
         let notice = if enabled {
             "Existing host permissions stay unchanged."
         } else {
-            "This turns on MCP for all previously configured clients with their saved permissions."
+            "This enables MCP for all saved clients with their existing permissions."
         };
+        let detail = format!(
+            "Save the private token for {label} in {}. {notice} Restart the agent after saving.",
+            plan.path().display()
+        );
         let answer = w.prompt(
             PromptLevel::Warning,
-            &format!("{action} Codex for {label}?"),
-            Some(&format!(
-                "{detail} in {} using this client’s private token. {notice}",
-                plan.path().display()
-            )),
+            &format!("{action} {} via {}?", agent.label(), mode.label()),
+            Some(&detail),
             &["Cancel", action],
             cx,
         );
         cx.spawn_in(w, async move |weak, cx| {
             if answer.await == Ok(1) {
-                let _ = weak.update_in(cx, |s, w, cx| s.finish_codex(plan, w, cx));
+                let _ = weak.update_in(cx, |s, w, cx| {
+                    if mode == Transport::Http && !agents::http_running(cx) {
+                        s.error = Some("Local HTTP stopped. Check again.".into());
+                    } else {
+                        match plan.apply_as(&s.vault, mode) {
+                            Ok(client) => {
+                                s.selected = Some(client.id);
+                                s.agent = agent;
+                                agents::refresh(cx);
+                                s.reload(w, cx);
+                                s.message = Some(format!(
+                                    "Restart {} to load the {} configuration.",
+                                    agent.label(),
+                                    mode.label()
+                                ));
+                            }
+                            Err(e) => {
+                                s.error = Some(e.to_string());
+                                s.check_agent(cx);
+                            }
+                        }
+                    }
+                    cx.notify();
+                });
             }
         })
         .detach();
     }
+    fn toggle_http(&mut self, enable: bool, w: &mut Window, cx: &mut Context<Self>) {
+        match self.vault.enable_mcp_http(enable) {
+            Ok(()) => {
+                agents::refresh(cx);
+                self.setup = if agents::http_running(cx) {
+                    Transport::Http
+                } else {
+                    Transport::Stdio
+                };
+                self.reload(w, cx);
+            }
+            Err(e) => self.error = Some(e.to_string()),
+        }
+        cx.notify();
+    }
     fn toggle(&mut self, enable: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if !enable {
+            self.setup = Transport::Stdio;
+        }
         match self.vault.enable_mcp(enable) {
             Ok(()) => {
                 agents::refresh(cx);
@@ -351,18 +393,6 @@ impl Panel {
         }
         cx.notify();
     }
-    fn install(&mut self, client: Client, format: Format, w: &mut Window, cx: &mut Context<Self>) {
-        if format == Format::Codex {
-            return self.configure_codex(Some(&client), w, cx);
-        }
-        match format.path() {
-            Ok(path) => self.configure(client, SetupAction::Install(format, path), w, cx),
-            Err(e) => {
-                self.error = Some(e.to_string());
-                cx.notify();
-            }
-        }
-    }
     fn configure(
         &mut self,
         client: Client,
@@ -370,16 +400,9 @@ impl Panel {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let mode = self.setup;
         let warning = "The clipboard will contain a secret token with this client’s permissions. Paste it only into private MCP settings, never into chat.";
         let (button, title, detail) = match &action {
-            SetupAction::Install(_, path) => (
-                "Install",
-                "Install configuration",
-                format!(
-                    "Add Terust to {}? This saves a private client token in the user configuration. Existing Terust entries will be left untouched.",
-                    path.display()
-                ),
-            ),
             SetupAction::CopyConfig(_) => ("Copy", "Copy configuration", warning.to_string()),
             SetupAction::CopyToken => ("Copy", "Copy token", warning.to_string()),
         };
@@ -403,13 +426,9 @@ impl Panel {
                     );
                     let token = s.vault.mcp_token(&client)?;
                     match action {
-                        SetupAction::Install(format, path) => {
-                            format.install(&path, &token)?;
-                            Ok("Installed. Restart your agent to load Terust.")
-                        }
                         SetupAction::CopyConfig(format) => {
                             cx.write_to_clipboard(ClipboardItem::new_string(
-                                format.configuration(&token)?,
+                                format.configuration_for(mode, &token)?,
                             ));
                             Ok("Configuration copied. Keep the token private.")
                         }
@@ -544,20 +563,22 @@ impl Panel {
                 row()
                     .gap_2()
                     .child(p.heading("Manual setup"))
+                    .child(p.note(self.setup.label()))
                     .when_some(client, |r, c| {
                         r.child(p.note(format!("·  {}", c.label)).min_w_0().truncate())
                     }),
             );
         // Build the preview and shareable instructions without reading a vault secret.
-        let template = match Format::Cursor.configuration("<private token>") {
+        let template = match Format::Cursor.configuration_for(self.setup, "<private token>") {
             Ok(text) => text,
             Err(e) => return card.child(p.note(e.to_string()).text_color(rgb(p.error))),
         };
         let instructions = format!(
-            "Set up Terust as a local stdio MCP server in your private user settings. \
+            "Set up Terust as a local {transport} MCP server in your private user settings. \
              Adapt this JSON to your client’s format, preserving other servers. \
              Leave the token placeholder for me to fill in privately. Never ask for it in chat. \
-             After I set the token and restart the client, call list_hosts to verify access.\n\n{template}"
+             After I set the token and restart the client, call list_hosts to verify access.\n\n{template}",
+            transport = self.setup.label()
         );
         let hint = if client.is_some() {
             "Instructions omit the token. Share them with your agent, then fill in the token privately. Copy JSON above includes the token."
@@ -792,74 +813,182 @@ impl Render for Panel {
         let clients = self.vault.mcp_clients().unwrap_or_default();
         let connected = enabled
             && self
-                .codex_client
+                .agent_client
                 .as_ref()
                 .is_some_and(|c| reports.iter().any(|(_, r)| r.client == c.id));
-        let (status, detail, action) = if !enabled && matches!(self.codex, Ok(CodexStatus::Ready)) {
-            (
-                "MCP disabled",
-                "Enable MCP to use the saved Codex connection.".into(),
-                Some("Connect Codex"),
-            )
-        } else {
-            codex_state(&self.codex, connected)
+        let running = agents::http_running(cx);
+        let http = self.vault.mcp_http_enabled().unwrap_or(false);
+        if !running {
+            self.setup = Transport::Stdio;
+        }
+        let (mut status, mut detail, mut action) = agent_state(self.agent, &self.status, connected);
+        let existing = matches!(
+            self.status,
+            Ok(ClientStatus::Ready | ClientStatus::Stale(_))
+        );
+        if existing {
+            detail = format!("{} · {detail}", self.configured.label());
+            if self.configured == Transport::Http && !running {
+                status = "HTTP stopped";
+                detail = "Start local HTTP or switch this agent to stdio.".into();
+                action = None;
+            } else if !enabled && matches!(self.status, Ok(ClientStatus::Ready)) {
+                status = "MCP disabled";
+                detail = "Enable MCP to resume the saved connection.".into();
+                action = None;
+            }
+        }
+        let switch = existing && self.setup != self.configured;
+        if switch {
+            action = Some(if self.setup == Transport::Http {
+                "Switch to HTTP"
+            } else {
+                "Switch to stdio"
+            });
+        }
+        let warning = self.status.is_err() || matches!(self.status, Ok(ClientStatus::Stale(_)));
+        let toggle = p
+            .pill("mcp-toggle", if enabled { "Disable" } else { "Enable" })
+            .text_color(rgb(if enabled { p.error } else { BLUE }))
+            .on_click(cx.listener(move |s, _, w, cx| s.toggle(!enabled, w, cx)));
+        let http_status = match (running, http) {
+            (true, _) => "Local HTTP · Running",
+            (false, true) => "Local HTTP · Unavailable",
+            _ => "Local HTTP · Off",
         };
-        let warning = self.codex.is_err() || matches!(self.codex, Ok(CodexStatus::Stale(_)));
+        let hint = if running {
+            "Keep Desktop open for HTTP. Switching requires confirmation."
+        } else {
+            "stdio works without a listener. Starting HTTP keeps existing configurations unchanged."
+        };
+        let http_buttons = row()
+            .gap_2()
+            .when(http && !running, |r| {
+                r.child(
+                    p.pill("mcp-retry", "Retry")
+                        .on_click(cx.listener(|s, _, w, cx| s.toggle_http(true, w, cx))),
+                )
+            })
+            .child(
+                p.pill("mcp-http", if http { "Stop HTTP" } else { "Start HTTP" })
+                    .on_click(cx.listener(move |s, _, w, cx| s.toggle_http(!http, w, cx))),
+            );
+        let copy_url = p
+            .pill("mcp-url", "Copy URL")
+            .on_click(cx.listener(|s, _, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(terust_mcp::http::endpoint()));
+                s.message = Some("Local URL copied without a token.".into());
+                cx.notify();
+            }));
+        let transport = pick(
+            "mcp-transport",
+            self.setup.label().into(),
+            vec![
+                ("HTTP".into(), Transport::Http),
+                ("stdio".into(), Transport::Stdio),
+            ],
+            |s, t, _, cx| {
+                s.setup = t;
+                s.message = None;
+                cx.notify();
+            },
+            cx,
+        );
+        let card = p
+            .card()
+            .gap_2()
+            .child(
+                row()
+                    .justify_between()
+                    .child(p.heading("MCP Server"))
+                    .child(toggle),
+            )
+            .when(enabled, |card| {
+                card.child(
+                    row()
+                        .gap_2()
+                        .flex_wrap()
+                        .justify_between()
+                        .child(
+                            p.note(http_status)
+                                .when(running, |d| d.text_color(rgb(p.success))),
+                        )
+                        .child(http_buttons),
+                )
+                .when(running, |d| {
+                    d.child(
+                        row()
+                            .justify_between()
+                            .flex_wrap()
+                            .child(p.note(terust_mcp::http::endpoint()))
+                            .child(copy_url),
+                    )
+                    .child(
+                        row()
+                            .justify_between()
+                            .child("Setup transport")
+                            .child(transport),
+                    )
+                })
+                .child(
+                    p.note(hint)
+                        .w_full()
+                        .line_height(px(20.))
+                        .whitespace_normal(),
+                )
+            });
         let mut page = col()
             .w_full()
             .items_center()
             .p(px(PAGE_PADDING))
             .gap(px(20.))
             .flex_none()
+            .child(card)
             .child(
                 p.card()
                     .gap_3()
                     .child(
-                        row().justify_between().child(p.heading("Codex")).child(
-                            p.note(status)
-                                .debug_selector(move || format!("mcp-status-{status}"))
-                                .when(connected, |d| d.text_color(rgb(p.success)))
-                                .when(warning, |d| d.text_color(rgb(p.warning))),
-                        ),
+                        row()
+                            .justify_between()
+                            .child(pick(
+                                "mcp-agent",
+                                self.agent.label().into(),
+                                [Format::Codex, Format::Claude, Format::Cursor]
+                                    .into_iter()
+                                    .map(|a| (a.label().to_owned(), a))
+                                    .collect(),
+                                |s, a, w, cx| {
+                                    s.agent = a;
+                                    s.selected = None;
+                                    s.reload(w, cx);
+                                },
+                                cx,
+                            ))
+                            .child(
+                                p.note(status)
+                                    .debug_selector(move || format!("mcp-status-{status}"))
+                                    .when(connected, |d| d.text_color(rgb(p.success)))
+                                    .when(warning, |d| d.text_color(rgb(p.warning))),
+                            ),
                     )
                     .child(p.note(detail).w_full().whitespace_normal())
-                    .when(matches!(self.codex, Ok(CodexStatus::Missing)), |card| {
-                        let path = self
-                            .codex_path
-                            .as_ref()
-                            .map(|p| p.display().to_string())
-                            .unwrap_or_default();
-                        card.child(p.note(path).w_full().truncate()).child(
-                            p.note("New clients have no host access until you grant it.")
-                                .whitespace_normal(),
-                        )
-                    })
                     .child(
                         row()
                             .gap_2()
                             .flex_wrap()
                             .when_some(action, |r, label| {
-                                let id = if matches!(self.codex, Ok(CodexStatus::Stale(_))) {
+                                let id = if switch {
+                                    "mcp-switch"
+                                } else if matches!(self.status, Ok(ClientStatus::Stale(_))) {
                                     "mcp-repair"
                                 } else {
                                     "mcp-connect"
                                 };
-                                r.child(
-                                    row()
-                                        .id(id)
-                                        .debug_selector(move || id.into())
-                                        .cursor_pointer()
-                                        .h(px(36.))
-                                        .px(px(14.))
-                                        .rounded(px(10.))
-                                        .bg(rgb(BLUE))
-                                        .text_color(rgb(0xffffff))
-                                        .hover(|d| d.bg(rgb(0x147edc)))
-                                        .child(label)
-                                        .on_click(cx.listener(|s, _, w, cx| {
-                                            s.configure_codex(None, w, cx)
-                                        })),
-                                )
+                                r.child(p.pill(id, label).text_color(rgb(BLUE)).on_click(
+                                    cx.listener(|s, _, w, cx| {
+                                        s.configure_agent(s.agent, None, s.setup, w, cx)
+                                    }),
+                                ))
                             })
                             .child(p.pill("mcp-check", "Check again").on_click(cx.listener(
                                 |s, _, w, cx| {
@@ -872,18 +1001,16 @@ impl Render for Panel {
                                 p.pill(
                                     "mcp-advanced",
                                     if self.advanced {
-                                        "Hide other agents"
+                                        "Hide clients"
                                     } else {
-                                        "Other agents"
+                                        "Manage clients"
                                     },
                                 )
                                 .on_click(cx.listener(
                                     |s, _, w, cx| {
                                         s.advanced = !s.advanced;
-                                        if !s.advanced
-                                            && s.selected != s.codex_client.as_ref().map(|c| c.id)
-                                        {
-                                            s.selected = s.codex_client.as_ref().map(|c| c.id);
+                                        if !s.advanced {
+                                            s.selected = s.agent_client.as_ref().map(|c| c.id);
                                             s.reload(w, cx);
                                         }
                                         cx.notify();
@@ -898,25 +1025,6 @@ impl Render for Panel {
             .when_some(self.message.clone(), |d, msg| {
                 d.child(p.note(msg).text_color(rgb(p.success)).whitespace_normal())
             });
-        if self.advanced {
-            let toggle = p
-                .pill("mcp-toggle", if enabled { "Disable" } else { "Enable" })
-                .text_color(rgb(if enabled { p.error } else { BLUE }))
-                .on_click(cx.listener(move |s, _, w, cx| s.toggle(!enabled, w, cx)));
-            let help =
-                p.note("Add one client per local stdio agent. New clients have no host access.");
-            page = page.child(
-                p.card()
-                    .gap_2()
-                    .child(
-                        row()
-                            .justify_between()
-                            .child(p.heading("MCP Server"))
-                            .child(toggle),
-                    )
-                    .child(help.w_full().flex_none().whitespace_normal()),
-            );
-        }
         if !enabled {
             if self.advanced {
                 page = page.child(self.manual_setup(None, p, cx));
@@ -925,8 +1033,8 @@ impl Render for Panel {
         }
         let selected = clients.iter().find(|c| Some(c.id) == self.selected);
         if !self.advanced {
-            let codex = selected.filter(|c| self.codex_client.as_ref() == Some(*c));
-            return page.when_some(codex, |d, client| d.child(self.permissions(client, p, cx)));
+            let linked = selected.filter(|c| self.agent_client.as_ref() == Some(*c));
+            return page.when_some(linked, |d, client| d.child(self.permissions(client, p, cx)));
         }
         let mut card = p.card().gap_3().child(p.heading("Clients")).child(
             row()
@@ -994,7 +1102,9 @@ impl Render for Panel {
                                 ("Cursor".into(), Format::Cursor),
                                 ("Claude Code".into(), Format::Claude),
                             ],
-                            move |s, v, w, cx| s.install(install_client.clone(), v, w, cx),
+                            move |s, v, w, cx| {
+                                s.configure_agent(v, Some(&install_client), s.setup, w, cx)
+                            },
                             cx,
                         ))
                         .child(p.pill("mcp-toml", "Copy Codex TOML").on_click(cx.listener(
@@ -1036,11 +1146,80 @@ impl Render for Panel {
 
 #[cfg(test)]
 mod tests {
-    use super::{CodexPlan, CodexStatus, Panel, Root, Vault, codex_state, preferences};
+    use super::{ClientPlan, ClientStatus, Format, Panel, Root, Vault, agent_state, preferences};
     use gpui::{AppContext, Modifiers, TestAppContext, VisualTestContext, px, size};
 
     #[gpui::test]
-    fn connect_codex_from_disabled_in_one_click(cx: &mut TestAppContext) {
+    fn http_opt_in_does_not_migrate_codex_without_confirmation(cx: &mut TestAppContext) {
+        use terust_mcp::config::Transport;
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();
+        let original = ClientPlan::automatic(&path, &vault)
+            .unwrap()
+            .apply(&vault)
+            .unwrap();
+        let before = std::fs::read(&path).unwrap();
+        cx.update(gpui_component::init);
+        cx.update(|cx| {
+            preferences::install(vault.clone(), cx);
+            crate::agents::install(
+                vault.clone(),
+                &dir.path().join("vault"),
+                runtime.handle().clone(),
+                cx,
+            );
+        });
+        let win = cx.add_window(|w, cx| {
+            let panel = cx.new(|cx| {
+                let mut p = Panel::new(None, runtime.handle().clone(), w, cx);
+                p.codex_path = Ok(path.clone());
+                p.reload(w, cx);
+                p
+            });
+            Root::new(panel, w, cx)
+        });
+        let mut ui = VisualTestContext::from_window(win.into(), cx);
+        ui.simulate_resize(size(px(900.), px(1100.)));
+        ui.run_until_parked();
+        let click = |ui: &mut VisualTestContext, id: &'static str| {
+            let point = ui.debug_bounds(id).expect(id).center();
+            ui.simulate_click(point, Modifiers::default());
+            ui.run_until_parked();
+        };
+        assert!(!vault.mcp_http_enabled().unwrap());
+        click(&mut ui, "mcp-http");
+        assert!(vault.mcp_http_enabled().unwrap());
+        click(&mut ui, "mcp-url");
+        let url = ui.update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
+        assert_eq!(url, terust_mcp::http::endpoint());
+        click(&mut ui, "mcp-switch");
+        cx.simulate_prompt_answer("Cancel");
+        ui.run_until_parked();
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        click(&mut ui, "mcp-switch");
+        cx.simulate_prompt_answer("Switch");
+        ui.run_until_parked();
+        let plan = ClientPlan::automatic(&path, &vault).unwrap();
+        assert_eq!(plan.client(), Some(&original));
+        assert_eq!(plan.transport(), Transport::Http);
+        click(&mut ui, "mcp-advanced");
+        click(&mut ui, "mcp-instructions");
+        let text = ui.update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
+        assert!(text.contains(&url) && text.contains("Bearer <private token>"));
+        assert!(!text.contains(vault.mcp_token(&original).unwrap().as_str()));
+        click(&mut ui, "mcp-http");
+        assert!(!vault.mcp_http_enabled().unwrap());
+        assert!(vault.mcp_enabled().unwrap());
+        assert_eq!(
+            ClientPlan::automatic(&path, &vault).unwrap().transport(),
+            Transport::Http
+        );
+    }
+
+    #[gpui::test]
+    fn connect_codex_from_disabled_after_confirmation(cx: &mut TestAppContext) {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
@@ -1051,7 +1230,7 @@ mod tests {
             let panel = cx.new(|cx| {
                 let mut p = Panel::new(None, runtime.handle().clone(), w, cx);
                 p.codex_path = Ok(path.clone());
-                p.check_codex(cx);
+                p.check_agent(cx);
                 p
             });
             Root::new(panel, w, cx)
@@ -1066,6 +1245,9 @@ mod tests {
         let point = ui.debug_bounds("mcp-connect").unwrap().center();
         ui.simulate_click(point, Modifiers::default());
         ui.run_until_parked();
+        assert!(!path.exists());
+        cx.simulate_prompt_answer("Connect");
+        ui.run_until_parked();
         assert!(ui.debug_bounds("mcp-status-Configured").is_some());
         let clients = vault.mcp_clients().unwrap();
         assert_eq!(clients.len(), 1);
@@ -1073,8 +1255,8 @@ mod tests {
         assert!(vault.mcp_enabled().unwrap());
         assert!(vault.mcp_grants(clients[0].id).unwrap().is_empty());
         assert_eq!(
-            CodexPlan::automatic(&path, &vault).unwrap().status(),
-            &CodexStatus::Ready
+            ClientPlan::automatic(&path, &vault).unwrap().status(),
+            &ClientStatus::Ready
         );
         let point = ui.debug_bounds("mcp-advanced").unwrap().center();
         ui.simulate_click(point, Modifiers::default());
@@ -1089,7 +1271,8 @@ mod tests {
         let revoke = ui.debug_bounds("mcp-revoke").unwrap();
         assert_eq!(name.size.height, add.size.height);
         assert_eq!(client.size.height, install.size.height);
-        assert_eq!(install.center().y, copy.center().y);
+        // Text and button centers may round to different physical pixels.
+        assert!((install.center().y - copy.center().y).abs() < px(1.));
         assert_eq!(add.right(), revoke.right());
         ui.simulate_resize(size(px(500.), px(820.)));
         ui.run_until_parked();
@@ -1126,7 +1309,7 @@ mod tests {
             let panel = cx.new(|cx| {
                 let mut p = Panel::new(None, runtime.handle().clone(), w, cx);
                 p.codex_path = Ok(path.clone());
-                p.check_codex(cx);
+                p.check_agent(cx);
                 p
             });
             view = Some(panel.clone());
@@ -1155,14 +1338,19 @@ mod tests {
         assert!(ui.debug_bounds("mcp-status-Configured").is_some());
         // GPUI retains old debug bounds. Check the current view's action directly.
         ui.update(|_, cx| {
-            let state = &view.as_ref().unwrap().read(cx).codex;
-            assert_eq!(codex_state(state, false).2, None);
+            let state = &view.as_ref().unwrap().read(cx).status;
+            assert_eq!(agent_state(Format::Codex, state, false).2, None);
         });
         assert_eq!(
-            CodexPlan::inspect(&path, &vault, &client).unwrap().status(),
-            &CodexStatus::Ready
+            ClientPlan::inspect(&path, &vault, &client)
+                .unwrap()
+                .status(),
+            &ClientStatus::Ready
         );
-        assert_eq!(codex_state(&Ok(CodexStatus::Ready), true).0, "Connected");
+        assert_eq!(
+            agent_state(Format::Codex, &Ok(ClientStatus::Ready), true).0,
+            "Connected"
+        );
         assert!(vault.mcp_grants(client.id).unwrap().is_empty());
     }
 }

@@ -1,5 +1,13 @@
 [Terust](README.md) · [简体中文](#中文版)
 
+# Terust 0.2.0 · Isolated MCP sessions and optional local HTTP · 2026-12-16
+
+**Before upgrading**, finish transfers and agent tasks, quit Terust and all MCP clients, and back up the entire vault directory. Keep access to your system keychain. Opening the vault in Desktop, MCP or the CLI migrates it to schema v29. To roll back to v0.1.6 or earlier, restore the pre-upgrade backup.
+
+- **stdio remains the default.** Existing client configurations stay unchanged. Each MCP session owns its SSH connections, tasks, approvals and live output, even when two sessions share a client identity.
+- **Settings → MCP** now supports Codex, Claude Code and Cursor setup, configuration checks and explicit transport switching. Review the identity and file path before confirming. Restart the agent after installation.
+- **Optional local HTTP** lets multiple agents connect to Desktop without a helper process per agent. Choose **Start HTTP** on a trusted computer and keep Desktop running. The listener is off by default and binds only to `127.0.0.1:47861`. Use a separate token for each agent and never forward the port.
+
 # Terust 0.1.6 · Resumable SFTP transfers and file permissions · 2026-12-16
 
 - Pause and resume individual SFTP uploads and downloads while Terust stays open. With **Settings → Terminal → Autoreconnect** enabled, interrupted transfers retry automatically and verify the partial file before continuing.
@@ -50,6 +58,14 @@ The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includ
 - Back up your vault before upgrading to schema v26. Keep databases, invitations, recovery codes and MCP tokens out of source control.
 
 ## 中文版
+
+**Terust 0.2.0 MCP 会话隔离与可选的本机 HTTP · 2026-12-16**
+
+**升级前**请先完成传输和 Agent 任务，退出 Terust 和所有 MCP 客户端，备份整个 Vault 目录并保留系统凭据库的访问权限。首次通过桌面端、MCP 或命令行打开旧库会迁移到 v29。回退到 v0.1.6 或更早版本时，需恢复升级前的备份。
+
+- **默认仍用 stdio**，已有客户端配置保持不变。即使同一客户端同时建立多个会话，各自的 SSH 连接、任务、审批和实时输出也相互隔离。
+- **Settings → MCP** 支持接入 Codex、Claude Code 和 Cursor，检查配置并手动切换传输方式。确认前可核对身份和配置路径，安装后请重启对应的 Agent。
+- **可选的本机 HTTP** 让多个 Agent 直接连接桌面端，省去每个 Agent 的 MCP 子进程。仅在可信电脑上点击 **Start HTTP**，使用期间保持桌面端运行。默认不监听，开启后只绑定 `127.0.0.1:47861`。为每个 Agent 使用独立令牌，不要转发端口。
 
 **Terust 0.1.6 SFTP 断点续传与文件权限修复 · 2026-12-16**
 

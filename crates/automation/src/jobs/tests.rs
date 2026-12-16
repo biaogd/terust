@@ -1,7 +1,7 @@
 use super::*;
 use terust_model::{HostProfile, SshTarget};
 
-fn fixture() -> Result<(Arc<Engine>, i64)> {
+pub(crate) fn fixture() -> Result<(Arc<Session>, i64)> {
     let vault = Vault::open(std::path::Path::new(":memory:"))?;
     let profile = HostProfile {
         label: "Test".into(),
@@ -28,27 +28,27 @@ fn fixture() -> Result<(Arc<Engine>, i64)> {
         ..Default::default()
     };
     vault.grant_mcp(client.id, &vault.mcp_targets()?, &policy)?;
-    let engine = Engine::new(vault.clone(), &vault.mcp_token(&client)?)?;
-    engine.online.store(true, Ordering::Release);
-    Ok((engine, id))
+    let owner = Session::new(vault.clone(), &vault.mcp_token(&client)?)?;
+    owner.online.store(true, Ordering::Release);
+    Ok((owner, id))
 }
 
 #[tokio::test(start_paused = true)]
 async fn approval_expiry_never_dispatches_or_records_an_exit_code() -> Result<()> {
-    let (engine, id) = fixture()?;
-    let result = engine
+    let (owner, id) = fixture()?;
+    let result = owner
         .call(
             "exec",
             json!({"host_id":id,"command":"exit 0"}),
             CancellationToken::new(),
         )
         .await?;
-    assert!(engine.slots.lock().unwrap().is_empty());
+    assert!(owner.slots.lock().unwrap().is_empty());
     assert_eq!(result["status"], "failed");
     assert_eq!(result["outcome"], "not_executed");
     assert_eq!(result["error"], "approval_expired");
     assert!(result.get("exit_code").is_none());
-    let audit = engine.vault.recent_activity()?.remove(0);
+    let audit = owner.vault.recent_activity()?.remove(0);
     assert_eq!(audit.outcome, "not_executed");
     assert_eq!(audit.error.as_deref(), Some("approval_expired"));
     assert!(audit.exit_code.is_none() && audit.log.is_none());
@@ -57,8 +57,8 @@ async fn approval_expiry_never_dispatches_or_records_an_exit_code() -> Result<()
 
 #[tokio::test(start_paused = true)]
 async fn cancel_during_approval_is_idempotent_and_blocks_late_allow() -> Result<()> {
-    let (engine, id) = fixture()?;
-    let pending = engine
+    let (owner, id) = fixture()?;
+    let pending = owner
         .call(
             "exec",
             json!({"host_id":id,"command":"exit 0","background":true}),
@@ -67,7 +67,7 @@ async fn cancel_during_approval_is_idempotent_and_blocks_late_allow() -> Result<
         .await?;
     tokio::task::yield_now().await;
     let id = pending["task_id"].as_u64().unwrap();
-    let job = engine.jobs.lock().unwrap()[&id].clone();
+    let job = owner.jobs.lock().unwrap()[&id].clone();
     assert_eq!(job.summary()["status"], "awaiting_approval");
     let cancel = || job.command("cancel_task", &Value::Null);
     let first = cancel()?;
@@ -76,23 +76,23 @@ async fn cancel_during_approval_is_idempotent_and_blocks_late_allow() -> Result<
     let second = cancel()?;
     assert_eq!(second["cancellation"], "already_requested");
     assert_eq!(second["cancelled"], false);
-    engine.control(Action::Allow(id));
+    owner.control(Action::Allow(id));
     tokio::task::yield_now().await;
     let task = job.summary();
     assert_eq!(task["finished"], true);
     assert_eq!(task["error"], "cancelled");
     assert_eq!(task["outcome"], "not_executed");
     assert_eq!(cancel()?["cancellation"], "already_finished");
-    assert!(engine.slots.lock().unwrap().is_empty());
+    assert!(owner.slots.lock().unwrap().is_empty());
     assert!(job.exec_event(ExecEvent::Dispatching).is_err());
-    assert_eq!(engine.vault.recent_activity()?.len(), 1);
+    assert_eq!(owner.vault.recent_activity()?.len(), 1);
     Ok(())
 }
 
 #[test]
 fn observed_exit_survives_interrupted_drain_and_output_is_frozen() -> Result<()> {
-    let (engine, _) = fixture()?;
-    let grant = engine.grants()?.remove(0);
+    let (owner, _) = fixture()?;
+    let grant = owner.grants()?.remove(0);
     for (code, cause, outcome) in [
         (0, "timed_out", "success"),
         (7, "cancelled", "nonzero_exit"),
@@ -107,7 +107,7 @@ fn observed_exit_survives_interrupted_drain_and_output_is_frozen() -> Result<()>
         if cause == "cancelled" {
             job.cancel();
         }
-        job.finish(&engine, Err(anyhow::anyhow!(cause)));
+        job.finish(&owner, Err(anyhow::anyhow!(cause)));
         let task = job.command("get_task", &Value::Null)?;
         assert_eq!(task["status"], "completed");
         assert_eq!(task["outcome"], outcome);
@@ -123,7 +123,7 @@ fn observed_exit_survives_interrupted_drain_and_output_is_frozen() -> Result<()>
             .is_err()
         );
         assert_eq!(task, job.command("get_task", &Value::Null)?);
-        let audit = engine.vault.recent_activity()?.remove(0);
+        let audit = owner.vault.recent_activity()?.remove(0);
         assert_eq!(audit.exit_code, Some(code));
         assert_eq!(audit.outcome, outcome);
     }
@@ -132,16 +132,16 @@ fn observed_exit_survives_interrupted_drain_and_output_is_frozen() -> Result<()>
 
 #[test]
 fn open_timeout_and_explicit_rejection_do_not_imply_execution() -> Result<()> {
-    let (engine, _) = fixture()?;
-    let grant = engine.grants()?.remove(0);
+    let (owner, _) = fixture()?;
+    let grant = owner.grants()?.remove(0);
     let pending = Job::new(1, grant.clone(), "exec", None);
-    pending.finish(&engine, Err(anyhow::anyhow!("timed_out")));
+    pending.finish(&owner, Err(anyhow::anyhow!("timed_out")));
     assert!(pending.exec_event(ExecEvent::Dispatching).is_err());
     assert_eq!(pending.summary()["outcome"], "not_executed");
     let rejected = Job::new(2, grant, "exec", None);
     rejected.exec_event(ExecEvent::Dispatching)?;
     rejected.exec_event(ExecEvent::Rejected)?;
-    rejected.finish(&engine, Err(anyhow::anyhow!("exec_failed")));
+    rejected.finish(&owner, Err(anyhow::anyhow!("exec_failed")));
     assert_eq!(rejected.summary()["outcome"], "not_executed");
     Ok(())
 }

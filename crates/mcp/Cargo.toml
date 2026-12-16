@@ -8,8 +8,11 @@ license.workspace = true
 [dependencies]
 terust-automation.workspace = true
 rmcp.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
 tokio-util.workspace = true
-tokio = { workspace = true, features = ["rt","macros","time"] }
+tokio = { workspace = true, features = ["rt","macros","time","net","sync"] }
 terust-vault.workspace = true
 anyhow.workspace = true
 tempfile.workspace = true

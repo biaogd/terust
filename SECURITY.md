@@ -10,6 +10,7 @@ Never attach a vault, private key, full client configuration, pairing invitation
 
 ## Local data and integrations
 
+- Use local HTTP only on a trusted machine. The client sends a bearer token to a fixed loopback port. Start Desktop first, check the listener and never forward that port. Prefer stdio on shared systems.
 - Verify SSH fingerprints independently. Start each agent with the narrowest necessary [host and file permissions](docs/mcp.en.md#grant-access). Tool results may reach the agent's provider.
 - Back up data separately from the recovery code. Compare device IDs on both screens. Use a separate [Worker and D1 instance](docs/sync.md) for each person's vault. Keep deployment-specific values in the ignored `wrangler.local.jsonc`.
 - Review saved snippets and terminal output before sharing diagnostics. Snippets can sync even when credential sync is disabled. The sync protocol has not had an independent audit.
@@ -43,6 +44,7 @@ After changing Cargo.lock, run `node scripts/check-dependencies.mjs --print-inve
 ## 本机与自托管
 
 - 保留旧库的离线备份，单独保管恢复码。新设备加入前核对双方的配对信息。每个使用者应自行部署独立的 Worker 和 D1。详见[同步与恢复](docs/sync-design.md)。
+- 本机 HTTP 会将令牌发往固定的回环端口。仅在可信设备上使用，先启动桌面并确认监听正常，不要转发该端口。多人共用的设备建议使用 stdio。
 - 通过独立渠道核对 SSH 主机指纹。仅向可信 Agent 授予必要的主机、文件和日志权限。详见[MCP 权限](docs/mcp.md)。
 - Snippets 和终端输出可能包含敏感数据。分享脚本、启用日志或同步前先检查内容。
 - 怀疑令牌或密钥泄露时，先撤销或轮换相关凭据，再排查副本和使用记录。只从最新提交删除文件无法清除旧历史。

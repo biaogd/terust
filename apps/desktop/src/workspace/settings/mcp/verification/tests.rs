@@ -1,4 +1,4 @@
-use super::{Access, CodexPlan, HostProfile, Panel, Root, SshTarget, Vault, preferences};
+use super::{Access, ClientPlan, HostProfile, Panel, Root, SshTarget, Vault, preferences};
 use crate::openssh::start_openssh;
 use gpui::{AppContext, Modifiers, TestAppContext, VisualTestContext, px, size};
 use std::time::{Duration, Instant};
@@ -59,7 +59,7 @@ fn verify_host_before_granting_access(cx: &mut TestAppContext) {
     };
     let host = vault.save(None, &profile).unwrap();
     let path = dir.path().join("config.toml");
-    let client = CodexPlan::automatic(&path, &vault)
+    let client = ClientPlan::automatic(&path, &vault)
         .unwrap()
         .apply(&vault)
         .unwrap();
