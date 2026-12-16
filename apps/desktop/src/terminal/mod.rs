@@ -29,6 +29,7 @@ use zeroize::Zeroizing;
 
 const OUTPUT_EVENTS_PER_FRAME: usize = 32;
 const OUTPUT_BYTES_PER_FRAME: usize = 256 * 1024;
+const RESIZE_IDLE: Duration = Duration::from_millis(300);
 
 #[derive(Clone, Copy)]
 pub(crate) enum SessionKind {
@@ -68,6 +69,7 @@ pub struct Terminal {
     network: network::Connection,
     serial: Option<serial::Form>,
     screen: Screen,
+    compact_task: Option<Task<()>>,
     pub(crate) search: Entity<InputState>,
     focus: FocusHandle,
     accept_prompt: FocusHandle,
@@ -190,6 +192,7 @@ impl Terminal {
             network: Default::default(),
             serial: None,
             screen,
+            compact_task: None,
             search,
             focus: cx.focus_handle(),
             accept_prompt: cx.focus_handle().tab_stop(true),
@@ -305,6 +308,30 @@ impl Terminal {
         matches!(self.state, State::Active) && self.prompt.is_none() && self.network.ready()
     }
 
+    fn schedule_compaction(&mut self, cx: &mut Context<Self>) {
+        if self.compact_task.is_some() || !self.screen.needs_compaction() {
+            return;
+        }
+        let executor = cx.background_executor().clone();
+        self.compact_task = Some(cx.spawn(async move |weak, cx| {
+            executor.timer(RESIZE_IDLE).await;
+            while weak
+                .update(cx, |terminal, _| {
+                    let more = terminal.screen.compact_scrollback();
+                    if !more {
+                        terminal.compact_task = None;
+                    }
+                    more
+                })
+                .unwrap_or(false)
+            {
+                // The grid belongs to the UI thread. Yield between batches
+                // without repainting or sending another resize to the PTY.
+                executor.timer(Duration::from_millis(8)).await;
+            }
+        }));
+    }
+
     fn receive(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             Event::Data(bytes) => {
@@ -332,6 +359,8 @@ impl Terminal {
                 }
                 self.log_output(&bytes, cx);
                 let reply = self.screen.feed(&bytes);
+                // A full-screen application may just have restored scrollback.
+                self.schedule_compaction(cx);
                 if self.screen.take_bell() && preferences::get(cx).bell {
                     #[cfg(target_os = "macos")]
                     objc2_app_kit::NSBeep();

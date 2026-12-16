@@ -139,7 +139,11 @@ impl Terminal {
 
         let cols = (f32::from(bounds.size.width) / cw).floor().max(2.) as u16;
         let rows = (f32::from(bounds.size.height) / ch).floor().max(1.) as u16;
-        self.screen.resize(cols, rows);
+        if self.screen.resize(cols, rows) {
+            // Dropping the previous task restarts the idle delay during a drag.
+            self.compact_task = None;
+        }
+        self.schedule_compaction(cx);
         if self.session_size != Some((cols, rows))
             && self
                 .session

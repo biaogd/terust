@@ -1,5 +1,6 @@
 use super::*;
 use terust_session::{Command, ExitReason};
+use terust_ssh::ExecEvent;
 use terust_vault::{LogInfo, mcp::Record};
 use tokio::sync::oneshot;
 
@@ -97,8 +98,17 @@ struct Approval {
     deadline: tokio::time::Instant,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Dispatch {
+    Pending,
+    Sent,
+    Rejected,
+    Exited(u32),
+}
+
 struct State {
     status: &'static str,
+    dispatch: Dispatch,
     logged_command: Option<zeroize::Zeroizing<String>>,
     approval: Option<Approval>,
     input: Option<terust_session::CommandSender>,
@@ -106,12 +116,22 @@ struct State {
     result: Option<Value>,
     elapsed: Option<i64>,
 }
+
+fn command_outcome(exit_code: Option<u32>, dispatch: Dispatch) -> &'static str {
+    match exit_code {
+        Some(0) => "success",
+        Some(_) => "nonzero_exit",
+        None if dispatch == Dispatch::Sent => "unknown",
+        None => "not_executed",
+    }
+}
+
 pub(super) struct Job {
     id: u64,
     pub grant: Grant,
     op: String,
     start: Instant,
-    pub stop: CancellationToken,
+    stop: CancellationToken,
     state: Mutex<State>,
     epoch: Option<i64>,
 }
@@ -127,6 +147,7 @@ impl Job {
             epoch,
             state: Mutex::new(State {
                 status: "starting",
+                dispatch: Dispatch::Pending,
                 logged_command: None,
                 approval: None,
                 input: None,
@@ -144,8 +165,29 @@ impl Job {
         self.state.lock().unwrap().result.is_some()
     }
     pub fn summary(&self) -> Value {
-        let s = self.state.lock().unwrap();
-        json!({"task_id":self.id,"host_id":self.grant.host.id.0,"operation":self.op,"status":s.status,"duration_ms":self.duration(&s)})
+        self.summary_for(&self.state.lock().unwrap())
+    }
+    fn summary_for(&self, s: &State) -> Value {
+        let mut summary = json!({
+            "task_id":self.id, "host_id":self.grant.host.id.0, "operation":self.op,
+            "status":s.status, "duration_ms":self.duration(s), "finished":s.result.is_some(),
+            "cancel_requested":self.stop.is_cancelled(),
+        });
+        if let Some(result) = &s.result {
+            // Keep output, file data and session input out of list_tasks.
+            for key in [
+                "outcome",
+                "exit_code",
+                "error",
+                "retry_safe",
+                "audit_warning",
+            ] {
+                if let Some(value) = result.get(key) {
+                    summary[key] = value.clone();
+                }
+            }
+        }
+        summary
     }
     pub fn activity(&self, epoch: Option<i64>) -> Activity {
         let s = self.state.lock().unwrap();
@@ -175,22 +217,62 @@ impl Job {
     }
     pub fn decide(&self, allow: bool) {
         if let Some(a) = self.state.lock().unwrap().approval.take()
+            && !self.stop.is_cancelled()
             && tokio::time::Instant::now() < a.deadline
         {
             let _ = a.reply.send(allow);
         }
     }
+    fn request_cancel(&self, s: &mut State) -> &'static str {
+        if s.result.is_some() {
+            "already_finished"
+        } else if s.elapsed.is_some() {
+            "finishing"
+        } else if self.stop.is_cancelled() {
+            "already_requested"
+        } else {
+            self.stop.cancel();
+            s.input = None;
+            s.approval = None;
+            "requested"
+        }
+    }
+    pub(super) fn cancel(&self) {
+        self.request_cancel(&mut self.state.lock().unwrap());
+    }
+
+    fn exec_event(&self, event: ExecEvent<'_>) -> Result<()> {
+        let mut s = self.state.lock().unwrap();
+        // SSH cleanup runs on a separate task. Seal the output and dispatch
+        // evidence together, before writing the audit row.
+        ensure!(s.elapsed.is_none(), "cancelled");
+        match event {
+            ExecEvent::Dispatching => {
+                ensure!(!self.stop.is_cancelled(), "cancelled");
+                s.dispatch = Dispatch::Sent;
+            }
+            ExecEvent::Rejected => s.dispatch = Dispatch::Rejected,
+            ExecEvent::ExitStatus(code) => s.dispatch = Dispatch::Exited(code),
+            ExecEvent::Output { stderr, data } => s.output.append(stderr, data, false),
+        }
+        Ok(())
+    }
     pub fn command(&self, op: &str, args: &Value) -> Result<Value> {
         if op != "get_task" && op != "cancel_task" {
             ensure!(self.op == "open_session", "not_a_session");
         }
+        let mut s = self.state.lock().unwrap();
         if matches!(op, "cancel_task" | "close_session") {
-            self.stop.cancel();
-            return Ok(json!({"cancelled":!self.finished()}));
+            let cancellation = self.request_cancel(&mut s);
+            return Ok(json!({
+                "cancelled": cancellation == "requested",
+                "cancellation": cancellation,
+                "task": self.summary_for(&s),
+            }));
         }
-        let mut v = self.summary();
-        let s = self.state.lock().unwrap();
+        let mut v = self.summary_for(&s);
         if op == "session_write" {
+            ensure!(!self.stop.is_cancelled(), "session_not_ready");
             let input = string(args, "input")?;
             ensure!(input.len() <= 32768, "input_too_large");
             s.input
@@ -237,6 +319,7 @@ impl Job {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
         {
             let mut s = self.state.lock().unwrap();
+            ensure!(!self.stop.is_cancelled(), "cancelled");
             s.status = "awaiting_approval";
             s.approval = Some(Approval {
                 request: format!("{}@{}\n\n{}", target.username, target.endpoint, command),
@@ -244,8 +327,9 @@ impl Job {
                 deadline,
             });
         }
-        let allowed = tokio::time::timeout_at(deadline, rx)
-            .await
+        let reply = tokio::time::timeout_at(deadline, rx).await;
+        ensure!(!self.stop.is_cancelled(), "cancelled");
+        let allowed = reply
             .context("approval_expired")?
             .context("approval_expired")?;
         ensure!(allowed, "approval_denied");
@@ -284,11 +368,13 @@ impl Job {
                         }
                         let job = self.clone();
                         let exit = conn
-                            .exec(command, move |stderr, data| {
-                                job.state.lock().unwrap().output.append(stderr, data, false)
-                            })
+                            .exec_with_events(command, move |event| job.exec_event(event))
                             .await
-                            .context("exec_failed")?;
+                            .with_context(|| match self.state.lock().unwrap().dispatch {
+                                Dispatch::Pending if self.stop.is_cancelled() => "cancelled",
+                                Dispatch::Sent => "disconnected",
+                                _ => "exec_failed",
+                            })?;
                         Ok(json!({"exit_code":exit}))
                     }
                     Operation::Files => files::run(conn, &self.grant.policy, &self.op, args).await,
@@ -323,6 +409,14 @@ impl Job {
             .context("timed_out")?
     }
     fn finish(&self, engine: &Engine, result: Result<Value>) {
+        let (dispatch, duration) = {
+            let mut s = self.state.lock().unwrap();
+            let duration = self.duration(&s);
+            s.elapsed = Some(duration);
+            s.approval = None;
+            s.input = None;
+            (s.dispatch, duration)
+        };
         if let Some(slot) = engine.slots.lock().unwrap().get(&self.grant.host.id.0)
             && slot.grant == self.grant
         {
@@ -330,6 +424,11 @@ impl Job {
         }
         let (status, mut value) = match result {
             Ok(value) => ("completed", value),
+            // An exit status can precede EOF. A timeout or cancellation while
+            // draining output must not erase the server's confirmed result.
+            Err(_) if let Dispatch::Exited(code) = dispatch => {
+                ("completed", json!({"exit_code":code, "truncated":true}))
+            }
             Err(e) => {
                 let code = e.to_string();
                 let reason = match code.as_str() {
@@ -364,10 +463,9 @@ impl Job {
                 ("failed", json!({"error":reason}))
             }
         };
-        let (duration, body, truncated) = {
+        let exit_code = value["exit_code"].as_u64().map(|code| code as u32);
+        let (body, truncated) = {
             let mut s = self.state.lock().unwrap();
-            s.approval = None;
-            s.input = None;
             let text = if let Some(command) = s.logged_command.take() {
                 let mut transcript = terust_terminal::Transcript::default();
                 transcript.feed(command.as_bytes());
@@ -377,12 +475,12 @@ impl Job {
             } else {
                 None
             };
-            (self.duration(&s), text, s.output.truncated)
+            (text, s.output.truncated || value["truncated"] == true)
         };
         let output = self.epoch.zip(body.as_deref()).map(|(epoch, text)| {
             let target = &self.grant.host.profile.target;
             let mut detail = format!("{}@{} · {}", target.username, target.endpoint, self.op);
-            if let Some(exit) = value["exit_code"].as_u64() {
+            if let Some(exit) = exit_code {
                 detail.push_str(&format!(" · Exit code {exit}"));
             }
             if truncated {
@@ -401,13 +499,23 @@ impl Job {
                 text,
             )
         });
-        let outcome = value["error"].as_str().unwrap_or(
-            if value["exit_code"].as_u64().is_some_and(|n| n != 0) {
-                "nonzero_exit"
-            } else {
-                status
-            },
-        );
+        let (outcome, error) = if matches!(self.op.as_str(), "exec" | "run_snippet") {
+            let outcome = command_outcome(exit_code, dispatch);
+            value["outcome"] = json!(outcome);
+            if outcome == "unknown" {
+                value["retry_safe"] = json!(false);
+                value["message"] =
+                    json!("The command may have executed. Verify remote state before retrying.");
+            }
+            (outcome, value["error"].as_str())
+        } else {
+            // Interactive shells and file transfers keep their existing audit events.
+            let event = match exit_code {
+                Some(1..) => "nonzero_exit",
+                _ => value["error"].as_str().unwrap_or(status),
+            };
+            (event, None)
+        };
         if engine
             .vault
             .mcp_record(Record {
@@ -417,6 +525,8 @@ impl Job {
                 grant_id: self.grant.id,
                 operation: &self.op,
                 outcome,
+                error,
+                exit_code,
                 duration,
                 output,
             })
@@ -424,11 +534,10 @@ impl Job {
         {
             value["audit_warning"] = json!(true);
         }
-        engine.revision.fetch_add(1, Ordering::Relaxed);
         let mut s = self.state.lock().unwrap();
         s.status = status;
-        s.elapsed = Some(duration);
         s.result = Some(value);
+        engine.revision.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -492,3 +601,6 @@ impl Engine {
         job.command("get_task", &Value::Null)
     }
 }
+
+#[cfg(test)]
+mod tests;

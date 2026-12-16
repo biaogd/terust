@@ -97,6 +97,10 @@ pub struct Audit {
     pub host: i64,
     pub operation: String,
     pub outcome: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<u32>,
     pub duration: i64,
     pub log: Option<i64>,
     pub grant_id: i64,
@@ -108,6 +112,8 @@ pub struct Record<'a> {
     pub grant_id: i64,
     pub operation: &'a str,
     pub outcome: &'a str,
+    pub error: Option<&'a str>,
+    pub exit_code: Option<u32>,
     pub duration: i64,
     pub output: Option<(i64, LogInfo, &'a str)>,
 }
@@ -509,7 +515,21 @@ impl Vault {
             self.prune_mcp_logs(&tx)?;
             log = Some(id);
         }
-        tx.execute("INSERT INTO mcp_audit(client,host,grant_id,operation,outcome,duration,log) VALUES(?,?,?,?,?,?,?)",params![record.client,record.host,record.grant_id,record.operation,record.outcome,record.duration,log])?;
+        tx.execute(
+            "INSERT INTO mcp_audit(client,host,grant_id,operation,outcome,duration,log,error,exit_code)
+             VALUES(?,?,?,?,?,?,?,?,?)",
+            params![
+                record.client,
+                record.host,
+                record.grant_id,
+                record.operation,
+                record.outcome,
+                record.duration,
+                log,
+                record.error,
+                record.exit_code
+            ],
+        )?;
         let id = tx.last_insert_rowid();
         let sealed = self.encryption.seal_secret(
             &tx,
@@ -536,7 +556,8 @@ impl Vault {
         let db = self.db()?;
         let mut q=db.prepare("SELECT a.id,a.created,a.client,a.host,a.operation,a.outcome,a.duration,a.log,a.grant_id,
             CASE WHEN ?3 THEN a.source_label END,
-            CASE WHEN ?3 AND a.source_label IS NULL THEN (SELECT metadata FROM session_logs WHERE id=a.log AND kind='MCP') END
+            CASE WHEN ?3 AND a.source_label IS NULL THEN (SELECT metadata FROM session_logs WHERE id=a.log AND kind='MCP') END,
+            a.error,a.exit_code
             FROM mcp_audit a WHERE ?1 IS NULL OR a.grant_id=?1 ORDER BY a.id DESC LIMIT ?2")?;
         let mut rows = q.query(params![grant, limit as i64, labels])?;
         let mut key = None;
@@ -572,6 +593,8 @@ impl Vault {
                 duration: r.get(6)?,
                 log: r.get(7)?,
                 grant_id: r.get(8)?,
+                error: r.get(11)?,
+                exit_code: r.get(12)?,
             });
         }
         Ok(result)

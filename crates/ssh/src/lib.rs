@@ -10,7 +10,7 @@ mod transport;
 use anyhow::{Context, Result};
 use async_channel::Sender;
 pub use auth::server_host_key;
-pub use connection::{ShellProbe, SshConnection, SshIdentity};
+pub use connection::{ExecEvent, ShellProbe, SshConnection, SshIdentity};
 pub use keys::{
     PrivateKeyInfo, generate_ed25519_key, inspect_private_key, openssh_public_key,
     validate_private_key,

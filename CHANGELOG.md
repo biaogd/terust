@@ -1,5 +1,13 @@
 [Terust](README.md) · [简体中文](#中文版)
 
+# Terust 0.1.5 · MCP command results and terminal memory · 2026-12-16
+
+**Before upgrading**, finish transfers, quit Terust and its MCP clients, and back up the entire vault directory. Keep access to your system keychain. Terust migrates local vaults to schema v27. To roll back to v0.1.4, restore the pre-upgrade backup.
+
+- MCP commands and snippets report success, nonzero exit, no execution or an unknown result. Activity shows the exit code or error even when transcript logging is off.
+- After a disconnect, timeout or cancellation, check the remote state before retrying an unknown result. Terust keeps received output and does not replay the command. Cancelling a task leaves other channels on the same SSH connection open.
+- Terminal scrollback releases spare memory in batches after resizing stops. The history limit stays at 10,000 lines.
+
 # Terust 0.1.4 · SSH reconnection and compact tabs · 2026-12-16
 
 - Desktop SSH sessions detect network changes on macOS, Windows and Linux. With automatic reconnection enabled, Terust checks the connection and can reconnect in the same tab. Previous output stays visible. Terust does not replay input.
@@ -35,6 +43,14 @@ The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includ
 - Back up your vault before upgrading to schema v26. Keep databases, invitations, recovery codes and MCP tokens out of source control.
 
 ## 中文版
+
+**Terust 0.1.5 MCP 执行结果与终端内存优化 · 2026-12-16**
+
+**升级前**请完成传输，退出 Terust 和 MCP 客户端，备份整个 Vault 目录并保留系统凭据库的访问权限。本版会将本地数据库升级到 v27。回退到 v0.1.4 时需恢复升级前的备份。
+
+- MCP 命令和脚本区分成功、非零退出、未执行和结果未知。即使关闭日志，Activity 也能查看退出码或错误原因。
+- 断线、超时或取消后，Terust 保留已接收的输出，不自动重放命令。结果未知时请先核对远端状态。取消单个任务不影响同一 SSH 连接上的其他通道。
+- 窗口缩放停止后，终端分批释放多余内存，回滚上限仍为 1 万行。
 
 **Terust 0.1.4 SSH 重连与紧凑标签栏 · 2026-12-16**
 

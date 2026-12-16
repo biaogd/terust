@@ -1,5 +1,6 @@
 //! VT state, scrollback, selection and input encoding, independent of windows and transports.
 mod keyboard;
+mod scrollback;
 mod transcript;
 pub use transcript::Transcript;
 
@@ -79,6 +80,8 @@ pub struct Screen {
     grid: Term<Replies>,
     parser: Processor,
     replies: Replies,
+    // Number of rows visited from the bottom since the last width change.
+    compacted: Option<usize>,
 }
 
 impl Screen {
@@ -96,6 +99,7 @@ impl Screen {
             grid,
             parser: Processor::new(),
             replies,
+            compacted: None,
         }
     }
     /// Apply a possibly partial chunk and return any VT replies for the same session.
@@ -115,7 +119,14 @@ impl Screen {
         {
             return false;
         }
+        let reflow = size.columns() != self.grid.columns();
         self.grid.resize(size);
+        if reflow || self.compacted.is_some() {
+            // The primary grid also reflows while a full-screen app is active.
+            self.compacted = (self.grid.history_size() > 0
+                || self.grid.mode().contains(TermMode::ALT_SCREEN))
+            .then_some(0);
+        }
         true
     }
     pub fn cells(&self) -> impl Iterator<Item = VisibleCell<'_>> {

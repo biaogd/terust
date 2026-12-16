@@ -66,7 +66,7 @@ impl Vault {
                 // Version zero includes the original unversioned schema.
                 tx.execute_batch(include_str!("../migrations/001_initial.sql"))?;
             }
-            1..=26 => (),
+            1..=27 => (),
             _ => anyhow::bail!("Unsupported vault schema version {version}"),
         }
         // An earlier development build used version 9 for group policy and hierarchy.
@@ -198,6 +198,19 @@ impl Vault {
         if version < 26 {
             tx.execute_batch(include_str!("../migrations/026_recent_connections.sql"))?;
             tx.pragma_update(None, "user_version", 26)?;
+        }
+        if version < 27 {
+            // Partial legacy databases can already have the current audit table.
+            let has_results = tx.query_row(
+                "SELECT count(*)=2 FROM pragma_table_info('mcp_audit')
+                 WHERE name IN ('exit_code','error')",
+                [],
+                |r| r.get::<_, bool>(0),
+            )?;
+            if !has_results {
+                tx.execute_batch(include_str!("../migrations/027_mcp_results.sql"))?;
+            }
+            tx.pragma_update(None, "user_version", 27)?;
         }
         tx.commit()?;
         Ok(Self {

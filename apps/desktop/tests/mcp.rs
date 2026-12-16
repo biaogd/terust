@@ -1,6 +1,9 @@
 #[cfg(unix)]
 #[path = "support/openssh.rs"]
 mod openssh;
+#[cfg(unix)]
+#[path = "support/mcp_recovery.rs"]
+mod recovery;
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::{path::Path, process::Stdio, time::Duration};
@@ -112,6 +115,52 @@ impl TestClient {
             .await?;
         Ok(v["structuredContent"].clone())
     }
+
+    #[cfg(unix)]
+    async fn wait_task(&mut self, id: &Value, ready: impl Fn(&Value) -> bool) -> Result<Value> {
+        timeout(Duration::from_secs(6), async {
+            loop {
+                let task = self.tool("get_task", json!({"task_id":id})).await?;
+                if ready(&task) {
+                    return Ok(task);
+                }
+                anyhow::ensure!(task.get("outcome").is_none(), "unexpected result: {task}");
+                sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await?
+    }
+
+    #[cfg(unix)]
+    async fn check_result(&mut self, vault: &Vault, result: &Value) -> Result<()> {
+        let id = result["task_id"].as_u64().unwrap();
+        let list = self.tool("list_tasks", json!({})).await?;
+        let summary = list["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|task| task["task_id"] == id)
+            .context("missing summary")?;
+        let detail = self.tool("get_task", json!({"task_id":id})).await?;
+        for key in [
+            "status",
+            "outcome",
+            "exit_code",
+            "error",
+            "duration_ms",
+            "retry_safe",
+            "cancel_requested",
+        ] {
+            assert_eq!(summary.get(key), result.get(key), "list_tasks: {key}");
+            assert_eq!(detail.get(key), result.get(key), "get_task: {key}");
+        }
+        assert!(summary.get("stdout").is_none() && summary.get("stderr").is_none());
+        let audit = vault.recent_activity()?.remove(0);
+        assert_eq!(result["outcome"], audit.outcome);
+        assert_eq!(result["exit_code"], json!(audit.exit_code));
+        assert_eq!(result["error"], json!(audit.error));
+        Ok(())
+    }
 }
 #[cfg(target_os = "macos")]
 struct Cleanup(String);
@@ -169,18 +218,8 @@ async fn windows_stdio_and_named_pipe_share_the_dpapi_vault() -> Result<()> {
 }
 
 #[cfg(unix)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[cfg_attr(target_os = "linux", ignore = "requires a disposable Secret Service")]
-async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
-    let dir = tempfile::tempdir()?;
-    let path = dir.path().join("vault.sqlite3");
-    let vault = Vault::open(&path)?;
-    let user = std::env::var("USER")?;
-    let key = dir.path().join("identity");
-    openssh::key(&key, "")?;
-    let (_server, port) =
-        openssh::start_openssh(dir.path(), &user, "Subsystem sftp internal-sftp").await?;
-    let profile = HostProfile {
+fn ssh_profile(user: String, key: &Path, port: u16) -> HostProfile {
+    HostProfile {
         label: "Isolated".into(),
         group: String::new(),
         agent_forwarding: false,
@@ -197,7 +236,22 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
                 port,
             },
         },
-    };
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg_attr(target_os = "linux", ignore = "requires a disposable Secret Service")]
+async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("vault.sqlite3");
+    let vault = Vault::open(&path)?;
+    let user = std::env::var("USER")?;
+    let key = dir.path().join("identity");
+    openssh::key(&key, "")?;
+    let (_server, port) =
+        openssh::start_openssh(dir.path(), &user, "Subsystem sftp internal-sftp").await?;
+    let profile = ssh_profile(user, &key, port);
     let id = vault.save(None, &profile)?.0;
     let pin = russh::keys::load_public_key(dir.path().join("server.pub"))?
         .fingerprint(russh::keys::HashAlg::Sha256)
@@ -243,10 +297,10 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
         agent.tool("open_session", json!({"host_id":id})).await?["error"],
         "full_access_required"
     );
-    assert_eq!(
-        agent.tool("exec", run.clone()).await?["error"],
-        "approval_required"
-    );
+    let unavailable = agent.tool("exec", run.clone()).await?;
+    assert_eq!(unavailable["error"], "approval_required");
+    assert_eq!(unavailable["outcome"], "not_executed");
+    agent.check_result(&vault, &unavailable).await?;
     let monitor = Monitor::start(
         ipc::socket_path(&path),
         vault.mcp_control_key()?,
@@ -284,12 +338,18 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
         let (answer, ()) = tokio::join!(pending, approve);
         let answer = answer?;
         if allow {
+            assert_eq!(answer["status"], "completed");
+            assert_eq!(answer["outcome"], "nonzero_exit", "{answer}");
             assert_eq!(answer["exit_code"], 7, "{answer}");
             assert_eq!(answer["stdout"], "hello");
             assert_eq!(answer["stderr"], "err");
         } else {
+            assert_eq!(answer["status"], "failed");
+            assert_eq!(answer["outcome"], "not_executed");
             assert_eq!(answer["error"], "approval_denied");
         }
+        agent.check_result(&vault, &answer).await?;
+        assert!(vault.recent_activity()?[0].log.is_none());
     }
     drop(monitor);
     assert!(!vault.has_logs()?);
@@ -312,10 +372,11 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
         "execution_not_authorized"
     );
     let script = json!({"host_id":id,"snippet_id":snippet});
-    assert_eq!(
-        agent.tool("run_snippet", script.clone()).await?["stdout"],
-        "snippet"
-    );
+    let ran = agent.tool("run_snippet", script.clone()).await?;
+    assert_eq!(ran["stdout"], "snippet");
+    assert_eq!(ran["outcome"], "success");
+    assert_eq!(ran["exit_code"], 0);
+    agent.check_result(&vault, &ran).await?;
     vault.save_snippet(Some(snippet), "Allowed", "printf changed")?;
     assert_eq!(
         agent.tool("run_snippet", script).await?["error"],
@@ -342,6 +403,8 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
         )
         .await?;
     let pending_id = pending["task_id"].as_u64().unwrap();
+    assert!(pending.get("outcome").is_none());
+    assert!(pending.get("exit_code").is_none());
     let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
     loop {
         if monitor.reports().iter().any(|(_, r)| {
@@ -367,6 +430,9 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
             .await?;
         if task["status"] == "completed" {
             assert_eq!(task["stdout"], "survived");
+            assert_eq!(task["outcome"], "success");
+            assert_eq!(task["exit_code"], 0);
+            agent.check_result(&vault, &task).await?;
             break;
         }
         assert!(
@@ -377,6 +443,25 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
     }
     let completed = vault.recent_activity()?.remove(0);
     assert_eq!(completed.host_label.as_deref(), Some("Isolated"));
+    let task = agent
+        .tool(
+            "exec",
+            json!({"host_id":id,"command":"exit 23","background":true}),
+        )
+        .await?;
+    let result = agent
+        .wait_task(&task["task_id"], |r| r.get("outcome").is_some())
+        .await?;
+    assert_eq!(result["status"], "completed");
+    assert_eq!(result["outcome"], "nonzero_exit");
+    assert_eq!(result["exit_code"], 23);
+    let late = agent
+        .tool("cancel_task", json!({"task_id":task["task_id"]}))
+        .await?;
+    assert_eq!(late["cancelled"], false);
+    assert_eq!(late["cancellation"], "already_finished");
+    assert_eq!(late["task"]["exit_code"], 23);
+    agent.check_result(&vault, &result).await?;
     let file = root.join("test.txt");
     let write = agent
         .tool(
@@ -504,16 +589,33 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
     let task = agent
         .tool(
             "exec",
-            json!({"host_id":id,"command":"sleep 3","background":true}),
+            json!({"host_id":id,"command":"printf before; printf warning >&2; sleep 5","background":true}),
         )
         .await?;
-    let task = json!({"task_id":task["task_id"]});
-    assert_eq!(
-        agent.tool("cancel_task", task.clone()).await?["cancelled"],
-        true
-    );
-    sleep(Duration::from_millis(100)).await;
-    assert_eq!(agent.tool("get_task", task).await?["error"], "cancelled");
+    let task_id = &task["task_id"];
+    agent
+        .wait_task(task_id, |r| {
+            r["stdout"] == "before" && r["stderr"] == "warning"
+        })
+        .await?;
+    let request = json!({"task_id":task_id});
+    let ack = agent.tool("cancel_task", request.clone()).await?;
+    assert_eq!(ack["cancelled"], true);
+    assert_eq!(ack["cancellation"], "requested");
+    assert_eq!(ack["task"]["cancel_requested"], true);
+    let cancelled = agent
+        .wait_task(task_id, |r| r.get("outcome").is_some())
+        .await?;
+    assert_eq!(cancelled["error"], "cancelled");
+    assert_eq!(cancelled["outcome"], "unknown");
+    assert_eq!(cancelled["retry_safe"], false);
+    assert_eq!(cancelled["stdout"], "before");
+    assert_eq!(cancelled["stderr"], "warning");
+    let again = agent.tool("cancel_task", request).await?;
+    assert_eq!(again["cancelled"], false);
+    assert_eq!(again["cancellation"], "already_finished");
+    assert_eq!(again["task"]["error"], "cancelled");
+    agent.check_result(&vault, &cancelled).await?;
     assert_eq!(
         agent
             .tool(
@@ -567,7 +669,9 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
         true
     );
     vault.save_desktop_preferences(r#"{"session_logs":true}"#)?;
-    assert_eq!(agent.tool("exec", run).await?["stdout"], "hello");
+    let recorded_result = agent.tool("exec", run).await?;
+    assert_eq!(recorded_result["stdout"], "hello");
+    agent.check_result(&vault, &recorded_result).await?;
     let logs = agent.tool("list_logs", json!({"host_id":id})).await?;
     let log = logs["logs"][0]["id"].as_i64().unwrap();
     let recorded = vault.session_output(log)?.unwrap();
@@ -638,8 +742,12 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
         )
         .await?;
     assert_eq!(timed["error"], "timed_out");
+    assert_eq!(timed["outcome"], "unknown");
+    assert!(timed.get("exit_code").is_none());
+    agent.check_result(&vault, &timed).await?;
     let timeout_audit = vault.mcp_history(None)?.remove(0);
-    assert_eq!(timeout_audit.outcome, "timed_out");
+    assert_eq!(timeout_audit.outcome, "unknown");
+    assert_eq!(timeout_audit.error.as_deref(), Some("timed_out"));
     let (_, partial) = vault.mcp_transcript(&timeout_audit)?.unwrap();
     assert!(partial.starts_with("$ printf partial; sleep 3\n"));
     assert!(partial.ends_with("partial"));

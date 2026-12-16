@@ -111,6 +111,47 @@ SFTP 和日志读取独立授权，默认关闭。允许脚本即允许读取内
 - `list_directory` 按 SFTP 服务端的批次读取，跳过 `.` 和 `..`。收到包含第 501 项的批次后关闭目录，返回前 500 项和 `truncated: true`。恰好 500 项时返回 `truncated: false`。
 - `list_logs` 按任务结束时写入日志的顺序从新到旧返回，每页最多 100 条。第一次只传 `host_id`，后续将返回的 `next_cursor` 作为同一主机的 `cursor`，直到 `next_cursor` 为 `null`。仍在当前授权下保留的书签可以翻页查找，也可以用 `log_id` 直接读取或编辑。撤销主机授权后再授权，旧授权下的日志不会转给新授权。
 
+### 判断命令结果
+
+`exec` 和 `run_snippet` 创建任务后，`status` 表示任务进度，终态的 `outcome` 表示命令结果。后台执行时用 `list_tasks` 看摘要，用 `get_task` 读取输出。运行中的任务没有最终结果。参数或权限检查在创建任务前拒绝请求时，仍直接返回错误。
+
+| outcome | 含义 | 处理方式 |
+| --- | --- | --- |
+| `success` | 收到退出码 0 | 根据输出核对实际结果 |
+| `nonzero_exit` | 收到非零退出码 | 按命令语义检查 `exit_code` 和两个输出流 |
+| `not_executed` | 命令未发送或 SSH 明确拒绝 | 查看 `error`，尊重审批决定 |
+| `unknown` | 命令可能已发出，未能确认最终结果 | 先核对远端状态，避免重复执行 |
+
+例如 `exit 7` 的结果包含 `{"status":"completed","outcome":"nonzero_exit","exit_code":7}`。兼容原有客户端，非零退出仍正常返回输出。即使工具调用未报错，也应检查 `outcome` 和退出码。命令发出后等待超时则可能收到 `{"status":"failed","outcome":"unknown","error":"timed_out"}`。
+
+Activity 在关闭 Logs 时仍保留结果、退出码或错误原因。命令和输出继续遵循个人日志设置。旧版记录保留原始状态，没有退出码时不推断补齐。
+
+### 断线、超时与取消
+
+Terust 不自动重放 MCP 命令。发送前连接失败、审批期间取消或 SSH 明确拒绝请求时，结果为 `not_executed`。一旦命令可能已经发出，断线、超时或取消且无法确认退出码时，结果为 `unknown`，并附带 `retry_safe: false`。此时先检查远端实际状态。没有这个字段也不代表允许重试。
+
+用 `cancel_task` 取消任务，或用 `close_session` 关闭交互会话。两者都返回请求处理情况和当时的任务摘要。下面的响应表示任务 12 已收到取消请求，仍在运行。
+
+```json
+{
+  "cancelled": true,
+  "cancellation": "requested",
+  "task": {
+    "task_id": 12, "host_id": 3, "operation": "exec", "status": "running",
+    "cancel_requested": true, "finished": false, "duration_ms": 326
+  }
+}
+```
+
+| cancellation | 含义 |
+| --- | --- |
+| `requested` | 本次请求已受理，兼容字段 `cancelled` 为 true |
+| `already_requested` | 已受理过取消请求，无需重复发送 |
+| `finishing` | 结果已确定，正在写入审计记录 |
+| `already_finished` | 任务已经结束，原结果不变 |
+
+若 `task.finished` 为 false，用原 `task_id` 查询 `get_task`，直到 `finished` 为 true。这个标记只表示本地任务结束。关闭 SSH 通道后，远端进程仍可能继续运行。已接收的 stdout 和 stderr 在任务保留期间可查。如果已收到退出码，收取剩余输出时才超时或取消，保留退出码并标记 `truncated: true`。
+
 ## 命令行
 
 同一可执行文件提供以下 CLI 命令。每次调用独立启动，使用相同的客户端环境变量和权限。不要把令牌写进 Shell 历史。请替换实际应用路径、主机和脚本 ID。最后两条命令会在远端执行，请先核对目标和脚本内容。

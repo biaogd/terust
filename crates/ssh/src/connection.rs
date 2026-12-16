@@ -26,6 +26,15 @@ use super::{
     sftp::SftpConnection,
 };
 
+/// Progress of a non-PTY SSH command. Dispatching is the last point before
+/// sending the request, not confirmation that the server started a process.
+pub enum ExecEvent<'a> {
+    Dispatching,
+    Rejected,
+    ExitStatus(u32),
+    Output { stderr: bool, data: &'a [u8] },
+}
+
 /// An authenticated transport. Each shell owns a connection reference for its
 /// lifetime. Dropping the last reference initiates transport shutdown.
 #[derive(Clone)]
@@ -189,6 +198,22 @@ impl SshConnection {
         command: String,
         mut output: impl FnMut(bool, &[u8]) + Send + 'static,
     ) -> Result<u32> {
+        self.exec_with_events(command, move |event| {
+            if let ExecEvent::Output { stderr, data } = event {
+                output(stderr, data);
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// A caller can veto dispatch before the request is sent. Report the exit
+    /// status immediately, while still draining remaining data up to close.
+    pub async fn exec_with_events(
+        &self,
+        command: String,
+        mut notify: impl FnMut(ExecEvent<'_>) -> Result<()> + Send + 'static,
+    ) -> Result<u32> {
         let (mut answer, reply) = oneshot::channel();
         let connection = self.clone();
         self.transport.executor.spawn(async move {
@@ -210,18 +235,41 @@ impl SshConnection {
                     return;
                 }
             };
+            let dispatch = notify(ExecEvent::Dispatching);
             let exchange = async {
+                dispatch?;
                 channel.exec(true, command.into_bytes()).await?;
                 channel.eof().await?;
                 let mut code = None;
+                let mut accepted = false;
                 use russh::ChannelMsg;
                 while let Some(msg) = channel.wait().await {
                     match msg {
-                        ChannelMsg::Data { data } => output(false, &data),
-                        ChannelMsg::ExtendedData { data, .. } => output(true, &data),
-                        ChannelMsg::ExitStatus { exit_status } => code = Some(exit_status),
+                        ChannelMsg::Success => accepted = true,
+                        ChannelMsg::Data { data } => {
+                            accepted = true;
+                            notify(ExecEvent::Output {
+                                stderr: false,
+                                data: &data,
+                            })?;
+                        }
+                        ChannelMsg::ExtendedData { data, .. } => {
+                            accepted = true;
+                            notify(ExecEvent::Output {
+                                stderr: true,
+                                data: &data,
+                            })?;
+                        }
+                        ChannelMsg::ExitStatus { exit_status } if code.is_none() => {
+                            accepted = true;
+                            code = Some(exit_status);
+                            notify(ExecEvent::ExitStatus(exit_status))?;
+                        }
                         ChannelMsg::Close => break,
-                        ChannelMsg::Failure => anyhow::bail!("SSH exec request rejected"),
+                        ChannelMsg::Failure if !accepted => {
+                            notify(ExecEvent::Rejected)?;
+                            anyhow::bail!("SSH exec request rejected");
+                        }
                         _ => {}
                     }
                 }
@@ -232,10 +280,10 @@ impl SshConnection {
                 _=answer.closed()=>None,
                 result=exchange=>Some(result),
             };
-            let _ = channel.close().await;
             if let Some(result) = result {
                 let _ = answer.send(result);
             }
+            let _ = channel.close().await;
         });
         reply.await.context("SSH executor stopped")?
     }

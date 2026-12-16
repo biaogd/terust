@@ -16,7 +16,7 @@ Choose an installer from [GitHub Releases](https://github.com/biaogd/terust/rele
 
 **Before upgrading**, quit Terust and its MCP clients. Back up the entire vault directory, including `vault.sqlite3`. Retain access to macOS Keychain, your Windows account (DPAPI) or your Linux Secret Service keyring. The database alone cannot restore saved credentials.
 
-The current schema is v26. Opening an older vault migrates it. Keep the backup for rollback and upgrade all paired clients before using newer record types. Only one Desktop process can open the same vault at a time. A different `TERUST_DATA_DIR` selects another directory. It does not isolate your shell or agent configuration.
+The current schema is v27. Opening an older vault migrates it. Terust v0.1.4 and earlier cannot open a v27 database. Keep the backup for rollback and upgrade all paired clients before using newer record types. Only one Desktop process can open the same vault at a time. A different `TERUST_DATA_DIR` selects another directory. It does not isolate your shell or agent configuration.
 
 ### In-app updates
 

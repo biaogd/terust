@@ -35,22 +35,22 @@ const TOOLS: &[(&str, &str, &str)] = &[
     ),
     (
         "exec",
-        "Run a command on a fresh non-PTY channel. Timeout in seconds (default 30). Set background to return a task ID.",
+        "Run a command on a fresh non-PTY channel. Timeout in seconds (default 30). Set background to return a task ID. Check outcome and exit_code even when completed. For unknown, verify remote state before retrying.",
         "host_id command background? timeout?",
     ),
     (
         "list_tasks",
-        "List jobs and shells owned by this process.",
+        "List jobs and shells owned by this process. Finished commands include outcome and any exit_code or error. Completed alone does not imply success.",
         "",
     ),
     (
         "get_task",
-        "Get task status, captured stdout, stderr, exit code and truncation flag.",
+        "Get task status, stdout, stderr and truncation flag. Command outcome: success, nonzero_exit, not_executed or unknown. Check exit_code or error. Verify unknown results before retrying.",
         "task_id",
     ),
     (
         "cancel_task",
-        "Cancel a task and close its SSH channel. A detached remote process may continue.",
+        "Request cancellation. Check cancellation and task.finished, then poll get_task. Closing the channel does not guarantee remote termination. Verify unknown results before retrying.",
         "task_id",
     ),
     (
@@ -70,7 +70,7 @@ const TOOLS: &[(&str, &str, &str)] = &[
     ),
     (
         "run_snippet",
-        "Run the exact approved script, without interpolation or additional targets.",
+        "Run the exact approved script, without interpolation or additional targets. Check outcome and exit_code even when completed. Verify unknown results before retrying.",
         "host_id snippet_id background? timeout?",
     ),
     (
@@ -88,7 +88,11 @@ const TOOLS: &[(&str, &str, &str)] = &[
         "Send exact input to your own shell, including newline when needed.",
         "task_id input",
     ),
-    ("close_session", "Close your interactive shell.", "task_id"),
+    (
+        "close_session",
+        "Request closing this shell channel. Check cancellation and task.finished. Remote processes may continue.",
+        "task_id",
+    ),
     (
         "list_directory",
         "List up to 500 entries beneath the configured SFTP root. Use absolute remote paths. Truncated is true when there are more entries.",

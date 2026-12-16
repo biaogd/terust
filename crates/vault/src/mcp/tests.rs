@@ -121,6 +121,8 @@ fn audit_labels_are_sealed_immutable_and_independent_of_logs() -> Result<()> {
             grant_id: 3,
             operation: "exec",
             outcome: "completed",
+            error: None,
+            exit_code: None,
             duration: 1,
             output: None,
         })
@@ -277,6 +279,8 @@ fn log_links_cannot_cross_hosts_or_expose_desktop_sessions() -> Result<()> {
         grant_id: source.id,
         operation: "exec",
         outcome: "completed",
+        error: None,
+        exit_code: None,
         duration: 1,
         output: Some((v.mcp_log_epoch()?.unwrap(), info.clone(), "private")),
     })?;
@@ -325,6 +329,8 @@ fn grant_logs_page_past_activity_and_recheck_access_on_every_edit() -> Result<()
             grant_id: grant.id,
             operation: "exec",
             outcome: "completed",
+            error: None,
+            exit_code: None,
             duration: 1,
             output: Some((
                 epoch,
@@ -412,6 +418,8 @@ fn activity_keeps_recent_encrypted_transcripts_and_older_bookmarks() -> Result<(
             grant_id: grant,
             operation: "exec",
             outcome: "completed",
+            error: None,
+            exit_code: None,
             duration: if n == 101 { 90_000 } else { 1 },
             output: Some((epoch, info, &format!("$ private-command {n}"))),
         })
@@ -536,6 +544,8 @@ fn agent_access_does_not_sync_or_restore_cleared_output() -> Result<()> {
         grant_id: g.id,
         operation: "exec",
         outcome: "completed",
+        error: None,
+        exit_code: None,
         duration: 2,
         output: Some((epoch, Default::default(), "stale")),
     })?;

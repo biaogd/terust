@@ -4,6 +4,9 @@
 
 ## 公开源码验收
 
+- [MCP 任务状态](crates/automation/src/jobs/tests.rs)和[回环 SSH 断线测试](apps/desktop/tests/support/mcp_recovery.rs)覆盖取消、超时、结果未知、退出码与命令执行次数。MCP 属于 Terust 扩展，macOS Termius 10.4.1 未对照此交互。
+- [终端回滚测试](crates/terminal/src/scrollback.rs)检查 1 万行历史在窗口缩放后的内存、内容、选区和搜索。[桌面测试](apps/desktop/src/terminal/tests.rs)验证停止调整尺寸后才分批回收。
+
 - [顶栏同步图标回归](apps/desktop/src/sync.rs)检查已同步、同步中和失败三种状态的图标、按钮尺寸和同步设置入口。自托管同步为 Terust 扩展。
 - [多标签回归](apps/desktop/src/workspace/launcher/tests.rs)参照 macOS Termius 10.4.1 在独立窗口中打开 2、3、5 个标签和通过三点按钮跳转的行为，覆盖窄窗口、横向滚动、选中标签可见性和焦点恢复。
 - [桌面 SSH 网络恢复](apps/desktop/src/workspace/tests/network.rs)沿用 macOS Termius 10.4.1 的原标签重连方式，系统离线提示与超时阈值为 Terust 扩展。[三平台测试](https://github.com/biaogd/terust/actions/runs/49287903122)验证系统监听器启动与释放、模拟网络变化下的回环 SSH 重连、输入隔离和关闭自动重连。另在 Linux 隔离容器验证网卡断开和恢复通知。

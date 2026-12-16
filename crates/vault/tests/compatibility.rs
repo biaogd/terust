@@ -38,6 +38,40 @@ fn seed_v18(db: &Connection) -> Result<()> {
 }
 
 #[test]
+fn v26_audit_keeps_old_outcomes_without_guessing_exit_codes() -> Result<()> {
+    let dir = tempdir()?;
+    let path = dir.path().join("v26.sqlite3");
+    let db = Connection::open(&path)?;
+    seed_v18(&db)?;
+    db.execute_batch(concat!(
+        include_str!("../migrations/019_sync.sql"),
+        include_str!("../migrations/020_desktop.sql"),
+        include_str!("../migrations/021_snippet_packages.sql"),
+        include_str!("../migrations/022_session_logs.sql"),
+        include_str!("../migrations/023_mcp.sql"),
+        include_str!("../migrations/023_mcp_bindings.sql"),
+        include_str!("../migrations/024_host_versions.sql"),
+        include_str!("../migrations/025_activity.sql"),
+        include_str!("../migrations/026_recent_connections.sql"),
+        "INSERT INTO mcp_audit(client,host,operation,outcome,duration,grant_id)
+         VALUES(1,9,'exec','completed',1,1),(1,9,'exec','timed_out',2,1);
+         PRAGMA user_version=26;"
+    ))?;
+    let vault = Vault::open(&path)?;
+    let audit = vault.recent_activity()?;
+    assert_eq!(audit.len(), 2);
+    assert_eq!(audit[0].outcome, "timed_out");
+    assert_eq!(audit[1].outcome, "completed");
+    assert!(
+        audit
+            .iter()
+            .all(|a| a.exit_code.is_none() && a.error.is_none())
+    );
+    assert_eq!(Vault::open(&path)?.recent_activity()?.len(), 2);
+    Ok(())
+}
+
+#[test]
 fn v25_recent_connections_are_local_bounded_and_follow_host_ids() -> Result<()> {
     let dir = tempdir()?;
     let path = dir.path().join("v25.sqlite3");
@@ -239,7 +273,7 @@ fn upgrades_unversioned_hosts_and_pins_without_reassigning_ids() -> Result<()> {
     assert_eq!(Vault::open(&path)?.hosts()?[0].profile, profile);
     let version: i64 =
         Connection::open(&path)?.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    assert_eq!(version, 26);
+    assert_eq!(version, 27);
     assert!(profile.telnet.is_none());
     let copy = vault.duplicate_host(host.id)?;
     assert!(

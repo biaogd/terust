@@ -120,7 +120,7 @@ impl Engine {
             let jobs = self.jobs.lock().unwrap();
             for job in jobs.values() {
                 if !grants.contains(&job.grant) {
-                    job.stop.cancel();
+                    job.cancel();
                 }
             }
             self.slots.lock().unwrap().retain(|_, s| {
@@ -136,7 +136,7 @@ impl Engine {
     }
     pub fn shutdown(&self) {
         for j in self.jobs.lock().unwrap().values() {
-            j.stop.cancel();
+            j.cancel();
         }
         self.slots.lock().unwrap().clear();
     }
@@ -148,7 +148,7 @@ impl Engine {
             .values()
             .filter(|j| j.grant.host.id.0 == host)
         {
-            j.stop.cancel();
+            j.cancel();
         }
         self.slots.lock().unwrap().remove(&host);
     }
@@ -162,7 +162,7 @@ impl Engine {
         };
         if let Some(job) = self.jobs.lock().unwrap().get(&id) {
             match action {
-                Action::Cancel(_) => job.stop.cancel(),
+                Action::Cancel(_) => job.cancel(),
                 Action::Allow(_) | Action::Deny(_) => {
                     job.decide(matches!(action, Action::Allow(_)))
                 }

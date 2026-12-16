@@ -82,6 +82,12 @@ Only **Copy Instructions** is intended to be shared with an agent in chat. **Cop
 
 ## Tools and activity
 
+For `exec` and `run_snippet`, check `outcome` even when `status` is `completed`. A command may exit with a nonzero code. The final result is `success`, `nonzero_exit`, `not_executed` or `unknown`. When a command might have run but its exit code is unavailable, Terust returns `retry_safe: false`. Verify the remote state before retrying. Terust never replays the command automatically.
+
+`cancel_task` and `close_session` return `cancellation` and a `task` summary. Only a newly accepted request (`requested`) sets `cancelled: true`. Other responses are `already_requested`, `finishing` and `already_finished`. Poll `get_task` until `finished` is true. The remote process may outlive the local task. An exit code received before the output stream was interrupted remains available with `truncated: true`.
+
+Activity stores exit codes and error identifiers even with logging disabled. The existing logging settings still control command text and output.
+
 | Purpose | MCP tools |
 | --- | --- |
 | Inventory | `list_hosts`, `get_host`, `list_groups`, `list_tags`, `get_connection_status` |

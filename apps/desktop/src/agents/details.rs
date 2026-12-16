@@ -16,8 +16,27 @@ enum Transcript {
     Recorded(LogInfo, Entity<InputState>),
 }
 
-fn outcome_note(outcome: &str) -> Option<&'static str> {
-    Some(match outcome {
+pub(super) fn result_label(a: &Audit) -> String {
+    match (a.outcome.as_str(), a.exit_code) {
+        ("nonzero_exit", Some(code)) => format!("Exit {code}"),
+        ("success", _) => "Success".into(),
+        ("unknown", _) => "Unknown".into(),
+        ("not_executed", _) => "Not run".into(),
+        _ => a.outcome.clone(),
+    }
+}
+
+fn outcome_note(a: &Audit) -> Option<&'static str> {
+    let reason = a.error.as_deref().unwrap_or(&a.outcome);
+    if a.outcome == "not_executed" {
+        match reason {
+            "timed_out" => return Some("The request timed out before execution."),
+            "cancelled" => return Some("The request was cancelled before execution."),
+            "exec_failed" => return Some("SSH could not start the command."),
+            _ => {}
+        }
+    }
+    Some(match reason {
         "timed_out" => {
             "The operation exceeded its time limit. A remote command may still be running."
         }
@@ -31,6 +50,9 @@ fn outcome_note(outcome: &str) -> Option<&'static str> {
         "nonzero_exit" => "The command returned a nonzero exit code.",
         "access_revoked" | "client_revoked" => "The agent’s permission was revoked.",
         "disconnected" => "The SSH connection closed during this operation.",
+        _ if a.outcome == "unknown" => {
+            "The remote result is unknown. Verify the remote state before retrying."
+        }
         _ => return None,
     })
 }
@@ -42,7 +64,7 @@ fn missing_note(audit: &Audit, enabled: bool) -> &'static str {
     ) {
         return "File operations keep a summary only. File contents are never logged.";
     }
-    if audit.outcome.starts_with("approval_") {
+    if audit.outcome == "not_executed" || audit.outcome.starts_with("approval_") {
         return "The command did not run. No transcript was recorded.";
     }
     if enabled {
@@ -114,6 +136,7 @@ impl ActivityPage {
     pub(super) fn detail_view(&self, detail: &Detail, cx: &Context<Self>) -> Stateful<Div> {
         let p = palette();
         let a = &detail.audit;
+        let audit_id = a.id;
         let time = chrono::DateTime::from_timestamp(a.created, 0)
             .map(|t| {
                 t.with_timezone(&chrono::Local)
@@ -132,8 +155,8 @@ impl ActivityPage {
             }
         }
         let color = match a.outcome.as_str() {
-            "completed" => p.success,
-            "timed_out" | "cancelled" => p.warning,
+            "completed" | "success" => p.success,
+            "timed_out" | "cancelled" | "unknown" => p.warning,
             _ => p.error,
         };
         let card = || col().rounded(px(15.)).bg(rgb(p.surface)).p(px(16.)).gap_3();
@@ -166,7 +189,7 @@ impl ActivityPage {
                             .font_weight(FontWeight::BOLD)
                             .child(a.operation.clone()),
                     )
-                    .child(div().text_color(rgb(color)).child(a.outcome.clone())),
+                    .child(div().text_color(rgb(color)).child(result_label(a))),
             )
             .child(
                 row()
@@ -182,7 +205,21 @@ impl ActivityPage {
                     .child(field("Recorded", time))
                     .child(field("Duration", duration)),
             )
-            .when_some(outcome_note(&a.outcome), |d, note| {
+            .when_some(a.error.as_ref(), |d, error| {
+                d.child(
+                    row()
+                        .debug_selector(move || format!("activity-error-{audit_id}"))
+                        .child(field("Reason", error.clone())),
+                )
+            })
+            .when_some(a.exit_code, |d, code| {
+                d.child(
+                    row()
+                        .debug_selector(move || format!("activity-exit-code-{audit_id}"))
+                        .child(field("Exit code", code.to_string())),
+                )
+            })
+            .when_some(outcome_note(a), |d, note| {
                 d.child(
                     div()
                         .debug_selector(|| "activity-reason".into())

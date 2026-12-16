@@ -235,6 +235,67 @@ fn logs_flush_pending_text_on_tab_release(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn scrollback_cleanup_waits_for_the_last_resize_and_leaves_the_session_alone(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{px, size};
+    use std::time::Duration;
+    use terust_session::Command;
+
+    let (session, backend) = terust_session::channel();
+    cx.update(gpui_component::init);
+    let mut terminal = None;
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let view = cx.new(|cx| Terminal::new(session, "local".into(), SessionKind::Local, w, cx));
+        terminal = Some(view.clone());
+        Root::new(view, w, cx)
+    });
+    let terminal = terminal.unwrap();
+    w.simulate_resize(size(px(900.), px(520.)));
+    w.run_until_parked();
+    w.update(|_, cx| {
+        terminal.update(cx, |t, _| {
+            t.screen.feed(&b"saved history\r\n".repeat(200));
+            assert!(t.compact_task.is_none());
+        });
+    });
+    for width in [960., 1000., 940., 900.] {
+        w.simulate_resize(size(px(width), px(520.)));
+        w.run_until_parked();
+        w.executor().advance_clock(Duration::from_millis(200));
+        w.run_until_parked();
+        w.update(|_, cx| {
+            let t = terminal.read(cx);
+            assert!(t.compact_task.is_some());
+            assert!(t.screen.needs_compaction());
+        });
+    }
+    let mut last = None;
+    while let Ok(command) = backend.commands.try_recv() {
+        if let Command::Resize { columns, rows } = command {
+            last = Some((columns, rows));
+        }
+    }
+    assert!(last.is_some());
+    w.update(|_, cx| {
+        terminal.update(cx, |t, _| {
+            assert_eq!(last, t.session_size);
+            t.screen.start_selection(0, 0, false, false);
+            t.screen.extend_selection(4, 0, true);
+        });
+    });
+    w.executor().advance_clock(Duration::from_millis(120));
+    w.run_until_parked();
+    w.update(|_, cx| {
+        let t = terminal.read(cx);
+        assert!(!t.screen.needs_compaction());
+        assert!(t.compact_task.is_none());
+        assert_eq!(t.selection().as_deref(), Some("saved"));
+    });
+    assert!(backend.commands.try_recv().is_err());
+}
+
+#[gpui::test]
 fn ime_composition_tracks_terminal_resize_and_sends_only_committed_text(cx: &mut TestAppContext) {
     use gpui::{Bounds, EntityInputHandler, point, px, size};
     use terust_session::Command;

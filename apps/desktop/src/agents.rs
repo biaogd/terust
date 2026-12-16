@@ -408,8 +408,8 @@ impl Render for ActivityPage {
                         .min_w_0()
                         .truncate()
                         .when_some(audit, |d, a| match a.outcome.as_str() {
-                            "completed" => d,
-                            "timed_out" | "cancelled" => d.text_color(rgb(p.warning)),
+                            "completed" | "success" => d,
+                            "timed_out" | "cancelled" | "unknown" => d.text_color(rgb(p.warning)),
                             _ => d.text_color(rgb(p.error)),
                         })
                         .child(status),
@@ -456,7 +456,11 @@ impl Render for ActivityPage {
                     self.agent_label(a),
                     self.host_label(a),
                     a.operation.clone(),
-                    format!("{} · {:.1}s", a.outcome, a.duration as f64 / 1000.),
+                    format!(
+                        "{} · {:.1}s",
+                        details::result_label(a),
+                        a.duration as f64 / 1000.
+                    ),
                     Some(a),
                 )
                 .id(("audit", id as usize))

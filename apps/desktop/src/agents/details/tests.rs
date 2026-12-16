@@ -13,7 +13,7 @@ fn click(ui: &mut VisualTestContext, id: &'static str) {
 #[gpui::test]
 fn activity_details_open_with_or_without_output_and_clear_immediately(cx: &mut TestAppContext) {
     let v = Vault::open(std::path::Path::new(":memory:")).unwrap();
-    let record = |outcome, output| {
+    let record = |outcome, error, exit_code, output| {
         v.mcp_record(Record {
             host_label: "Demo",
             client: 1,
@@ -21,12 +21,14 @@ fn activity_details_open_with_or_without_output_and_clear_immediately(cx: &mut T
             grant_id: 3,
             operation: "exec",
             outcome,
+            error,
+            exit_code,
             duration: 90012,
             output,
         })
         .unwrap()
     };
-    record("timed_out", None);
+    record("unknown", Some("timed_out"), None, None);
     v.save_desktop_preferences(r#"{"session_logs":true}"#)
         .unwrap();
     let epoch = v.mcp_log_epoch().unwrap().unwrap();
@@ -37,9 +39,16 @@ fn activity_details_open_with_or_without_output_and_clear_immediately(cx: &mut T
         detail: "ssh, demo, exec".into(),
         ..Default::default()
     };
-    record("completed", Some((epoch, snapshot(), "$ echo test\ntest")));
+    record(
+        "success",
+        None,
+        Some(0),
+        Some((epoch, snapshot(), "$ echo test\ntest")),
+    );
     record(
         "completed",
+        None,
+        None,
         Some((epoch, snapshot(), "$ echo later\nlater")),
     );
     cx.update(gpui_component::init);
@@ -55,7 +64,7 @@ fn activity_details_open_with_or_without_output_and_clear_immediately(cx: &mut T
     ui.simulate_resize(size(px(850.), px(680.)));
     ui.run_until_parked();
     // A progress tick only repaints live jobs. Only a history change loads rows.
-    record("completed", None);
+    record("nonzero_exit", None, Some(7), None);
     ui.update(|_, cx| cx.set_global(crate::agents::Changed));
     ui.run_until_parked();
     ui.update(|_, cx| assert_eq!(view.read(cx).history.len(), 3));
@@ -65,14 +74,33 @@ fn activity_details_open_with_or_without_output_and_clear_immediately(cx: &mut T
         let page = view.read(cx);
         assert_eq!(page.history.len(), 4);
         assert_eq!(page.host_label(&page.history[0]), "Demo");
+        assert_eq!(super::result_label(&page.history[0]), "Exit 7");
+        assert_eq!(super::result_label(&page.history[1]), "completed");
+        let mut audit = page.history[3].clone();
+        audit.outcome = "not_executed".into();
+        assert!(
+            super::outcome_note(&audit)
+                .unwrap()
+                .contains("before execution")
+        );
+        audit.outcome = "unknown".into();
+        assert!(
+            super::outcome_note(&audit)
+                .unwrap()
+                .contains("may still be running")
+        );
     });
     click(&mut ui, "activity-row-1");
     assert!(ui.debug_bounds("activity-reason").is_some());
+    assert!(ui.debug_bounds("activity-error-1").unwrap().size.height > px(0.));
+    assert!(ui.debug_bounds("activity-exit-code-1").is_none());
     assert!(ui.debug_bounds("activity-no-transcript").is_some());
     ui.simulate_keystrokes("escape");
     ui.run_until_parked();
     ui.update(|_, cx| assert!(view.read(cx).detail.is_none()));
     click(&mut ui, "activity-row-2");
+    assert!(ui.debug_bounds("activity-exit-code-2").unwrap().size.height > px(0.));
+    assert!(ui.debug_bounds("activity-error-2").is_none());
     let bounds = ui.debug_bounds("activity-transcript").unwrap();
     assert!(bounds.size.height > px(80.));
     ui.update(|_, cx| {
@@ -85,6 +113,12 @@ fn activity_details_open_with_or_without_output_and_clear_immediately(cx: &mut T
     });
     click(&mut ui, "activity-back");
     click(&mut ui, "activity-row-3");
+    assert!(ui.debug_bounds("activity-exit-code-3").is_none());
+    ui.update(|_, cx| {
+        let detail = view.read(cx).detail.as_ref().unwrap();
+        assert_eq!(detail.audit.id, 3);
+        assert_eq!(detail.audit.exit_code, None);
+    });
     v.clear_connection_events().unwrap();
     ui.update(|_, cx| cx.set_global(preferences::LogsChanged));
     ui.run_until_parked();
