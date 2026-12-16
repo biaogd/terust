@@ -4,6 +4,7 @@
 
 ## 公开源码验收
 
+- [顶栏同步图标回归](apps/desktop/src/sync.rs)检查已同步、同步中和失败三种状态的图标、按钮尺寸和同步设置入口。自托管同步为 Terust 扩展。
 - [多标签回归](apps/desktop/src/workspace/launcher/tests.rs)参照 macOS Termius 10.4.1 在独立窗口中打开 2、3、5 个标签和通过三点按钮跳转的行为，覆盖窄窗口、横向滚动、选中标签可见性和焦点恢复。
 - [桌面 SSH 网络恢复](apps/desktop/src/workspace/tests/network.rs)沿用 macOS Termius 10.4.1 的原标签重连方式，系统离线提示与超时阈值为 Terust 扩展。[三平台测试](https://github.com/biaogd/terust/actions/runs/49287903122)验证系统监听器启动与释放、模拟网络变化下的回环 SSH 重连、输入隔离和关闭自动重连。另在 Linux 隔离容器验证网卡断开和恢复通知。
 - [Linux x86_64 通用包](scripts/archive-linux.sh)沿用桌面交互，macOS Termius 10.4.1 未对照此分发方式。用 v0.1.3 二进制在 Ubuntu 24.04 和 Debian 13 的 Xvfb 环境运行[启动测试](scripts/test-linux.sh)，覆盖解压启动、新标签、本地终端、设置和第二窗口。

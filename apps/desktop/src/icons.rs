@@ -40,6 +40,10 @@ const PATHS: &[(&str, &str)] = &[
         r#"<path d="M20 11a8 8 0 0 0-14-4L4 10m0-5v5h5m-5 3a8 8 0 0 0 14 4l2-3m0 5v-5h-5" fill="none" stroke="white" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>"#,
     ),
     (
+        "cloud-error",
+        r#"<g fill="none" stroke="white" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="M7 19a5 5 0 0 1-1.1-9.88A6.6 6.6 0 0 1 18.65 8 5.6 5.6 0 0 1 18 19H7Z"/><path d="M12 8v4.5"/></g><circle cx="12" cy="15.5" r="1.1"/>"#,
+    ),
+    (
         "cloud-sync",
         r#"<g fill="none" stroke="white" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="M7 19a5 5 0 0 1-1.1-9.88A6.6 6.6 0 0 1 18.65 8 5.6 5.6 0 0 1 18 19H7Z"/><path d="m9 12 2.1 2.1L15.5 10"/></g>"#,
     ),

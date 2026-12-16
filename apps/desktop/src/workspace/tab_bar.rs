@@ -430,12 +430,13 @@ impl Workspace {
     pub(super) fn tabbar(&self, cx: &mut Context<Self>) -> Div {
         let in_terminal = (self.active.is_some() && !self.sftp_visible) || self.new_tab_visible();
         let (p, frame) = self.session_colors(cx);
+        let background = if in_terminal { frame } else { p.titlebar };
         let chrome = if in_terminal { p.muted } else { 0xffffff };
         let workspace = cx.entity();
         row()
             .h(px(50.))
             .flex_shrink_0()
-            .bg(rgb(if in_terminal { frame } else { p.titlebar }))
+            .bg(rgb(background))
             .when(!in_terminal, |s| s.text_color(rgb(chrome)))
             .pr_2()
             .child(
@@ -451,8 +452,7 @@ impl Workspace {
                     .flex_shrink_0()
                     .on_mouse_down(MouseButton::Left, |_, w, _| w.start_window_move()),
             )
-            // Lay out against the remaining width after the variable-size
-            // sync, update and approval controls have been measured.
+            // Lay out against the remaining width after the trailing controls.
             .child(
                 canvas(
                     move |bounds, w, cx| {
@@ -480,7 +480,7 @@ impl Workspace {
                         }),
                 )
             })
-            .when_some(crate::sync::indicator(cx), |bar, indicator| {
+            .when_some(crate::sync::indicator(cx, background), |bar, indicator| {
                 bar.child(indicator)
             })
             .when(!cfg!(target_os = "macos"), |bar| {

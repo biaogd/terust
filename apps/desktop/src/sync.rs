@@ -224,10 +224,33 @@ impl Coordinator {
     }
 }
 
-/// The coordinator is also a small independent view. Repainting the badge
-/// must not steal keyboard focus from a terminal or an open editor.
-pub(crate) fn indicator(cx: &App) -> Option<impl IntoElement> {
-    cx.try_global::<Shared>().map(|s| s.0.clone())
+pub(crate) fn indicator(cx: &App, background: u32) -> Option<Stateful<Div>> {
+    let sync = cx.try_global::<Shared>()?.0.read(cx);
+    // The title bar can be dark even with a light application theme.
+    let phase = sync.phase();
+    let (title, glyph, color, hover) = phase.style(crate::theme::for_terminal(background));
+    let tooltip = match phase {
+        Phase::Synced => format!("{title} · {}", sync.last_success(true)),
+        Phase::Pending => format!("{title} · {}", sync.status.pending),
+        _ => title.to_owned(),
+    };
+    Some(
+        row()
+            .id("sync-indicator")
+            .debug_selector(|| "sync-indicator".into())
+            .flex_none()
+            .mr_2()
+            .size(px(30.))
+            .justify_center()
+            .rounded_md()
+            .cursor_pointer()
+            .hover(move |s| s.bg(rgb(hover)))
+            .child(icon(glyph, 20., color).debug_selector(move || format!("sync-icon-{glyph}")))
+            .tooltip(move |w, cx| {
+                gpui_component::tooltip::Tooltip::new(tooltip.clone()).build(w, cx)
+            })
+            .on_click(|_, w, cx| w.dispatch_action(Box::new(crate::Synchronization), cx)),
+    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -244,42 +267,17 @@ enum Phase {
 }
 
 impl Phase {
-    fn style(self) -> (&'static str, &'static str, u32, u32) {
+    fn style(self, p: &crate::theme::Palette) -> (&'static str, &'static str, u32, u32) {
         match self {
-            Self::Off => ("Set up sync", "cloud", 0xbbc6d9, palette().tab),
-            Self::Setup => ("Finish setup", "cloud", palette().info, palette().info_bg),
-            Self::Checking => ("Syncing…", "sync-arrows", palette().info, palette().info_bg),
-            Self::Waiting => (
-                "Finish editing",
-                "clock",
-                palette().warning,
-                palette().warning_bg,
-            ),
-            Self::Pending => ("Pending", "cloud", palette().warning, palette().warning_bg),
-            Self::Synced => (
-                "Synced",
-                "cloud-sync",
-                palette().success,
-                palette().success_bg,
-            ),
-            Self::Paused => (
-                "Sync paused",
-                "clock",
-                palette().warning,
-                palette().warning_bg,
-            ),
-            Self::Conflict => (
-                "Sync conflict",
-                "alert-circle",
-                palette().error,
-                palette().error_bg,
-            ),
-            Self::Failed => (
-                "Sync failed",
-                "alert-circle",
-                palette().error,
-                palette().error_bg,
-            ),
+            Self::Off => ("Set up sync", "cloud", p.muted, p.hover),
+            Self::Setup => ("Finish setup", "cloud", p.info, p.info_bg),
+            Self::Checking => ("Syncing…", "sync-arrows", p.info, p.info_bg),
+            Self::Waiting => ("Finish editing", "clock", p.warning, p.warning_bg),
+            Self::Pending => ("Pending", "cloud", p.warning, p.warning_bg),
+            Self::Synced => ("Synced", "cloud-sync", p.success, p.success_bg),
+            Self::Paused => ("Sync paused", "clock", p.warning, p.warning_bg),
+            Self::Conflict => ("Sync conflict", "cloud-error", p.error, p.error_bg),
+            Self::Failed => ("Sync failed", "cloud-error", p.error, p.error_bg),
         }
     }
 }
@@ -345,39 +343,6 @@ impl Coordinator {
             Phase::Conflict => "Resolve conflicting changes before syncing".into(),
             Phase::Failed => "Sync needs attention".into(),
         }
-    }
-}
-
-impl Render for Coordinator {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let phase = self.phase();
-        let (title, glyph, color, background) = phase.style();
-        let label = match phase {
-            Phase::Synced => format!("{title} · {}", self.last_success(true)),
-            Phase::Pending => format!("{title} · {}", self.status.pending),
-            _ => title.to_string(),
-        };
-        row()
-            .id("sync-indicator")
-            .debug_selector(|| "sync-indicator".into())
-            .flex_none()
-            .mr_2()
-            .h(px(29.))
-            .px(px(10.))
-            .gap(px(6.))
-            .rounded(px(10.))
-            .text_size(px(12.))
-            .font_weight(FontWeight::MEDIUM)
-            .bg(rgb(background))
-            .text_color(rgb(color))
-            .cursor_pointer()
-            .hover(|s| s.opacity(0.83))
-            .child(icon(glyph, 16., color))
-            .child(label)
-            .tooltip(|w, cx| {
-                gpui_component::tooltip::Tooltip::new("Open synchronization settings").build(w, cx)
-            })
-            .on_click(|_, w, cx| w.dispatch_action(Box::new(crate::Synchronization), cx))
     }
 }
 
@@ -483,7 +448,7 @@ impl Render for Panel {
                 cx.stop_propagation();
             });
         if status.connected || s.busy {
-            let (_, glyph, color, _) = s.phase().style();
+            let (_, glyph, color, _) = s.phase().style(p);
             body = body.child(
                 card()
                     .debug_selector(|| "sync-status".into())
@@ -957,16 +922,47 @@ mod tests {
 
     #[gpui::test]
     fn badge_only_shows_success_for_a_clean_vault(cx: &mut TestAppContext) {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();
+        let ssh = SshClient::new(runtime.handle().clone(), Arc::new(vault.clone()));
         cx.update(|cx| {
             gpui_component::init(cx);
-            install(Vault::open(std::path::Path::new(":memory:")).unwrap(), cx);
+            install(vault.clone(), cx);
         });
-        let (_, w) = cx.add_window_view(|w, cx| Root::new(cx.global::<Shared>().0.clone(), w, cx));
+        let (_, w) = cx.add_window_view(|w, cx| {
+            let hosts = cx.new(|cx| HostsPage::new(vault, vec![], vec![], w, cx));
+            let workspace = cx.new(|cx| Workspace::new(hosts, ssh, w, cx));
+            Root::new(workspace, w, cx)
+        });
+        w.run_until_parked();
         let sync = w.update(|_, cx| cx.global::<Shared>().0.clone());
         w.update(|_, cx| assert_eq!(sync.read(cx).phase(), Phase::Off));
+        let button = w.debug_bounds("sync-indicator").unwrap();
+        assert_eq!(button.size, size(px(30.), px(30.)));
+        for (busy, failed, icon) in [
+            (false, false, "sync-icon-cloud-sync"),
+            (true, false, "sync-icon-sync-arrows"),
+            (false, true, "sync-icon-cloud-error"),
+        ] {
+            w.update(|_, cx| {
+                sync.update(cx, |s, cx| {
+                    s.status.connected = true;
+                    s.status.last = 100;
+                    s.busy = busy;
+                    s.error = failed.then(|| "Network unavailable".into());
+                    cx.notify();
+                });
+            });
+            w.run_until_parked();
+            assert_eq!(w.debug_bounds("sync-indicator"), Some(button));
+            let glyph = w.debug_bounds(icon).expect(icon);
+            assert_eq!(glyph.size, size(px(20.), px(20.)));
+            assert_eq!(glyph.center(), button.center());
+        }
         w.update(|_, cx| {
             sync.update(cx, |s, _| {
-                s.status.connected = true;
+                s.error = None;
+                s.status.last = 0;
                 assert_eq!(s.phase(), Phase::Checking);
                 s.status.last = 100;
                 assert_eq!(s.phase(), Phase::Synced);

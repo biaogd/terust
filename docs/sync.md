@@ -78,7 +78,9 @@ If you quit Terust on the new device before confirmation, revoke the incomplete 
 
 ## Check both devices
 
-The cloud icon shows the last successful check. While Terust runs, it attempts sync every 60 seconds. Finish open edits first. Choose **Sync now** on the device where you made a change, then on the other one. Check that both show **Pending 0**, **Synced with server** and the same revision. A device appearing in the list means it was authorized. It may still be behind.
+A green cloud with a check mark means the last sync succeeded. Blue arrows indicate a sync in progress. A red cloud with an exclamation mark indicates a failure or conflict. Hover over the icon for the status and, when synced, the last successful check time. Click it to open synchronization settings.
+
+While Terust runs, it attempts sync every 60 seconds. Finish open edits first. Choose **Sync now** on the device where you made a change, then on the other one. Check that both show **Pending 0**, **Synced with server** and the same revision. A device appearing in the list means it was authorized. It may still be behind.
 
 | Status | What to do |
 | --- | --- |
