@@ -12,7 +12,7 @@ Download the installers and `SHA256SUMS` from [GitHub Releases](https://github.c
 2. Download the DMG and `SHA256SUMS` from the same release. In their folder, replace the example filename with the exact one you downloaded. Compare the displayed hash with the line for that file in `SHA256SUMS`. A checksum detects a changed download. It cannot authenticate a publisher on its own.
 
 ```sh
-dmg='Terust-0.1.3-macOS-arm64-adhoc.dmg'
+dmg='Terust-0.1.4-macOS-arm64-adhoc.dmg'
 shasum -a 256 "$dmg"
 cat SHA256SUMS
 hdiutil verify "$dmg"

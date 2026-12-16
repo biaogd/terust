@@ -1,5 +1,11 @@
 [Terust](README.md) · [简体中文](#中文版)
 
+# Terust 0.1.4 · SSH reconnection and compact tabs · 2026-12-16
+
+- Desktop SSH sessions detect network changes on macOS, Windows and Linux. With automatic reconnection enabled, Terust checks the connection and can reconnect in the same tab. Previous output stays visible. Terust does not replay input.
+- The active tab stays in view as the window shrinks. Use **…** to search tabs when the tab bar fills up. Hover over the sync icon to see its status and last successful sync time.
+- Linux x86_64 now has a tar.gz archive alongside the Ubuntu DEB. The archive requires glibc 2.39+ and desktop libraries. Update archive installations manually.
+
 # Terust 0.1.3 · Floating MCP approvals · 2026-12-14
 
 - [Review MCP commands](docs/mcp.en.md#grant-access) in a floating panel without interrupting terminal input. Switch between requests or reopen the panel from the shield icon. Restart MCP clients after upgrading to see each 90-second countdown.
@@ -29,6 +35,12 @@ The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includ
 - Back up your vault before upgrading to schema v26. Keep databases, invitations, recovery codes and MCP tokens out of source control.
 
 ## 中文版
+
+**Terust 0.1.4 SSH 重连与紧凑标签栏 · 2026-12-16**
+
+- macOS、Windows 和 Linux 桌面端可感知网络变化。开启自动重连后，Terust 会检查 SSH 连接，必要时在原标签重连。保留历史输出，不重放输入。
+- 缩小窗口时优先显示当前标签。标签较多时，点击 **…** 搜索并切换标签。悬停在同步图标上可查看状态和最近成功时间。
+- Linux x86_64 新增 tar.gz 通用包，保留 Ubuntu DEB。通用包需要 glibc 2.39 及以上版本和桌面运行库，升级时请手动下载。
 
 **Terust 0.1.3 全局 MCP 审批浮窗 · 2026-12-14**
 

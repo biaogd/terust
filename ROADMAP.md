@@ -1,6 +1,6 @@
 # Terust
 
-当前发布范围与兼容性见[更新记录](CHANGELOG.md)。预览安装包覆盖 Apple Silicon macOS、Windows x64 和 Ubuntu 24.04 amd64。
+当前发布范围与兼容性见[更新记录](CHANGELOG.md)。安装包覆盖 Apple Silicon macOS、Windows x64 和 Ubuntu 24.04 amd64，另提供 Linux x86_64 通用压缩包。
 
 ## 公开源码验收
 
