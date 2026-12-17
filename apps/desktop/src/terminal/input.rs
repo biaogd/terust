@@ -3,6 +3,9 @@ use gpui::*;
 use std::ops::Range;
 use terust_model::BackspaceMode;
 
+const PASTE_BLOCKED: &str =
+    "Paste blocked. Bracketed paste is off. Remove line breaks and try again.";
+
 impl Terminal {
     pub(super) fn wheel(&mut self, ev: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
         let delta = match ev.delta {
@@ -59,19 +62,13 @@ impl Terminal {
             self.is_active(),
             "Connect the terminal before using a snippet."
         );
-        anyhow::ensure!(
-            run || self.screen.bracketed_paste() || !script.contains('\n'),
-            "This terminal needs bracketed paste to insert multiple lines without executing them."
-        );
-        let script = if run {
-            script.trim_end_matches('\n')
+        let input = if run {
+            self.screen.run_snippet(script)
         } else {
-            script
+            self.screen
+                .paste(script)
+                .ok_or_else(|| anyhow::anyhow!(PASTE_BLOCKED))?
         };
-        let mut input = self.screen.paste(script);
-        if run {
-            input.push(b'\r');
-        }
         anyhow::ensure!(
             self.session
                 .send(terust_session::Command::Write(input))
@@ -79,16 +76,38 @@ impl Terminal {
             "Input was not sent. The terminal is busy or closed."
         );
         self.screen.follow_input();
+        self.input_notice = None;
         cx.notify();
         Ok(())
     }
 
     pub(super) fn paste_clipboard(&mut self, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
-            let data = self.screen.paste(&text);
-            if !data.is_empty() {
-                self.write(data);
-                cx.notify();
+        if self.is_active()
+            && let Some(text) = cx.read_from_clipboard().and_then(|c| c.text())
+        {
+            self.paste_text(&text, cx);
+            cx.notify();
+        }
+    }
+
+    fn paste_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        match self.screen.paste(text) {
+            Some(data) if !data.is_empty() => self.write(data),
+            Some(_) => (),
+            None => {
+                self.input_notice = Some(PASTE_BLOCKED);
+                let timer = cx
+                    .background_executor()
+                    .timer(std::time::Duration::from_secs(5));
+                self.paste_notice_timer = Some(cx.spawn(async move |view, cx| {
+                    timer.await;
+                    let _ = view.update(cx, |t, cx| {
+                        if t.input_notice == Some(PASTE_BLOCKED) {
+                            t.input_notice = None;
+                            cx.notify();
+                        }
+                    });
+                }));
             }
         }
     }
@@ -119,10 +138,8 @@ impl Terminal {
                     Vec::new()
                 }
                 "v" => {
-                    let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) else {
-                        return;
-                    };
-                    self.screen.paste(&text)
+                    self.paste_clipboard(cx);
+                    Vec::new()
                 }
                 "=" | "+" => {
                     self.adjust_font_size(1, cx);
@@ -219,7 +236,12 @@ impl EntityInputHandler for Terminal {
         cx: &mut Context<Self>,
     ) {
         self.unmark_text(w, cx);
-        self.write(text.as_bytes().to_vec());
+        // A platform text service can also insert a whole clipboard payload.
+        if self.is_active() && text.contains(['\r', '\n']) {
+            self.paste_text(text, cx);
+        } else {
+            self.write(text.as_bytes().to_vec());
+        }
         cx.notify();
     }
     fn replace_and_mark_text_in_range(

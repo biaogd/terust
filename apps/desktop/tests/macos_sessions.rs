@@ -1100,7 +1100,7 @@ async fn ssh_echo_can_drain_output_while_pasting_more_than_one_channel_window() 
     let text = "中文e\u{301}\n".repeat(512 * 1024);
     let mut screen = terust_terminal::Screen::new(80, 24);
     screen.feed(b"\x1b[?2004h");
-    let paste = screen.paste(&text);
+    let paste = screen.paste(&text).expect("bracketed paste enabled");
     session.send(SessionCommand::Write(paste.clone()))?;
     tokio::time::timeout(Duration::from_secs(15), async {
         let mut offset = 0;

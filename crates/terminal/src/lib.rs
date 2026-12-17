@@ -219,7 +219,58 @@ impl Screen {
         }
     }
     pub fn selection(&self) -> Option<String> {
-        self.grid.selection_to_string()
+        use alacritty_terminal::term::cell::LineLength;
+
+        // The VT grid's plain-text export includes SGR 8 (concealed) text.
+        // Only export visible runs, preserving the grid's tab stops and soft wraps.
+        let range = self.grid.selection.as_ref()?.to_range(&self.grid)?;
+        let mut text = String::new();
+        for line in (range.start.line.0..=range.end.line.0).map(Line) {
+            let row = &self.grid.grid()[line];
+            let mut start = if line == range.start.line {
+                range.start.column.0
+            } else {
+                0
+            };
+            let end = if line == range.end.line {
+                range.end.column.0 + 1
+            } else {
+                row.len()
+            };
+            if start > 0 && row[Column(start)].flags.contains(Flags::WIDE_CHAR_SPACER) {
+                start -= 1;
+            }
+            let end = end.min(row.line_length().0);
+            let masked = Flags::HIDDEN | Flags::LEADING_WIDE_CHAR_SPACER;
+            while start < end {
+                let flags = row[Column(start)].flags;
+                if flags.contains(Flags::LEADING_WIDE_CHAR_SPACER) {
+                    start += 1;
+                } else if flags.contains(Flags::HIDDEN) {
+                    text.push(' ');
+                    start += 1;
+                    if flags.contains(Flags::WIDE_CHAR) {
+                        text.push(' ');
+                        start += 1;
+                    }
+                } else {
+                    let first = start;
+                    while start < end && !row[Column(start)].flags.intersects(masked) {
+                        start += 1;
+                    }
+                    text.push_str(&self.grid.bounds_to_string(
+                        Point::new(line, Column(first)),
+                        Point::new(line, Column(start - 1)),
+                    ));
+                }
+            }
+            if line != range.end.line
+                && !row[self.grid.last_column()].flags.contains(Flags::WRAPLINE)
+            {
+                text.push('\n');
+            }
+        }
+        Some(text)
     }
     pub fn select_all(&mut self) {
         let first = Point::new(self.grid.topmost_line(), Column(0));
@@ -275,15 +326,43 @@ impl Screen {
         self.grid.scroll_display(Scroll::Bottom);
         self.grid.selection = None;
     }
-    /// Start a new transport on this screen without carrying over partial escape sequences.
+    /// Keep the primary buffer and its insertion point, not the old transport's VT state.
     pub fn resume_session(&mut self) {
+        if self.grid.mode().contains(TermMode::ALT_SCREEN) {
+            self.grid.swap_alt();
+        }
+        // A full terminal reset would discard scrollback. Move the grid into
+        // a fresh terminal instead, restoring only the primary cursor position.
+        let replies = Replies::default();
+        let mut fresh = Term::new(Config::default(), &self.grid, replies.clone());
+        let point = self.grid.grid().cursor.point;
+        std::mem::swap(fresh.grid_mut(), self.grid.grid_mut());
+        let buffer = fresh.grid_mut();
+        buffer.cursor = Default::default();
+        buffer.cursor.point = point;
+        buffer.saved_cursor = Default::default();
+        self.grid = fresh;
+        self.replies = replies;
         self.parser = Processor::new();
-        // Leave full-screen applications and restore ordinary shell input modes.
-        self.feed(b"\x1b[?1049l\x1b[?1l\x1b[?2004l\x1b[?25h\x1b[0m");
-        self.feed(b"\x1b[?1000;1002;1003;1005;1006l\x1b[?1007h");
         self.follow_input();
     }
-    pub fn paste(&self, text: &str) -> Vec<u8> {
+    /// Never submit a line as a side effect of pasting. Check the entire
+    /// payload before encoding it or enqueueing the first byte.
+    pub fn paste(&self, text: &str) -> Option<Vec<u8>> {
+        if !self.bracketed_paste() && text.contains(['\r', '\n']) {
+            return None;
+        }
+        Some(self.encode_paste(text))
+    }
+
+    /// Only the explicit Snippets Run action may submit pasted lines.
+    pub fn run_snippet(&self, script: &str) -> Vec<u8> {
+        let mut bytes = self.encode_paste(script.trim_end_matches(['\r', '\n']));
+        bytes.push(b'\r');
+        bytes
+    }
+
+    fn encode_paste(&self, text: &str) -> Vec<u8> {
         if self.bracketed_paste() {
             format!("\x1b[200~{}\x1b[201~", text.replace('\x1b', "")).into_bytes()
         } else {

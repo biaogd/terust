@@ -4,6 +4,8 @@
 
 ## 公开源码验收
 
+- [终端测试](apps/desktop/src/terminal/tests.rs)覆盖复制时遮盖隐藏文字，以及关闭括号粘贴时拦截带换行的输入。macOS Termius 10.4.1 实测会直接发送两行，Terust 增加了拦截提示。[回环 SSH 测试](apps/desktop/src/workspace/tests/network.rs)验证重连后保留历史并重置显示模式。
+
 - [Vim 滚轮测试](apps/desktop/tests/macos_sessions.rs)覆盖本地终端和回环 OpenSSH。参照 macOS Termius 10.4.1，在 Vim 开启鼠标上报时滚动正文，关闭上报时用方向键移动光标。
 
 - **[v0.2.2-beta.1 预览版](releases/v0.2.2-beta.1.md)**。Agents 为 Terust 扩展，macOS Termius 10.4.1 未对照此场景。使用独立 Vault 和本机 OpenSSH 验证同名任务隔离、跨主机分组、实时输出、并发审批、取消、过期和撤权。[桌面测试](apps/desktop/src/agents/approval/tests.rs)、[HTTP 会话测试](apps/desktop/tests/support/mcp_http.rs)和 [Vault v30 迁移测试](crates/vault/tests/compatibility.rs)覆盖这些流程及升级兼容性。使用前请退出应用和 MCP 客户端并备份完整 Vault。

@@ -174,6 +174,146 @@ fn ubuntu_greeting_is_detected_once_across_packets_without_writing_to_ssh(cx: &m
 }
 
 #[gpui::test]
+fn manual_and_automatic_copy_omit_concealed_terminal_text(cx: &mut TestAppContext) {
+    use gpui::{ClipboardItem, MouseButton, point, px};
+
+    cx.update(gpui_component::init);
+    cx.update(crate::menus::install);
+    let (session, _backend) = terust_session::channel();
+    let mut terminal = None;
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let view = cx.new(|cx| Terminal::new(session, "local".into(), SessionKind::Local, w, cx));
+        terminal = Some(view.clone());
+        Root::new(view, w, cx)
+    });
+    let terminal = terminal.unwrap();
+    w.update(|w, cx| {
+        terminal.update(cx, |t, cx| {
+            t.take_focus(w, cx);
+            t.receive(Event::Data(b"A\x1b[8mHID".to_vec()), w, cx);
+            t.receive(Event::Data(b"DEN\x1b[28mB".to_vec()), w, cx);
+            cx.notify();
+        });
+    });
+    w.simulate_resize(gpui::size(px(800.), px(500.)));
+    w.run_until_parked();
+    for automatic in [false, true] {
+        let [start, end] = w.update(|_, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string("initial".into()));
+            terminal.update(cx, |t, _| {
+                t.settings.right_click_to_paste = automatic;
+                [0.1, 7.9]
+                    .map(|x| t.bounds.origin + point(px(x * t.cell_width), px(t.cell_height * 0.5)))
+            })
+        });
+        w.simulate_mouse_down(start, MouseButton::Left, Default::default());
+        w.simulate_mouse_move(end, MouseButton::Left, Default::default());
+        w.simulate_mouse_up(end, MouseButton::Left, Default::default());
+        if !automatic {
+            w.dispatch_action(gpui_component::input::Copy);
+        }
+        w.run_until_parked();
+        w.update(|_, cx| {
+            assert_eq!(
+                cx.read_from_clipboard().unwrap().text().unwrap(),
+                "A      B"
+            );
+        });
+    }
+}
+
+#[gpui::test]
+fn unsafe_pastes_never_reach_the_session_or_get_replayed(cx: &mut TestAppContext) {
+    use gpui::{ClipboardItem, EntityInputHandler, MouseButton, px};
+    use terust_session::Command;
+
+    cx.update(gpui_component::init);
+    cx.update(crate::menus::install);
+    for kind in [SessionKind::Local, SessionKind::Ssh, SessionKind::Serial] {
+        let (session, backend) = terust_session::channel();
+        let mut terminal = None;
+        let (_, w) = cx.add_window_view(|w, cx| {
+            let view = cx.new(|cx| Terminal::new(session, "qa".into(), kind, w, cx));
+            terminal = Some(view.clone());
+            Root::new(view, w, cx)
+        });
+        let terminal = terminal.unwrap();
+        w.update(|w, cx| {
+            terminal.update(cx, |t, cx| {
+                t.receive(Event::Connected, w, cx);
+                t.settings.right_click_to_paste = true;
+                t.take_focus(w, cx);
+                cx.notify();
+            })
+        });
+        w.simulate_resize(gpui::size(px(740.), px(510.)));
+        w.run_until_parked();
+        let written = || {
+            std::iter::from_fn(|| backend.commands.try_recv().ok())
+                .filter_map(|c| match c {
+                    Command::Write(bytes) => Some(bytes),
+                    Command::Resize { .. } => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let viewport = w.update(|_, cx| terminal.read(cx).bounds);
+        let center = viewport.center();
+        assert!(written().is_empty());
+        for text in ["one\nsecond", "one\r\nsecond", "one\r", "one\n"] {
+            w.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.into())));
+            w.dispatch_action(gpui_component::input::Paste);
+            w.run_until_parked();
+            assert!(w.debug_bounds("terminal-input-notice").is_some());
+            w.update(|_, cx| {
+                assert_eq!(terminal.read(cx).bounds, viewport);
+                assert!(terminal.read(cx).input_notice.is_some());
+            });
+            assert!(backend.commands.try_recv().is_err());
+            w.simulate_mouse_down(center, MouseButton::Right, Default::default());
+            w.simulate_mouse_up(center, MouseButton::Right, Default::default());
+            #[cfg(target_os = "macos")]
+            w.simulate_keystrokes("cmd-v");
+            w.update(|w, cx| {
+                terminal.update(cx, |t, cx| {
+                    assert!(t.send_snippet(text, false, cx).is_err());
+                    t.replace_text_in_range(None, text, w, cx);
+                    assert!(t.focus.is_focused(w));
+                })
+            });
+            assert!(backend.commands.try_recv().is_err());
+            w.simulate_keystrokes("enter");
+            w.run_until_parked();
+            assert_eq!(written(), [b"\r".to_vec()]);
+            w.update(|_, cx| {
+                assert!(terminal.read(cx).input_notice.is_none());
+                assert_eq!(terminal.read(cx).bounds, viewport);
+            });
+        }
+        w.dispatch_action(gpui_component::input::Paste);
+        w.run_until_parked();
+        w.update(|_, cx| assert!(terminal.read(cx).input_notice.is_some()));
+        w.executor()
+            .advance_clock(std::time::Duration::from_secs(5));
+        w.run_until_parked();
+        w.update(|_, cx| assert!(terminal.read(cx).input_notice.is_none()));
+        assert!(backend.commands.try_recv().is_err());
+        w.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("single".into())));
+        w.dispatch_action(gpui_component::input::Paste);
+        w.run_until_parked();
+        assert_eq!(written(), [b"single".to_vec()]);
+        w.update(|w, cx| {
+            terminal.update(cx, |t, cx| {
+                t.receive(Event::Data(b"\x1b[?2004h".to_vec()), w, cx)
+            });
+            cx.write_to_clipboard(ClipboardItem::new_string("one\ntwo".into()));
+        });
+        w.simulate_mouse_down(center, MouseButton::Right, Default::default());
+        w.simulate_mouse_up(center, MouseButton::Right, Default::default());
+        assert_eq!(written(), [b"\x1b[200~one\ntwo\x1b[201~".to_vec()]);
+    }
+}
+
+#[gpui::test]
 fn full_input_queue_reports_a_rejected_paste_and_accepts_retry(cx: &mut TestAppContext) {
     cx.update(gpui_component::init);
     let (session, backend) = terust_session::channel();
@@ -187,9 +327,9 @@ fn full_input_queue_reports_a_rejected_paste_and_accepts_retry(cx: &mut TestAppC
     w.update(|_, cx| {
         terminal.update(cx, |t, _| {
             t.write(vec![1; 8 * 1024 * 1024 + 1]);
-            assert!(t.input_busy);
+            assert_eq!(t.input_notice, Some(super::INPUT_BUSY));
             t.write(b"retry".to_vec());
-            assert!(!t.input_busy);
+            assert!(t.input_notice.is_none());
         })
     });
     let writes: Vec<_> = std::iter::from_fn(|| backend.commands.try_recv().ok())

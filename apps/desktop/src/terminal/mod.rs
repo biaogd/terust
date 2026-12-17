@@ -30,6 +30,8 @@ use zeroize::Zeroizing;
 const OUTPUT_EVENTS_PER_FRAME: usize = 32;
 const OUTPUT_BYTES_PER_FRAME: usize = 256 * 1024;
 const RESIZE_IDLE: Duration = Duration::from_millis(300);
+const INPUT_BUSY: &str =
+    "Input was not sent. Wait for the terminal or try a smaller paste (up to 8 MiB).";
 
 #[derive(Clone, Copy)]
 pub(crate) enum SessionKind {
@@ -82,7 +84,8 @@ pub struct Terminal {
     can_save_password: bool,
     edited_target: Option<SshTarget>,
     password_save_error: Option<String>,
-    input_busy: bool,
+    input_notice: Option<&'static str>,
+    paste_notice_timer: Option<Task<()>>,
     last_password: Option<Zeroizing<String>>,
     save_password: bool,
     password_options: bool,
@@ -205,7 +208,8 @@ impl Terminal {
             can_save_password: false,
             edited_target: None,
             password_save_error: None,
-            input_busy: false,
+            input_notice: None,
+            paste_notice_timer: None,
             last_password: None,
             save_password: false,
             password_options: false,
@@ -366,7 +370,7 @@ impl Terminal {
                     objc2_app_kit::NSBeep();
                 }
                 if !reply.is_empty() && self.session.send(Command::Write(reply)).is_err() {
-                    self.input_busy = true;
+                    self.input_notice = Some(INPUT_BUSY);
                 }
             }
             Event::Connected => {
@@ -389,6 +393,7 @@ impl Terminal {
                 }
             }
             Event::Finished(exit) => {
+                self.input_notice = None;
                 self.finish_log(
                     match exit {
                         ExitReason::Failed(_) => "Failed",
@@ -612,7 +617,11 @@ impl Terminal {
     fn write(&mut self, bytes: Vec<u8>) {
         if self.is_active() {
             self.screen.follow_input();
-            self.input_busy = self.session.send(Command::Write(bytes)).is_err();
+            self.input_notice = self
+                .session
+                .send(Command::Write(bytes))
+                .is_err()
+                .then_some(INPUT_BUSY);
         }
     }
 
@@ -800,7 +809,24 @@ impl Render for Terminal {
                         )),
                 )
             })
-            .when(self.input_busy, |body| body.child(caption("Input was not sent. Wait for the terminal or try a smaller paste (up to 8 MiB).".to_owned())))
+            .when_some(self.input_notice, |body, message| {
+                // A rejected paste must not resize the PTY or redraw a full-screen program.
+                let cursor_near_top = self.screen.cursor().1 < 3;
+                body.child(
+                    caption(message)
+                        .debug_selector(|| "terminal-input-notice".into())
+                        .absolute()
+                        .left_2()
+                        .right_2()
+                        .when(cursor_near_top, |bar| bar.bottom_2())
+                        .when(!cursor_near_top, |bar| bar.top_2())
+                        .rounded_md()
+                        .px_3()
+                        .py_2()
+                        .bg(rgb(palette().warning_bg))
+                        .text_color(rgb(palette().warning)),
+                )
+            })
             .when_some(self.password_save_error.as_ref(), |body, error| {
                 body.child(
                     row()

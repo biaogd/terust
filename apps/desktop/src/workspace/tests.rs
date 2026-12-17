@@ -543,6 +543,12 @@ fn pc_shortcuts_keep_control_bytes_and_clipboard_separate(cx: &mut TestAppContex
     w.simulate_keystrokes("ctrl-shift-v");
     w.run_until_parked();
     assert_eq!(written(), b"paste test");
+    w.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("first\nsecond".into())));
+    w.simulate_keystrokes("ctrl-shift-v");
+    w.run_until_parked();
+    assert!(written().is_empty());
+    assert!(w.debug_bounds("terminal-input-notice").is_some());
+    w.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string("paste test".into())));
     w.simulate_keystrokes("ctrl-shift-f");
     w.run_until_parked();
     w.update(|w, cx| assert!(t.read(cx).search.focus_handle(cx).is_focused(w)));

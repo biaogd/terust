@@ -120,6 +120,10 @@ fn ssh_outage_and_path_switch_keep_one_tab_and_never_replay_input(cx: &mut TestA
     w.run_until_parked();
     assert_eq!(current(w), first);
 
+    // The loopback fixture echoes bytes. Interrupt a full-screen program
+    // with a non-default charset and a restricted scroll region.
+    w.simulate_input("primary-saved\x1b[E\x1b(0\x1b[?1049h\x1b[?7l\x1b[1;2r\x1b[?2004hALT");
+    wait_for(w, |w| w.update(|_, cx| first.read(cx).contains_text("ALT")));
     pause.send(()).unwrap();
     runtime.block_on(wait).unwrap();
     paths.send_replace(Path::Unavailable);
@@ -144,6 +148,8 @@ fn ssh_outage_and_path_switch_keep_one_tab_and_never_replay_input(cx: &mut TestA
     });
     w.update(|_, cx| {
         assert!(!second.read(cx).contains_text("never-replay"));
+        assert!(second.read(cx).contains_text("primary-saved"));
+        assert!(!second.read(cx).contains_text("ALT"));
         assert!(second.read(cx).contains_text("PASSWORD_AUTH_READY"));
     });
 
