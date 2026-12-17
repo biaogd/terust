@@ -30,16 +30,23 @@ fn mcp_starts_disabled_adds_unprivileged_clients_and_confirms_revocation(cx: &mu
     let mut main = VisualTestContext::from_window(window.into(), cx);
     main.simulate_resize(size(px(1280.), px(800.)));
     main.run_until_parked();
-    click(&mut main, "vault-activity");
+    let vault_rows =
+        ["all-hosts", "keychain", "port-forwarding"].map(|id| main.debug_bounds(id).expect(id));
+    click(&mut main, "agents-tab");
+    let agent_rows = ["agents-overview", "agents-activity", "agents-access"]
+        .map(|id| main.debug_bounds(id).expect(id));
+    assert_eq!(agent_rows, vault_rows);
     assert!(main.debug_bounds("agent-activity").is_some());
+    click(&mut main, "vault-tab");
     click(&mut main, "vault-logs");
     assert!(main.debug_bounds("logs-empty").is_some());
-    click(&mut main, "vault-activity");
+    click(&mut main, "agents-tab");
+    click(&mut main, "agents-settings");
     let settings = main.update(|_, cx| Workspace::settings_window(workspace.unwrap(), cx).unwrap());
     let mut panel = VisualTestContext::from_window(settings, cx);
     panel.simulate_resize(size(px(1100.), px(1080.)));
     panel.run_until_parked();
-    click(&mut panel, "MCP");
+    assert!(panel.debug_bounds("mcp-advanced").is_some());
     assert!(!vault.mcp_enabled().unwrap());
     click(&mut panel, "mcp-advanced");
     assert!(panel.debug_bounds("mcp-template").is_some());
@@ -917,9 +924,12 @@ fn opening_sftp_keeps_the_current_terminal_open(cx: &mut TestAppContext) {
     };
     click("terminal");
     click("sftp-tab");
+    click("agents-tab");
+    click("agents-activity");
+    click("sftp-tab");
     w.update(|_, cx| {
         let view = workspace.read(cx);
-        assert!(view.sftp_visible && view.active.is_some());
+        assert!(view.pinned == Some(super::Pinned::Sftp) && view.active.is_some());
         assert_eq!(view.tabs.len(), 1);
     });
     w.simulate_keystrokes(native_key("cmd-w", "ctrl-shift-w"));
@@ -1269,7 +1279,7 @@ fn sftp_file_actions_handle_copy_conflicts_and_tab_switches(cx: &mut TestAppCont
     click(w, "sftp-upload");
     click(w, "session-tab-0");
     w.update(|_, cx| {
-        assert!(!workspace.read(cx).sftp_visible);
+        assert!(workspace.read(cx).pinned.is_none());
         assert_eq!(workspace.read(cx).sftp.as_ref(), Some(&browser));
     });
     verify_file(w, &remote.join(file));

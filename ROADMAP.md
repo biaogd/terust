@@ -4,6 +4,8 @@
 
 ## 公开源码验收
 
+- **[v0.2.2-beta.1 预览版](releases/v0.2.2-beta.1.md)**。Agents 为 Terust 扩展，macOS Termius 10.4.1 未对照此场景。使用独立 Vault 和本机 OpenSSH 验证同名任务隔离、跨主机分组、实时输出、并发审批、取消、过期和撤权。[桌面测试](apps/desktop/src/agents/approval/tests.rs)、[HTTP 会话测试](apps/desktop/tests/support/mcp_http.rs)和 [Vault v30 迁移测试](crates/vault/tests/compatibility.rs)覆盖这些流程及升级兼容性。使用前请退出应用和 MCP 客户端并备份完整 Vault。
+
 - **v0.2.1**。[SSH 协商测试](apps/desktop/tests/support/ssh_algorithms.rs)覆盖指纹验证、认证、终端输出、命令执行与 SFTP 换钥。在 macOS 回环 OpenSSH 10.3p1 上逐项验证 12 个密钥交换名称搭配 AES-128-GCM。macOS Termius 10.4.1 的 Quick Connect 握手通告了新增 11 项中的 9 项，另两个 SNTRUP761/X25519 名称用于兼容 OpenSSH。
 
 - **v0.2.0**。[三平台检查](https://github.com/biaogd/terust/actions/runs/49825583419)覆盖 [MCP 会话隔离](crates/automation/src/engine/tests.rs)、[本机 HTTP](apps/desktop/tests/support/mcp_http.rs)、[配置切换](crates/mcp/src/config/transport.rs)和旧 Vault 升级。stdio 保持默认，HTTP 需要手动启用。MCP 是 Terust 扩展，macOS Termius 10.4.1 未对照该场景。

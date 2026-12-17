@@ -55,7 +55,7 @@ fn activity_details_open_with_or_without_output_and_clear_immediately(cx: &mut T
     cx.update(|cx| preferences::install(v.clone(), cx));
     let mut view = None;
     let win = cx.add_window(|w, cx| {
-        let page = cx.new(|cx| ActivityPage::new(v.clone(), cx));
+        let page = cx.new(|cx| ActivityPage::new(v.clone(), w, cx));
         view = Some(page.clone());
         Root::new(page, w, cx)
     });
@@ -90,6 +90,8 @@ fn activity_details_open_with_or_without_output_and_clear_immediately(cx: &mut T
                 .contains("may still be running")
         );
     });
+    click(&mut ui, "agents-activity");
+    click(&mut ui, "saved-task-1");
     click(&mut ui, "activity-row-1");
     assert!(ui.debug_bounds("activity-reason").is_some());
     assert!(ui.debug_bounds("activity-error-1").unwrap().size.height > px(0.));
@@ -98,11 +100,22 @@ fn activity_details_open_with_or_without_output_and_clear_immediately(cx: &mut T
     ui.simulate_keystrokes("escape");
     ui.run_until_parked();
     ui.update(|_, cx| assert!(view.read(cx).detail.is_none()));
+    click(&mut ui, "saved-task-2");
     click(&mut ui, "activity-row-2");
     assert!(ui.debug_bounds("activity-exit-code-2").unwrap().size.height > px(0.));
     assert!(ui.debug_bounds("activity-error-2").is_none());
     let bounds = ui.debug_bounds("activity-transcript").unwrap();
     assert!(bounds.size.height > px(80.));
+    for (width, height, expected) in [(740., 510., 340.), (915., 700., 366.), (1440., 900., 420.)] {
+        ui.simulate_resize(size(px(width), px(height)));
+        ui.run_until_parked();
+        let drawer = ui.debug_bounds("activity-drawer").unwrap();
+        assert_eq!(drawer.size.width, px(expected));
+        assert_eq!(drawer.right(), px(width));
+        let output = ui.debug_bounds("activity-transcript").unwrap();
+        assert!(output.left() >= drawer.left() && output.right() <= drawer.right());
+        assert!(output.size.height > px(80.));
+    }
     ui.update(|_, cx| {
         let detail = view.read(cx).detail.as_ref().unwrap();
         let Transcript::Recorded(info, text) = &detail.transcript else {
@@ -112,6 +125,7 @@ fn activity_details_open_with_or_without_output_and_clear_immediately(cx: &mut T
         assert_eq!(text.read(cx).value(), "$ echo test\ntest");
     });
     click(&mut ui, "activity-back");
+    click(&mut ui, "saved-task-3");
     click(&mut ui, "activity-row-3");
     assert!(ui.debug_bounds("activity-exit-code-3").is_none());
     ui.update(|_, cx| {

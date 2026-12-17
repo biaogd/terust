@@ -107,6 +107,9 @@ async fn http_requires_explicit_enablement_and_binds_all_methods_to_one_session(
     let mut one = Http::new(port, &vault.mcp_token(&a)?)?;
     let mut two = Http::new(port, &vault.mcp_token(&b)?)?;
     assert_eq!(one.client.post(&one.url).send().await?.status(), 401);
+    let unknown = Http::new(port, "unregistered-client")?;
+    assert_eq!(unknown.post().send().await?.status(), 401);
+    assert!(monitor.reports().is_empty());
     assert_eq!(
         one.post()
             .header("Origin", "https://example.invalid")
@@ -210,7 +213,7 @@ async fn http_three_sessions_share_approvals_but_never_tasks_or_outputs() -> Res
     vault.trust(&profile.target.endpoint, &pin)?;
     vault.enable_mcp(true)?;
     vault.enable_mcp_http(true)?;
-    let a = vault.add_mcp_client("Codex")?;
+    let a = vault.add_mcp_client("巡检助手·华东")?;
     let b = vault.add_mcp_client("Claude Code")?;
     for (client, access) in [(&a, Access::Ask), (&b, Access::Full)] {
         vault.grant_mcp(
@@ -240,7 +243,16 @@ async fn http_three_sessions_share_approvals_but_never_tasks_or_outputs() -> Res
                 .iter()
                 .filter_map(|(peer, r)| {
                     let j = r.jobs.iter().find(|j| j.approval.is_some())?;
+                    assert!(r.http);
+                    assert_eq!(
+                        j.task.as_ref().and_then(|t| t.name.as_deref()),
+                        Some("Shared name")
+                    );
+                    assert!(j.command.is_none());
                     assert_eq!(r.client, a.id);
+                    // HTTP initialization identifies both sessions as "test".
+                    // The approval must identify the locally registered client.
+                    assert_eq!(r.label, a.label);
                     Some((*peer, j.id, j.approval.as_ref().unwrap().contains("first")))
                 })
                 .collect();
@@ -261,9 +273,9 @@ async fn http_three_sessions_share_approvals_but_never_tasks_or_outputs() -> Res
         }
     };
     let (x, y, z, done) = tokio::join!(
-        first.tool("exec", json!({"host_id":id,"command":"printf first"})),
-        second.tool("exec", json!({"host_id":id,"command":"printf second"})),
-        third.tool("exec", json!({"host_id":id,"command":"printf third"})),
+        first.tool("exec", json!({"host_id":id,"command":"printf first","task_name":"Shared name","task_group_id":"release"})),
+        second.tool("exec", json!({"host_id":id,"command":"printf second","task_name":"Shared name","task_group_id":"release"})),
+        third.tool("exec", json!({"host_id":id,"command":"printf third","task_name":"Shared name","task_group_id":"release"})),
         timeout(Duration::from_secs(6), approve)
     );
     done?;
@@ -271,6 +283,33 @@ async fn http_three_sessions_share_approvals_but_never_tasks_or_outputs() -> Res
     assert_eq!(x["stdout"], "first");
     assert_eq!(y["error"], "approval_denied");
     assert_eq!(z["stdout"], "third");
+    let rows = vault.recent_activity()?;
+    let groups: std::collections::BTreeSet<_> =
+        rows.iter().filter_map(|a| a.task.as_ref()?.group).collect();
+    assert_eq!(
+        groups.len(),
+        3,
+        "IDs must be scoped to each authenticated session"
+    );
+    assert!(rows.iter().all(|a| a.command.is_none()));
+    let previous = rows
+        .iter()
+        .find(|r| r.client == b.id)
+        .unwrap()
+        .task
+        .as_ref()
+        .unwrap();
+    let again = third
+        .tool(
+            "exec",
+            json!({"host_id":id,"command":"printf next","task_group_id":"release"}),
+        )
+        .await?;
+    let latest = vault.recent_activity()?.remove(0).task.unwrap();
+    assert_eq!(again["stdout"], "next");
+    assert_eq!(previous.group, latest.group);
+    assert_eq!(latest.name.as_deref(), Some("Shared name"));
+    assert_ne!(previous.job, latest.job);
     for peer in [&mut second, &mut third] {
         let result = peer
             .tool("get_task", json!({"task_id":x["task_id"]}))

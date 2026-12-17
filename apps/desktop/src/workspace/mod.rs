@@ -28,6 +28,12 @@ pub(super) enum SidePanel {
     Appearance,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pinned {
+    Sftp,
+    Agents,
+}
+
 /// Owns navigation and session lifetimes. The hosts feature emits connection requests.
 pub(crate) struct Workspace {
     approvals: Entity<crate::agents::approval::Overlay>,
@@ -41,7 +47,8 @@ pub(crate) struct Workspace {
     session_page_focus: FocusHandle,
     sftp: Option<Entity<sftp::FileBrowser>>,
     sftp_state: sftp::FileBrowserState,
-    sftp_visible: bool,
+    pinned: Option<Pinned>,
+    agents: Option<Entity<crate::agents::ActivityPage>>,
     splits: HashMap<EntityId, split::Split>,
     session_sources: HashMap<EntityId, SavedSession>,
     layout_vault: Option<Vault>,
@@ -69,7 +76,7 @@ impl Workspace {
     // A connected session owns the frame around its terminal. Connection
     // forms, Vaults and SFTP still use the application's appearance.
     fn session_colors(&self, cx: &App) -> (&'static crate::theme::Palette, u32) {
-        if !self.sftp_visible
+        if self.pinned.is_none()
             && let Some(active) = &self.active
             && active.read(cx).is_active()
         {
@@ -106,7 +113,11 @@ impl Workspace {
         }
         if self.new_tab_visible() {
             self.show_palette(false, w, cx);
-        } else if self.sftp_visible {
+        } else if self.pinned == Some(Pinned::Agents) {
+            if let Some(page) = &self.agents {
+                page.update(cx, |page, cx| page.search(w, cx));
+            }
+        } else if self.pinned == Some(Pinned::Sftp) {
             if let Some(page) = &self.sftp {
                 page.read(cx).focus_filter(w, cx);
             }
@@ -190,7 +201,7 @@ impl Workspace {
             w,
             |workspace, library, action: &UseSnippet, w, cx| {
                 let Some(terminal) = workspace.active.as_ref().filter(|_| {
-                    workspace.side_panel == Some(SidePanel::Snippets) && !workspace.sftp_visible
+                    workspace.side_panel == Some(SidePanel::Snippets) && workspace.pinned.is_none()
                 }) else {
                     return;
                 };
@@ -231,7 +242,11 @@ impl Workspace {
         .detach();
         cx.subscribe_in(&hosts, w, |this, _, request: &OpenFiles, w, cx| {
             this.show_sftp(w, cx);
-            if let Some(page) = this.sftp.as_ref().filter(|_| this.sftp_visible) {
+            if let Some(page) = this
+                .sftp
+                .as_ref()
+                .filter(|_| this.pinned == Some(Pinned::Sftp))
+            {
                 page.update(cx, |page, cx| page.connect(request.0, w, cx));
             }
         })
@@ -258,7 +273,8 @@ impl Workspace {
             session_page_focus: cx.focus_handle(),
             sftp: None,
             sftp_state: sftp::FileBrowserState::default(),
-            sftp_visible: false,
+            pinned: None,
+            agents: None,
             splits: HashMap::new(),
             session_sources: HashMap::new(),
             layout_vault: None,
@@ -574,7 +590,7 @@ impl Workspace {
         }
         self.dismiss_palette(window, cx);
         self.launcher.active = None;
-        self.sftp_visible = false;
+        self.pinned = None;
         if let Some(page) = &self.sftp {
             page.update(cx, |page, _| page.hide());
         }
@@ -591,6 +607,39 @@ impl Workspace {
             self.font_menu_open = false;
         }
         self.persist_active_split(cx);
+        cx.notify();
+    }
+
+    fn show_agents(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.close_session_editor(w, cx) {
+            return;
+        }
+        self.dismiss_palette(w, cx);
+        if let Some(page) = &self.sftp {
+            page.update(cx, |page, _| page.hide());
+        }
+        if let Some(page) = &self.agents {
+            page.update(cx, |p, cx| p.refresh_data(cx));
+        }
+        let page = self.agents.get_or_insert_with(|| {
+            let vault = self.hosts.read(cx).vault();
+            let page = cx.new(|cx| crate::agents::ActivityPage::new(vault, w, cx));
+            cx.subscribe(&page, |_, page, _: &crate::agents::Manage, cx| {
+                let owner = cx.entity();
+                cx.defer(move |cx| {
+                    if let Err(error) = Self::mcp_settings_window(owner, cx) {
+                        page.update(cx, |s, cx| {
+                            s.error = Some(error.to_string());
+                            cx.notify()
+                        });
+                    }
+                });
+            })
+            .detach();
+            page
+        });
+        page.read(cx).take_focus(w);
+        self.pinned = Some(Pinned::Agents);
         cx.notify();
     }
 
@@ -611,7 +660,7 @@ impl Workspace {
             })
         });
         page.update(cx, |page, cx| page.take_focus(w, cx));
-        self.sftp_visible = true;
+        self.pinned = Some(Pinned::Sftp);
         cx.notify();
     }
 
@@ -640,7 +689,7 @@ impl Workspace {
                 page.slot -= 1;
             }
         }
-        if is_active && self.sftp_visible {
+        if is_active && self.pinned.is_some() {
             self.active = partner.and_then(|id| self.tab_view(id));
             cx.notify();
             return;
@@ -660,16 +709,22 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = match (&self.sftp, &self.active) {
-            (Some(view), _) if self.sftp_visible => view.clone().into_any_element(),
+            _ if self.pinned == Some(Pinned::Agents) => {
+                self.agents.as_ref().unwrap().clone().into_any_element()
+            }
+            (Some(view), _) if self.pinned == Some(Pinned::Sftp) => view.clone().into_any_element(),
             _ if self.new_tab_visible() => self.new_tab_page(w, cx).into_any_element(),
             (_, Some(view)) => self
                 .split_view(view, w, cx)
                 .unwrap_or_else(|| view.clone().into_any_element()),
             _ => self.hosts.clone().into_any_element(),
         };
-        let show_side = self.active.is_some() && !self.sftp_visible && self.editing_host.is_none();
+        let show_side =
+            self.active.is_some() && self.pinned.is_none() && self.editing_host.is_none();
         menus::terminal_visible(show_side, w, cx);
-        let label = if self.sftp_visible {
+        let label = if self.pinned == Some(Pinned::Agents) {
+            "Agents"
+        } else if self.pinned == Some(Pinned::Sftp) {
             "SFTP"
         } else if self.new_tab_visible() {
             "New Tab"
@@ -722,7 +777,7 @@ impl Render for Workspace {
                     cx.stop_propagation();
                     return;
                 }
-                if !workspace.sftp_visible
+                if workspace.pinned.is_none()
                     && workspace.editing_host.is_none()
                     && let Some(active) = &workspace.active
                     && active.read(cx).is_active()

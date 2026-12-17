@@ -2,7 +2,7 @@ use super::{HostsPage, OpenSession, style::*};
 use crate::theme::palette;
 use crate::{
     icons::icon,
-    ui::{col, row},
+    ui::{col, row, sidebar, sidebar_item},
 };
 use gpui::{prelude::*, *};
 use gpui_component::input::Input;
@@ -38,14 +38,7 @@ fn connection_summary(ssh_user: &str, telnet_user: Option<&str>, tags: &[String]
 
 impl HostsPage {
     pub(super) fn sidebar(&self, cx: &mut Context<Self>) -> Div {
-        let mut side = col()
-            .w(px(NAV_WIDTH))
-            .flex_shrink_0()
-            .p(px(10.))
-            .gap(px(8.))
-            .bg(rgb(palette().surface))
-            .border_r_1()
-            .border_color(rgb(palette().line));
+        let mut side = sidebar();
         for (glyph, label) in [
             ("server", "Hosts"),
             ("key", "Keychain"),
@@ -53,15 +46,8 @@ impl HostsPage {
             ("braces", "Snippets"),
             ("fingerprint", "Known Hosts"),
             ("log-time", "Logs"),
-            ("bolt", "Agent Activity"),
         ] {
-            let item = row()
-                .gap_3()
-                .px_3()
-                .h(px(36.))
-                .rounded(px(10.))
-                .child(icon(glyph, 16., palette().ink))
-                .child(label);
+            let item = sidebar_item(glyph, label);
             side = match label {
                 "Hosts" => side.child(
                     item.id("all-hosts")
@@ -69,7 +55,6 @@ impl HostsPage {
                         .when(
                             self.known_hosts.is_none()
                                 && self.logs.is_none()
-                                && self.activity.is_none()
                                 && !self.keychain_open
                                 && !self.forwarding_open
                                 && !self.snippets_open,
@@ -91,13 +76,6 @@ impl HostsPage {
                         .when(self.forwarding_open, |s| s.bg(rgb(palette().selected)))
                         .cursor_pointer()
                         .on_click(cx.listener(|s, _, w, cx| s.show_forwarding(w, cx))),
-                ),
-                "Agent Activity" => side.child(
-                    item.id("vault-activity")
-                        .debug_selector(|| "vault-activity".into())
-                        .cursor_pointer()
-                        .when(self.activity.is_some(), |s| s.bg(rgb(palette().selected)))
-                        .on_click(cx.listener(|s, _, w, cx| s.show_activity(w, cx))),
                 ),
                 "Logs" => side.child(
                     item.id("vault-logs")
@@ -149,7 +127,6 @@ impl HostsPage {
         }
         self.known_hosts = None;
         self.logs = None;
-        self.activity = None;
         self.keychain_open = false;
         self.forwarding_open = false;
         self.snippets_open = false;

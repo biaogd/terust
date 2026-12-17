@@ -85,7 +85,6 @@ pub(crate) struct HostsPage {
     known_hosts: Option<Vec<KnownHost>>,
     known: known_hosts::ViewState,
     logs: Option<Entity<logs::LogsPage>>,
-    activity: Option<Entity<crate::agents::ActivityPage>>,
     pub(crate) results_focus: FocusHandle,
     card_focus: FocusHandle,
     group: Option<String>,
@@ -192,7 +191,6 @@ impl HostsPage {
             known_hosts: None,
             known: Default::default(),
             logs: None,
-            activity: None,
             results_focus,
             card_focus: cx.focus_handle().tab_stop(true),
             group: None,
@@ -564,9 +562,7 @@ impl HostsPage {
     }
 
     pub(crate) fn page_title(&self) -> &'static str {
-        if self.activity.is_some() {
-            "Agent Activity"
-        } else if self.logs.is_some() {
+        if self.logs.is_some() {
             "Logs"
         } else if self.known_hosts.is_some() {
             "Known Hosts"
@@ -582,8 +578,7 @@ impl HostsPage {
     }
 
     pub(crate) fn focus_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.activity.is_some()
-            || self.logs.is_some()
+        if self.logs.is_some()
             || self.menu.is_some()
             || self.dialog.is_some()
             || self.host_import.is_some()
@@ -733,11 +728,7 @@ impl Render for HostsPage {
             .text_size(px(14.))
             .relative()
             .capture_key_down(cx.listener(|page, e: &KeyDownEvent, w, cx| {
-                if page.activity.is_some()
-                    || page.logs.is_some()
-                    || page.menu.is_some()
-                    || page.dialog.is_some()
-                {
+                if page.logs.is_some() || page.menu.is_some() || page.dialog.is_some() {
                     return;
                 }
                 let key = &e.keystroke;
@@ -778,9 +769,7 @@ impl Render for HostsPage {
             }))
             .child(self.sidebar(cx))
             .map(|body| {
-                if let Some(activity) = &self.activity {
-                    body.child(activity.clone())
-                } else if let Some(logs) = &self.logs {
+                if let Some(logs) = &self.logs {
                     body.child(logs.clone())
                 } else if let Some(snippets) = self.snippets.as_ref().filter(|_| self.snippets_open)
                 {

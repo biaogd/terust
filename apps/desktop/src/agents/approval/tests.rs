@@ -13,9 +13,12 @@ fn report(peer: u64, task: u64) -> (u64, Report) {
     (
         peer,
         Report {
+            http: false,
             client: 1,
             label: "Agent".into(),
             jobs: vec![Activity {
+                task: None,
+                command: None,
                 id: task,
                 host: 1,
                 label: "Test".into(),
@@ -111,6 +114,112 @@ fn publish(ui: &mut VisualTestContext, reports: Vec<(u64, Report)>) {
         });
     });
     ui.run_until_parked();
+}
+
+#[gpui::test]
+fn agents_tab_keeps_short_steps_across_hosts_and_deduplicates_finish(cx: &mut TestAppContext) {
+    use terust_vault::mcp::{Record, TaskContext};
+    let v = Vault::open(Path::new(":memory:")).unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (_, mut ui) = workspace(cx, &v, &rt, &dir.path().join("test"));
+    let context = |job, group| TaskContext {
+        group,
+        name: Some("Deployment".into()),
+        job,
+        started_ms: 1000 + job as i64,
+    };
+    let record = |job, host, group, outcome| {
+        v.mcp_record_task(
+            Record {
+                host_label: if host == 1 { "Build" } else { "Web" },
+                client: 1,
+                host,
+                grant_id: host,
+                operation: "exec",
+                outcome,
+                error: None,
+                exit_code: None,
+                duration: 1,
+                output: None,
+            },
+            Some(&context(job, group)),
+        )
+        .unwrap();
+    };
+    let group = Some([4; 32]);
+    record(1, 1, group, "success");
+    record(3, 1, None, "success");
+    record(4, 1, None, "success");
+    let mut live = report(1, 2);
+    let j = &mut live.1.jobs[0];
+    j.task = Some(context(2, group));
+    j.duration = 1;
+    j.host = 2;
+    j.label = "Web".into();
+    j.approval = None;
+    j.status = "running".into();
+    publish(&mut ui, vec![live.clone()]);
+    click(&mut ui, "agents-tab");
+    assert!(
+        ui.debug_bounds("agents-running").unwrap().top()
+            < ui.debug_bounds("agents-attention").unwrap().top()
+    );
+    click(&mut ui, "saved-task-1");
+    assert!(ui.debug_bounds("activity-row-1").is_some());
+    click(&mut ui, "recent-agent-host-2");
+    assert!(ui.debug_bounds("activity-row-1").is_some());
+    assert!(ui.debug_bounds("saved-task-3").is_none());
+    record(2, 2, group, "unknown");
+    ui.update(|_, cx| cx.set_global(preferences::LogsChanged));
+    ui.run_until_parked();
+    let history = v.recent_activity().unwrap();
+    let reports = [live.clone()];
+    let tasks = agents::groups::collect(&history, &reports);
+    assert_eq!(tasks.len(), 3);
+    let task = tasks.iter().find(|g| g.hosts.len() == 2).unwrap();
+    assert_eq!(task.steps.len(), 2);
+    assert!(task.attention() && !task.live());
+    assert_eq!(task.title(), "Deployment");
+    assert!(task.matches(Some(2), "build", "Agent"));
+    live.1.client = 2;
+    assert_eq!(agents::groups::collect(&history, &[live]).len(), 4);
+    publish(&mut ui, vec![]);
+    click(&mut ui, "agents-overview");
+    // The fourth audit records job #2. The drawer is keyed by audit, not job.
+    click(&mut ui, "activity-row-4");
+    assert!(ui.debug_bounds("activity-detail").is_some());
+    click(&mut ui, "activity-back");
+    click(&mut ui, "review-issues");
+    assert!(ui.debug_bounds("saved-task-1").is_some());
+    assert!(ui.debug_bounds("saved-task-3").is_none());
+    click(&mut ui, "clear-agent-filters");
+    assert!(ui.debug_bounds("saved-task-3").is_some());
+    assert!(ui.debug_bounds("saved-task-2").is_some());
+    ui.simulate_resize(size(px(740.), px(510.)));
+    ui.run_until_parked();
+    let header = ui.debug_bounds("clear-agent-filters").unwrap();
+    let position = ui.debug_bounds("agent-activity").unwrap().center();
+    ui.simulate_event(gpui::ScrollWheelEvent {
+        position,
+        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-600.))),
+        ..Default::default()
+    });
+    ui.run_until_parked();
+    assert!(ui.debug_bounds("clear-agent-filters").unwrap().top() < header.top());
+    ui.simulate_keystrokes("secondary-f");
+    ui.run_until_parked();
+    assert_eq!(ui.debug_bounds("clear-agent-filters").unwrap(), header);
+    ui.simulate_input("no-such-task");
+    ui.run_until_parked();
+    assert!(ui.debug_bounds("activity-matches-0-0").is_some());
+    click(&mut ui, "clear-agent-filters");
+    ui.simulate_keystrokes("secondary-f");
+    ui.run_until_parked();
+    ui.simulate_input("Web");
+    ui.run_until_parked();
+    assert!(ui.debug_bounds("activity-matches-1-2").is_some());
+    assert!(ui.debug_bounds("activity-row-1").is_some());
 }
 
 #[gpui::test]

@@ -354,7 +354,7 @@ impl Workspace {
             .iter()
             .any(|context| context.contains("Input"));
         let terminal = self.active.is_some()
-            && !self.sftp_visible
+            && self.pinned.is_none()
             && self.editing_host.is_none()
             && !self.new_tab_visible();
         let primary = if prefs.profile == Profile::Pc {
@@ -399,8 +399,9 @@ impl Workspace {
             "copy" | "paste" | "select" => {
                 terminal && !input && self.active.as_ref().is_some_and(|t| t.read(cx).is_active())
             }
-            "side" | "find" => terminal,
-            "close" => terminal || self.sftp_visible || self.new_tab_visible(),
+            "side" => terminal,
+            "find" => terminal || self.pinned == Some(crate::workspace::Pinned::Agents),
+            "close" => terminal || self.pinned.is_some() || self.new_tab_visible(),
             _ => true,
         };
         let Some(&(id, ..)) = KEYS
@@ -453,8 +454,10 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.sftp_visible {
-            if let Some(page) = self.sftp.take() {
+        if let Some(tab) = self.pinned {
+            if tab == crate::workspace::Pinned::Sftp
+                && let Some(page) = self.sftp.take()
+            {
                 self.sftp_state = page.read(cx).state();
             }
             if let Some(id) = self.launcher.active {
@@ -478,10 +481,14 @@ impl Workspace {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let tabs: Vec<_> = [launcher::Tab::Vaults, launcher::Tab::Sftp]
-            .into_iter()
-            .chain(self.visible_tabs())
-            .collect();
+        let tabs: Vec<_> = [
+            launcher::Tab::Vaults,
+            launcher::Tab::Sftp,
+            launcher::Tab::Agents,
+        ]
+        .into_iter()
+        .chain(self.visible_tabs())
+        .collect();
         let count = tabs.len();
         let active = self.current_tab();
         let current = tabs

@@ -674,7 +674,27 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
         true
     );
     vault.save_desktop_preferences(r#"{"session_logs":true}"#)?;
-    let recorded_result = agent.tool("exec", run).await?;
+    let meta =
+        json!({"threadId":"isolated-thread","x-codex-turn-metadata":{"turn_id":"isolated-turn"}});
+    agent
+        .request(
+            "tools/call",
+            json!({"name":"list_hosts","arguments":{"task_name":"Check deployment"},"_meta":meta}),
+        )
+        .await?;
+    let recorded_result = agent
+        .request(
+            "tools/call",
+            json!({"name":"exec","arguments":run,"_meta":meta}),
+        )
+        .await?["structuredContent"]
+        .clone();
+    let latest = vault.recent_activity()?.remove(0);
+    let context = latest.task.context("missing task context")?;
+    assert!(context.group.is_some());
+    assert_eq!(context.name.as_deref(), Some("Check deployment"));
+    assert_eq!(Some(context.job), recorded_result["task_id"].as_u64());
+    assert_eq!(latest.command.as_deref(), run["command"].as_str());
     assert_eq!(recorded_result["stdout"], "hello");
     agent.check_result(&vault, &recorded_result).await?;
     let logs = agent.tool("list_logs", json!({"host_id":id})).await?;

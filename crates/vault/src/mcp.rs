@@ -87,8 +87,21 @@ impl PartialEq for Grant {
     }
 }
 impl Eq for Grant {}
+/// Local correlation only. The grouping key is scoped to the MCP session.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TaskContext {
+    pub group: Option<[u8; 32]>,
+    pub name: Option<String>,
+    pub job: u64,
+    pub started_ms: i64,
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Audit {
+    #[serde(skip)]
+    pub task: Option<TaskContext>,
+    #[serde(skip)]
+    pub command: Option<String>,
     #[serde(skip)]
     pub host_label: Option<String>,
     pub id: i64,
@@ -563,6 +576,9 @@ impl Vault {
         logging(&*self.db()?)
     }
     pub fn mcp_record(&self, record: Record<'_>) -> Result<()> {
+        self.mcp_record_task(record, None)
+    }
+    pub fn mcp_record_task(&self, record: Record<'_>, task: Option<&TaskContext>) -> Result<()> {
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut log = None;
@@ -579,6 +595,20 @@ impl Vault {
                 "UPDATE session_logs SET transcript=? WHERE id=?",
                 params![data, id],
             )?;
+            if matches!(record.operation, "exec" | "run_snippet")
+                && let Some(command) = body.strip_prefix("$ ").and_then(|s| s.lines().next())
+            {
+                let preview: String = command.chars().take(200).collect();
+                let sealed = self.encryption.seal_secret(
+                    &tx,
+                    &preview,
+                    domain(id, "command-preview").as_bytes(),
+                )?;
+                tx.execute(
+                    "INSERT INTO mcp_command_previews(log,sealed) VALUES(?,?)",
+                    params![id, sealed],
+                )?;
+            }
             self.prune_mcp_logs(&tx)?;
             log = Some(id);
         }
@@ -598,6 +628,17 @@ impl Vault {
             ],
         )?;
         let id = tx.last_insert_rowid();
+        if let Some(task) = task {
+            let data = self.encryption.seal_secret(
+                &tx,
+                &serde_json::to_string(task)?,
+                domain(id, "audit-task").as_bytes(),
+            )?;
+            tx.execute(
+                "INSERT INTO mcp_audit_tasks(audit,sealed) VALUES(?,?)",
+                params![id, data],
+            )?;
+        }
         let sealed = self.encryption.seal_secret(
             &tx,
             record.host_label,
@@ -624,8 +665,10 @@ impl Vault {
         let mut q=db.prepare("SELECT a.id,a.created,a.client,a.host,a.operation,a.outcome,a.duration,a.log,a.grant_id,
             CASE WHEN ?3 THEN a.source_label END,
             CASE WHEN ?3 AND a.source_label IS NULL THEN (SELECT metadata FROM session_logs WHERE id=a.log AND kind='MCP') END,
-            a.error,a.exit_code
-            FROM mcp_audit a WHERE ?1 IS NULL OR a.grant_id=?1 ORDER BY a.id DESC LIMIT ?2")?;
+            a.error,a.exit_code, CASE WHEN ?3 THEN t.sealed END, CASE WHEN ?3 THEN c.sealed END
+            FROM mcp_audit a LEFT JOIN mcp_audit_tasks t ON t.audit=a.id
+            LEFT JOIN mcp_command_previews c ON c.log=a.log
+            WHERE ?1 IS NULL OR a.grant_id=?1 ORDER BY a.id DESC LIMIT ?2")?;
         let mut rows = q.query(params![grant, limit as i64, labels])?;
         let mut key = None;
         let mut result = Vec::new();
@@ -649,7 +692,22 @@ impl Vault {
                 }
                 _ => None,
             };
+            let decrypt = |index: usize, id: i64, purpose: &str| {
+                let data = r.get::<_, Option<Vec<u8>>>(index).ok()??;
+                KeyStorage::decrypt(
+                    key.as_ref()?.as_ref().ok()?,
+                    data,
+                    domain(id, purpose).as_bytes(),
+                )
+                .ok()
+            };
             result.push(Audit {
+                task: decrypt(13, r.get(0)?, "audit-task")
+                    .and_then(|s| serde_json::from_str(&s).ok()),
+                command: r
+                    .get::<_, Option<i64>>(7)?
+                    .and_then(|id| decrypt(14, id, "command-preview"))
+                    .map(|s| s.to_string()),
                 host_label,
                 id: r.get(0)?,
                 created: r.get(1)?,

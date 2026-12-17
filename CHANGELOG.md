@@ -1,5 +1,13 @@
 [Terust](README.md) · [简体中文](#中文版)
 
+# Terust 0.2.2-beta.1 · Agents preview · 2026-12-17
+
+**Preview for testing.** Back up the entire vault directory and keep access to your system keychain before opening this build. Quit Terust and all MCP clients first. Desktop, MCP and CLI can each migrate the vault to v30. To return to v0.2.1 or earlier, restore the pre-upgrade backup.
+
+- Open **Agents** beside SFTP to see connected clients, running tasks and requests that need attention. Review commands in the floating approval panel from any tab.
+- Expand a task in **Activity** to inspect its hosts, operations, results and timings. Search by client or host. Filter connections in **Host access** before disconnecting a host or revoking a client.
+- MCP clients can supply `task_group_id` and `task_name` to group calls within a session. Task titles are encrypted locally even with Logs off. Keep secrets out of titles. Recording command output remains opt-in.
+
 # Terust 0.2.1 · SSH compatibility · 2026-12-17
 
 - Terust now prefers hybrid ML-KEM with X25519 when the server offers it. Both SNTRUP761/X25519 names are supported.
@@ -64,6 +72,14 @@ The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includ
 - Back up your vault before upgrading to schema v26. Keep databases, invitations, recovery codes and MCP tokens out of source control.
 
 ## 中文版
+
+**Terust 0.2.2-beta.1 Agents 预览版 · 2026-12-17**
+
+**预览版，供测试使用。** 首次打开前请退出 Terust 和所有 MCP 客户端，备份整个 Vault 目录，并保留对系统凭据库的访问权限。桌面端、MCP 或命令行均可能将 Vault 升级到 v30。回退到 v0.2.1 或更早版本时，需恢复升级前的备份。
+
+- 在 SFTP 旁打开 **Agents**，查看在线客户端、运行中的任务和需要关注的异常。在任意标签页都可以通过浮窗审批命令。
+- 在 **Activity** 展开任务，查看各主机上的操作、结果和耗时。可按客户端或主机搜索，在 **Host access** 筛选连接、断开主机或撤销客户端授权。
+- MCP 客户端可通过 `task_group_id` 和 `task_name` 聚合同一会话中的调用。即使关闭 Logs，任务标题也会在本机加密保存，请勿在标题中填写敏感信息。命令输出仍需手动开启日志才会保存。
 
 **Terust 0.2.1 SSH 兼容性 · 2026-12-17**
 

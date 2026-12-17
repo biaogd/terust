@@ -9,6 +9,7 @@ use gpui_component::input::{InputEvent, InputState};
 pub(super) enum Tab {
     Vaults,
     Sftp,
+    Agents,
     Session(EntityId),
     New(usize),
 }
@@ -106,7 +107,7 @@ impl Launcher {
 
 impl Workspace {
     pub(super) fn new_tab_visible(&self) -> bool {
-        self.launcher.active.is_some() && !self.sftp_visible
+        self.launcher.active.is_some() && self.pinned.is_none()
     }
 
     pub(super) fn visible_tabs(&self) -> Vec<Tab> {
@@ -125,7 +126,9 @@ impl Workspace {
     }
 
     pub(super) fn current_tab(&self) -> Tab {
-        if self.sftp_visible {
+        if self.pinned == Some(super::Pinned::Agents) {
+            Tab::Agents
+        } else if self.pinned == Some(super::Pinned::Sftp) {
             Tab::Sftp
         } else if let Some(id) = self.launcher.active {
             Tab::New(id)
@@ -140,6 +143,7 @@ impl Workspace {
     pub(super) fn navigate_tab(&mut self, tab: Tab, w: &mut Window, cx: &mut Context<Self>) {
         match tab {
             Tab::Vaults => self.show_vaults(w, cx),
+            Tab::Agents => self.show_agents(w, cx),
             Tab::Sftp => self.show_sftp(w, cx),
             Tab::Session(id) => {
                 if let Some(view) = self.tab_view(id) {
@@ -157,7 +161,7 @@ impl Workspace {
                 if let Some(files) = &self.sftp {
                     files.update(cx, |p, _| p.hide());
                 }
-                self.sftp_visible = false;
+                self.pinned = None;
                 self.active = None;
                 self.launcher.active = Some(id);
                 self.refresh_launcher(cx);
@@ -214,7 +218,7 @@ impl Workspace {
         self.launcher.pages.retain(|p| p.id != id);
         if self.launcher.active == Some(id) {
             self.launcher.active = None;
-            if !self.sftp_visible {
+            if self.pinned.is_none() {
                 self.activate_neighbor(index, w, cx);
             }
         }
@@ -340,13 +344,14 @@ impl Workspace {
             }
         }
         if self.launcher.jump || !query.is_empty() || choices.is_empty() {
-            for tab in [Tab::Vaults, Tab::Sftp]
+            for tab in [Tab::Vaults, Tab::Sftp, Tab::Agents]
                 .into_iter()
                 .chain(self.visible_tabs())
             {
                 let label = match tab {
                     Tab::Vaults => "Vaults",
                     Tab::Sftp => "SFTP",
+                    Tab::Agents => "Agents",
                     Tab::New(_) => "New Tab",
                     Tab::Session(id) => {
                         let Some((label, _)) = self.tabs.iter().find(|(_, t)| t.entity_id() == id)

@@ -13,6 +13,41 @@ use tokio::runtime::Handle;
 
 pub(crate) mod approval;
 mod details;
+mod groups;
+mod view;
+use gpui_component::input::{InputEvent, InputState};
+use groups::{Key, Status};
+use std::collections::BTreeSet;
+
+pub(crate) struct Manage;
+impl EventEmitter<Manage> for ActivityPage {}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Page {
+    #[default]
+    Overview,
+    Activity,
+    Access,
+}
+
+#[derive(Default)]
+struct Filters {
+    agent: Option<i64>,
+    host: Option<i64>,
+    result: Option<ResultFilter>,
+    hours: Option<i64>,
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ResultFilter {
+    Attention,
+    Status(Status),
+}
+struct Permission {
+    id: i64,
+    label: String,
+    access: &'static str,
+    files: &'static str,
+}
 use details::Detail;
 
 struct Hub {
@@ -27,6 +62,8 @@ struct Hub {
 }
 struct Shared(Entity<Hub>);
 impl Global for Shared {}
+struct ClientsChanged;
+impl Global for ClientsChanged {}
 pub(crate) struct Changed;
 impl Global for Changed {}
 
@@ -44,7 +81,7 @@ pub(crate) fn install(vault: Vault, path: &std::path::Path, runtime: Handle, cx:
         cx.spawn(async move |weak, cx| {
             loop {
                 cx.background_executor()
-                    .timer(Duration::from_millis(400))
+                    .timer(Duration::from_millis(100))
                     .await;
                 if weak.update(cx, |s, cx| s.tick(cx)).is_err() {
                     break;
@@ -68,6 +105,7 @@ pub(crate) fn install(vault: Vault, path: &std::path::Path, runtime: Handle, cx:
 }
 pub(crate) fn refresh(cx: &mut App) {
     cx.set_global(preferences::LogsChanged);
+    cx.set_global(ClientsChanged);
     if let Some(shared) = cx.try_global::<Shared>() {
         shared.0.clone().update(cx, |s, cx| {
             s.error = None;
@@ -175,15 +213,34 @@ fn visible(text: &str) -> String {
 pub(crate) struct ActivityPage {
     vault: Vault,
     history: Vec<Audit>,
+    grants: BTreeMap<i64, Vec<Permission>>,
+    page: Page,
+    filters: Filters,
+    input: Entity<InputState>,
+    expanded: BTreeSet<Key>,
+    collapsed: BTreeSet<(Key, i64)>,
     clients: BTreeMap<i64, String>,
     selected: Option<(u64, u64)>,
     detail: Option<Detail>,
     focus: FocusHandle,
     scroll: ScrollHandle,
-    error: Option<String>,
+    pub(crate) error: Option<String>,
 }
 impl ActivityPage {
-    pub fn new(vault: Vault, cx: &mut Context<Self>) -> Self {
+    pub fn new(vault: Vault, w: &mut Window, cx: &mut Context<Self>) -> Self {
+        let input = cx.new(|cx| InputState::new(w, cx).placeholder("Search activity"));
+        cx.subscribe(&input, |s, _, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::Change) {
+                s.scroll.set_offset(Point::default());
+                cx.notify()
+            }
+        })
+        .detach();
+        cx.observe_global::<ClientsChanged>(|s, cx| {
+            s.load_clients();
+            cx.notify()
+        })
+        .detach();
         cx.observe_global::<Changed>(|_, cx| {
             cx.notify();
         })
@@ -196,6 +253,12 @@ impl ActivityPage {
         let mut page = Self {
             vault,
             history: vec![],
+            grants: Default::default(),
+            page: Page::Overview,
+            filters: Default::default(),
+            expanded: Default::default(),
+            collapsed: Default::default(),
+            input,
             clients: Default::default(),
             selected: None,
             detail: None,
@@ -204,6 +267,7 @@ impl ActivityPage {
             error: None,
         };
         page.load();
+        page.load_clients();
         page
     }
     fn load(&mut self) {
@@ -218,13 +282,97 @@ impl ActivityPage {
                 self.error = Some(e.to_string());
             }
         }
+    }
+    fn load_clients(&mut self) {
+        use terust_vault::mcp::{Access, Files};
         self.clients = self
             .vault
             .mcp_clients()
-            .unwrap_or_default()
+            .unwrap_or_else(|e| {
+                self.error = Some(e.to_string());
+                Vec::new()
+            })
             .into_iter()
             .map(|c| (c.id, c.label))
             .collect();
+        self.grants.clear();
+        for id in self.clients.keys() {
+            match self.vault.mcp_grants(*id) {
+                Ok(grants) => {
+                    self.grants.insert(
+                        *id,
+                        grants
+                            .into_iter()
+                            .map(|g| {
+                                let profile = g.host.profile;
+                                Permission {
+                                    id: g.host.id.0,
+                                    label: if profile.label.is_empty() {
+                                        profile.target.endpoint.address
+                                    } else {
+                                        profile.label
+                                    },
+                                    access: match g.policy.access {
+                                        Access::Full => "Full access",
+                                        Access::Ask => "Ask before execution",
+                                        Access::SnippetsOnly => "Snippets only",
+                                        Access::Disabled => "Disabled",
+                                    },
+                                    files: match g.policy.files {
+                                        Files::Disabled => "SFTP off",
+                                        Files::Read => "SFTP read",
+                                        Files::Write => "SFTP write",
+                                    },
+                                }
+                            })
+                            .collect(),
+                    );
+                }
+                Err(e) => self.error = Some(e.to_string()),
+            }
+        }
+        // Access only lists current permissions. Activity can still show
+        // records for a revoked client or a host with no remaining grants.
+        if self.page == Page::Access {
+            self.filters.agent = self
+                .filters
+                .agent
+                .filter(|id| self.clients.contains_key(id));
+            self.filters.host = self
+                .filters
+                .host
+                .filter(|id| self.grants.values().flatten().any(|grant| grant.id == *id));
+        }
+    }
+    pub(crate) fn refresh_data(&mut self, cx: &mut Context<Self>) {
+        // A short-lived helper can finish between two monitor snapshots. Host
+        // edits may also have invalidated a grant since leaving this page.
+        self.error = None;
+        self.load();
+        self.load_clients();
+        cx.notify()
+    }
+    pub(crate) fn take_focus(&self, w: &mut Window) {
+        self.focus.focus(w)
+    }
+    pub(crate) fn search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.page != Page::Activity {
+            self.navigate(Page::Activity, Filters::default(), w, cx);
+        }
+        self.detail = None;
+        self.scroll.set_offset(Point::default());
+        self.input.focus_handle(cx).focus(w);
+        cx.notify();
+    }
+    fn navigate(&mut self, page: Page, filters: Filters, w: &mut Window, cx: &mut Context<Self>) {
+        self.page = page;
+        self.filters = filters;
+        self.scroll.set_offset(Point::default());
+        self.input.update(cx, |s, cx| s.set_value("", w, cx));
+        self.detail = None;
+        self.selected = None;
+        self.take_focus(w);
+        cx.notify();
     }
     fn action(key: usize, text: &'static str, peer: u64, action: Control) -> Stateful<Div> {
         row()
@@ -260,263 +408,5 @@ impl ActivityPage {
             }
         })
         .detach();
-    }
-}
-impl Render for ActivityPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = palette();
-        let reports = reports(cx).to_vec();
-        let panel = || {
-            col()
-                .w_full()
-                .rounded(px(15.))
-                .bg(rgb(p.surface))
-                .p(px(16.))
-                .gap(px(10.))
-                .flex_none()
-        };
-        let action = Self::action;
-        let mut body = col()
-            .id("agent-activity")
-            .debug_selector(|| "agent-activity".into())
-            .track_focus(&self.focus)
-            .capture_key_down(cx.listener(|s, e: &KeyDownEvent, w, cx| {
-                if e.keystroke.key == "escape" && s.detail.is_some() {
-                    s.back(w, cx);
-                    cx.stop_propagation();
-                    w.prevent_default();
-                }
-            }))
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .p(px(18.))
-            .gap(px(16.));
-        if let Some(detail) = &self.detail {
-            return body.child(self.detail_view(detail, cx));
-        }
-        body = body
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            .child(
-                row()
-                    .justify_between()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::BOLD)
-                            .text_size(px(18.))
-                            .child("Agent Activity"),
-                    )
-                    .child(
-                        div()
-                            .text_color(rgb(p.muted))
-                            .child(format!("{} connected", reports.len())),
-                    ),
-            )
-            .when_some(error(cx).or(self.error.clone()), |d, e| {
-                d.child(div().text_color(rgb(p.error)).child(e))
-            });
-        if reports.is_empty() {
-            body = body.child(panel().child(
-                row().gap_3().child(icon("bolt", 18., p.muted)).child(
-                    if self.vault.mcp_enabled().unwrap_or(false) {
-                        "No connected agents"
-                    } else {
-                        "MCP is disabled. Enable it in Settings → MCP."
-                    },
-                ),
-            ));
-        }
-        for (peer, r) in reports {
-            let id = r.client;
-            let name = r.label.clone();
-            let mut card = panel().child(
-                row()
-                    .gap_2()
-                    .child(icon("bolt", 16., p.success))
-                    .child(
-                        div()
-                            .font_weight(FontWeight::BOLD)
-                            .flex_1()
-                            .truncate()
-                            .child(r.label.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_color(rgb(p.muted))
-                            .child(format!("{} active", r.jobs.len())),
-                    )
-                    .child(
-                        row()
-                            .id(("revoke", peer as usize))
-                            .cursor_pointer()
-                            .text_color(rgb(p.error))
-                            .child("Revoke")
-                            .on_click(cx.listener(move |s, _, w, cx| s.revoke(id, &name, w, cx))),
-                    ),
-            );
-            for (host, label) in r.connections {
-                card = card.child(
-                    row()
-                        .gap_2()
-                        .child(icon("server", 14., p.muted))
-                        .child(div().flex_1().truncate().child(label))
-                        .child(action(
-                            host as usize,
-                            "Disconnect",
-                            peer,
-                            Control::Disconnect(host),
-                        )),
-                );
-            }
-            for j in r.jobs {
-                let id = j.id;
-                let selected = self.selected == Some((peer, id));
-                card = card.child(
-                    row()
-                        .id(("job", id as usize))
-                        .gap_2()
-                        .cursor_pointer()
-                        .border_t_1()
-                        .border_color(rgb(p.line))
-                        .pt_2()
-                        .child(
-                            div()
-                                .flex_1()
-                                .truncate()
-                                .child(format!("{} · {}", j.label, j.operation)),
-                        )
-                        .child(div().text_color(rgb(p.muted)).child(format!(
-                            "{}   {:.1}s",
-                            j.status,
-                            j.duration as f64 / 1000.
-                        )))
-                        .child(action(id as usize, "Cancel", peer, Control::Cancel(id)))
-                        .on_click(cx.listener(move |s, _, _, cx| {
-                            s.selected = (!selected).then_some((peer, id));
-                            cx.notify();
-                        })),
-                );
-                if j.approval.is_some() {
-                    card = card.child(
-                        row().justify_end().child(
-                            row()
-                                .id(("review-approval", id as usize))
-                                .cursor_pointer()
-                                .text_color(rgb(p.info))
-                                .child("Review")
-                                .on_click(move |_, _, cx| approval::review((peer, id), cx)),
-                        ),
-                    );
-                } else if selected {
-                    card = card.child(
-                        div()
-                            .font_family(crate::terminal::themes::UI_MONO)
-                            .whitespace_normal()
-                            .text_color(rgb(p.muted))
-                            .child(if j.preview.is_empty() {
-                                "No recorded output".into()
-                            } else {
-                                j.preview
-                            }),
-                    );
-                }
-            }
-            body = body.child(div().id(("peer", peer as usize)).flex_none().child(card));
-        }
-        let mut table = panel().child(div().font_weight(FontWeight::BOLD).child("Recent activity"));
-        let line = |when: String,
-                    client: String,
-                    host: String,
-                    op: String,
-                    status: String,
-                    audit: Option<&Audit>| {
-            row()
-                .gap_2()
-                .h(px(40.))
-                .flex_none()
-                .border_t_1()
-                .border_color(rgb(p.line))
-                .child(
-                    div()
-                        .w(px(94.))
-                        .text_size(px(12.))
-                        .text_color(rgb(p.muted))
-                        .child(when),
-                )
-                .children(
-                    [client, host, op]
-                        .into_iter()
-                        .map(|t| div().flex_1().min_w_0().truncate().child(t)),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .when_some(audit, |d, a| match a.outcome.as_str() {
-                            "completed" | "success" => d,
-                            "timed_out" | "cancelled" | "unknown" => d.text_color(rgb(p.warning)),
-                            _ => d.text_color(rgb(p.error)),
-                        })
-                        .child(status),
-                )
-                .child(
-                    row()
-                        .w(px(38.))
-                        .justify_end()
-                        .gap_2()
-                        .flex_none()
-                        .when_some(audit, |d, a| {
-                            d.when(a.log.is_some(), |d| d.child(icon("terminal", 16., p.info)))
-                                .child(icon("chevron-right", 14., p.muted))
-                        }),
-                )
-        };
-        if self.history.is_empty() {
-            table = table.child(div().text_color(rgb(p.muted)).child("No agent tasks yet"));
-        } else {
-            table = table.child(
-                line(
-                    "Date".into(),
-                    "Agent".into(),
-                    "Host".into(),
-                    "Operation".into(),
-                    "Result".into(),
-                    None,
-                )
-                .font_weight(FontWeight::SEMIBOLD),
-            );
-        }
-        for a in &self.history {
-            let when = chrono::DateTime::from_timestamp(a.created, 0)
-                .map(|t| {
-                    t.with_timezone(&chrono::Local)
-                        .format("%b %-d %H:%M")
-                        .to_string()
-                })
-                .unwrap_or_default();
-            let id = a.id;
-            table = table.child(
-                line(
-                    when,
-                    self.agent_label(a),
-                    self.host_label(a),
-                    a.operation.clone(),
-                    format!(
-                        "{} · {:.1}s",
-                        details::result_label(a),
-                        a.duration as f64 / 1000.
-                    ),
-                    Some(a),
-                )
-                .id(("audit", id as usize))
-                .debug_selector(move || format!("activity-row-{id}"))
-                .cursor_pointer()
-                .hover(|s| s.bg(rgb(p.hover)))
-                .on_click(cx.listener(move |s, _, w, cx| s.open_detail(id, w, cx))),
-            );
-        }
-        body.child(table)
     }
 }

@@ -3,6 +3,7 @@ mod engine;
 mod files;
 pub mod ipc;
 mod jobs;
+mod tasks;
 use anyhow::{Context, Result, bail, ensure};
 pub use engine::{Engine, SessionId};
 use ipc::{Action, Activity, Report};
@@ -16,6 +17,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+pub use tasks::TaskHint;
 use terust_model::{Authentication, Endpoint, KnownHost, KnownHosts};
 use terust_session::{AuthPrompt, Event};
 use terust_ssh::{SshClient, SshConnection};
@@ -59,6 +61,8 @@ pub struct Session {
     generation: i64,
     slots: Mutex<BTreeMap<i64, Arc<Slot>>>,
     jobs: Mutex<BTreeMap<u64, Arc<Job>>>,
+    labels: Mutex<tasks::Labels>,
+    changed: tokio::sync::Notify,
     ids: Mutex<std::ops::Range<u64>>,
     closed: CancellationToken,
     workers: TaskTracker,
@@ -92,6 +96,8 @@ impl Session {
             generation,
             slots: Default::default(),
             jobs: Default::default(),
+            labels: Default::default(),
+            changed: Default::default(),
             ids: Mutex::new(0..0),
             closed: CancellationToken::new(),
             workers: TaskTracker::new(),
@@ -203,6 +209,7 @@ impl Session {
             .map(|(id, s)| (*id, label(&s.grant)))
             .collect();
         Report {
+            http: false,
             client: self.client.id,
             label: self.client.label.clone(),
             jobs,
@@ -317,7 +324,18 @@ impl Session {
         args: Value,
         cancel: CancellationToken,
     ) -> Result<Value> {
+        self.call_grouped(op, args, cancel, TaskHint::default())
+            .await
+    }
+    pub async fn call_grouped(
+        self: &Arc<Self>,
+        op: &str,
+        args: Value,
+        cancel: CancellationToken,
+        hint: TaskHint,
+    ) -> Result<Value> {
         let grants = self.grants()?;
+        let hint = self.labels.lock().unwrap().resolve(self.id, hint);
         match op {
             "list_hosts" | "list_groups" | "list_tags" | "get_host" => {
                 return self.catalog(op, &args, &grants);
@@ -376,7 +394,7 @@ impl Session {
             }
             _ => {
                 let operation = Operation::parse(self, &grant, op, &args)?;
-                self.submit(grant, operation, op, args, cancel).await
+                self.submit(grant, operation, op, args, cancel, hint).await
             }
         }
     }

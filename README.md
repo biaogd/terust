@@ -23,7 +23,7 @@ Download your installer and [SHA256SUMS](https://github.com/biaogd/terust/releas
 | Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-Linux-amd64.deb) | Unsigned |
 | Linux · x86_64, glibc 2.39+ | [tar.gz](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-Linux-amd64.tar.gz) | Unsigned, [manual installation](docs/release.md#linux-x86_64-archive) |
 
-**Back up your vault before upgrading.** Terust v0.2.0 and v0.2.1 share schema v29. To roll back to v0.1.6 or earlier, restore the [pre-upgrade backup](docs/guide.md#installation-and-upgrades).
+**Back up your vault before upgrading.** Terust v0.2.2-beta.1 upgrades the vault to v30. To return to v0.2.1 or earlier after using this build, restore the [pre-upgrade backup](docs/guide.md#installation-and-upgrades).
 
 On v0.1.2 through v0.2.0, open [Settings → Version](docs/guide.md#in-app-updates) to update. On v0.1.1 or earlier, install v0.2.1 manually.
 
@@ -111,7 +111,7 @@ The shell still receives `Ctrl+C`. Text fields use `Ctrl+C` and `Ctrl+V`. The lo
 
 **[Sync your devices](docs/sync.md)** with one Cloudflare Worker and D1 database per personal vault. The desktop encrypts data before upload. Saved passwords and managed keys are excluded by default. Keep the recovery code separate from your backups.
 
-**[Connect an agent](docs/mcp.en.md)** in **Settings → MCP**. Choose Codex, Claude Code, Cursor or manual setup. stdio remains the default. Multiple agents can also share an optional local HTTP listener while Desktop is running. Each client starts with zero host grants. Review commands in Desktop and inspect results in **Agent Activity**.
+**[Connect an agent](docs/mcp.en.md)** in **Settings → MCP**. Choose Codex, Claude Code, Cursor or manual setup. stdio remains the default. Multiple agents can also share an optional local HTTP listener while Desktop is running. Each client starts with zero host grants. Review commands in Desktop and inspect results in **Agents → Activity** (v0.2.2-beta.1) or **Vaults → Agent Activity** (v0.2.1).
 
 ## Project
 

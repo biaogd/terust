@@ -4,7 +4,7 @@ use gpui::{prelude::*, *};
 use gpui_component::input::{Input, InputState};
 
 pub(super) const BLUE: u32 = 0x298aeb;
-pub(super) const NAV_WIDTH: f32 = 184.;
+pub(super) use crate::ui::NAV_WIDTH;
 pub(super) const DRAWER_WIDTH: f32 = 340.;
 pub(super) const HOST_DRAWER_MAX_RATIO: f32 = 0.45;
 

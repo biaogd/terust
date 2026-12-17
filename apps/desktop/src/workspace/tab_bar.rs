@@ -95,7 +95,8 @@ impl Strip {
 
 impl Workspace {
     fn strip_contents(&mut self, width: Pixels, cx: &mut Context<Self>) -> Div {
-        let in_terminal = (self.active.is_some() && !self.sftp_visible) || self.new_tab_visible();
+        let in_terminal =
+            (self.active.is_some() && self.pinned.is_none()) || self.new_tab_visible();
         let (p, frame) = self.session_colors(cx);
         let chrome = if in_terminal { p.muted } else { 0xffffff };
         let secondary = if in_terminal { p.muted } else { 0xabb1c5 };
@@ -107,11 +108,11 @@ impl Workspace {
         let gaps = count.saturating_sub(1) as f32 * GAP;
         let active = if selected.is_some() { ACTIVE } else { 0. };
         let desired = others * INACTIVE + gaps + active;
-        // Reserve the trailing action and keep both navigation shortcuts pinned.
-        let wide_nav = if in_terminal { 176. } else { 216. };
+        // Reserve the trailing action and keep navigation shortcuts pinned.
+        let wide_nav = if in_terminal { 272. } else { 320. };
         let usable = f32::from(width) - ACTION - GAP;
         let compact_nav = count > 0 && (width < px(800.) || usable < wide_nav + desired);
-        let nav = if compact_nav { 76. } else { wide_nav };
+        let nav = if compact_nav { 114. } else { wide_nav };
         let available = (usable - nav).max(0.);
         let viewport = available.min(desired);
         let active_width = viewport.min(active);
@@ -142,7 +143,7 @@ impl Workspace {
                     .h(px(if in_terminal { 30. } else { 29. }))
                     .gap_2()
                     .cursor_pointer()
-                    .when(!in_terminal && !self.sftp_visible, |s| {
+                    .when(!in_terminal && self.pinned.is_none(), |s| {
                         s.bg(rgb(p.active_tab))
                     })
                     .child(icon("vault", 16., chrome).flex_shrink_0())
@@ -171,10 +172,38 @@ impl Workspace {
                     .h(px(if in_terminal { 30. } else { 29. }))
                     .gap_2()
                     .cursor_pointer()
-                    .when(self.sftp_visible, |tab| tab.bg(rgb(p.active_tab)))
+                    .when(self.pinned == Some(super::Pinned::Sftp), |tab| {
+                        tab.bg(rgb(p.active_tab))
+                    })
                     .child(icon("folder", 16., chrome).flex_shrink_0())
                     .when(!compact_nav, |s| s.child("SFTP"))
                     .on_click(cx.listener(|workspace, _, w, cx| workspace.show_sftp(w, cx))),
+            )
+            .child(
+                row()
+                    .id("agents-tab")
+                    .bg(rgb(p.tab))
+                    .flex_none()
+                    .debug_selector(|| "agents-tab".into())
+                    .rounded_md()
+                    .px_3()
+                    .when(in_terminal || compact_nav, |s| {
+                        s.w(px(if compact_nav { 30. } else { 88. }))
+                            .justify_center()
+                            .px_0()
+                            .rounded(px(10.))
+                            .bg(rgb(p.terminal_tab))
+                            .text_color(rgb(chrome))
+                    })
+                    .h(px(if in_terminal { 30. } else { 29. }))
+                    .gap_2()
+                    .cursor_pointer()
+                    .when(self.pinned == Some(super::Pinned::Agents), |tab| {
+                        tab.bg(rgb(p.active_tab))
+                    })
+                    .child(icon("bolt", 16., chrome).flex_shrink_0())
+                    .when(!compact_nav, |s| s.child("Agents"))
+                    .on_click(cx.listener(|workspace, _, w, cx| workspace.show_agents(w, cx))),
             )
             .when(in_terminal, |s| {
                 s.child(div().flex_none().w(px(1.)).h(px(20.)).bg(rgb(p.line)))
@@ -300,7 +329,7 @@ impl Workspace {
                             .w(px(if compact { 20. } else { 16. }))
                             .text_size(px(18.))
                             .cursor_pointer()
-                            .text_color(rgb(if !self.sftp_visible && selected && is_connected {
+                            .text_color(rgb(if self.pinned.is_none() && selected && is_connected {
                                 title_color
                             } else {
                                 secondary
@@ -393,7 +422,7 @@ impl Workspace {
                                 "terminal"
                             },
                             18.,
-                            if !self.sftp_visible && selected && is_connected {
+                            if self.pinned.is_none() && selected && is_connected {
                                 title_color
                             } else {
                                 secondary
@@ -451,7 +480,8 @@ impl Workspace {
     }
 
     pub(super) fn tabbar(&self, cx: &mut Context<Self>) -> Div {
-        let in_terminal = (self.active.is_some() && !self.sftp_visible) || self.new_tab_visible();
+        let in_terminal =
+            (self.active.is_some() && self.pinned.is_none()) || self.new_tab_visible();
         let (p, frame) = self.session_colors(cx);
         let background = if in_terminal { frame } else { p.titlebar };
         let chrome = if in_terminal { p.muted } else { 0xffffff };
@@ -524,7 +554,7 @@ impl Workspace {
                         }),
                 )
             })
-            .when(self.active.is_some() && !self.sftp_visible, |bar| {
+            .when(self.active.is_some() && self.pinned.is_none(), |bar| {
                 bar.child(
                     row()
                         .id("terminal-tools-toggle")

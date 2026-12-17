@@ -9,6 +9,32 @@ Terust's original software is licensed under [GPL-3.0-only](LICENSE). The deskto
 - The desktop icons in `apps/desktop/src/icons.rs` are inline vector shapes. Do not add vendor logos, screenshots, fonts or other third-party assets without documenting their origin and permission to redistribute them.
 - The [desktop guide](docs/guide.md) and READMEs use Terust window captures made with a separate in-memory vault, fictional hosts and simulated terminal output. They show the application's own views. No external service was queried for the displayed results.
 
+### Agent icons
+
+The Agents view embeds `codex-color.svg`, `claude.svg` and `cursor.svg` from [Lobe Icons](https://github.com/lobehub/lobe-icons) ([icons-static-svg 1.107.0](https://www.npmjs.com/package/@lobehub/icons-static-svg/v/1.107.0)). The SVG paths are embedded in `apps/desktop/src/icons.rs` with sizing and backgrounds for the desktop UI. The following license covers the icon artwork from that project. Product names and marks belong to their respective owners.
+
+MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## Source dependency inventory
 
 The table lists **907 external Rust package versions** resolved from `Cargo.lock`, including build, test and platform-specific dependencies. Crates are fetched separately by Cargo. Each link points to the exact upstream release. License expressions are preserved as declared, including older slash notation. To reproduce this inventory with Cargo, select packages with a non-null `source` from `cargo metadata --format-version 1 --locked` and compare the `name`, `version` and `license` fields.

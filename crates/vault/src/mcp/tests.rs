@@ -24,6 +24,81 @@ fn fixture() -> Result<Vault> {
     Ok(v)
 }
 #[test]
+fn task_metadata_is_local_and_previews_follow_transcript_lifetime() -> Result<()> {
+    let v = fixture()?;
+    let task = TaskContext {
+        group: Some([1; 32]),
+        name: Some("private-task-name".into()),
+        job: 42,
+        started_ms: 400,
+    };
+    let record = |output| {
+        v.mcp_record_task(
+            Record {
+                client: 1,
+                host: 2,
+                host_label: "test",
+                grant_id: 3,
+                operation: "exec",
+                outcome: "success",
+                error: None,
+                exit_code: Some(0),
+                duration: 1,
+                output,
+            },
+            Some(&task),
+        )
+    };
+    record(None)?;
+    let first = v.recent_activity()?.remove(0);
+    assert_eq!(first.task.as_ref(), Some(&task));
+    assert!(first.command.is_none());
+    v.save_desktop_preferences(r#"{"session_logs":true}"#)?;
+    let epoch = v.mcp_log_epoch()?.unwrap();
+    let output = || {
+        Some((
+            epoch,
+            LogInfo {
+                scope: "mcp:3".into(),
+                ..Default::default()
+            },
+            "$ echo private-command\noutput",
+        ))
+    };
+    record(output())?;
+    let latest = v.recent_activity()?.remove(0);
+    assert_eq!(latest.command.as_deref(), Some("echo private-command"));
+    assert!(!serde_json::to_string(&latest)?.contains("private-"));
+    assert!(
+        v.mcp_history(Some(3))?
+            .iter()
+            .all(|a| a.task.is_none() && a.command.is_none())
+    );
+    for table in ["mcp_command_previews", "mcp_audit_tasks"] {
+        let bytes: Vec<u8> =
+            v.db()?
+                .query_row(&format!("SELECT sealed FROM {table} LIMIT 1"), [], |row| {
+                    row.get(0)
+                })?;
+        assert!(!String::from_utf8_lossy(&bytes).contains("private-"));
+    }
+    v.clear_connection_events()?;
+    record(output())?;
+    assert!(
+        v.recent_activity()?
+            .iter()
+            .all(|a| a.command.is_none() && a.task.is_some())
+    );
+    assert_eq!(
+        v.db()?
+            .query_row("SELECT count(*) FROM mcp_command_previews", [], |r| r
+                .get::<_, i64>(0))?,
+        0
+    );
+    Ok(())
+}
+
+#[test]
 fn cosmetic_edits_preserve_grants_but_secret_rotation_invalidates_sessions() -> Result<()> {
     let v = fixture()?;
     let client = v.add_mcp_client("test")?;

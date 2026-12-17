@@ -7,7 +7,7 @@ mod tests;
 /// A transport session is distinct from a client, a task and an SSH shell.
 /// Possession of a session ID alone never authenticates a request.
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
-pub struct SessionId([u8; 16]);
+pub struct SessionId(pub(super) [u8; 16]);
 
 impl SessionId {
     pub(super) fn generate() -> Result<Self> {

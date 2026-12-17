@@ -235,6 +235,7 @@ impl Workspace {
             let glyph = match item.target {
                 Target::Tab(Tab::Vaults) => "vault",
                 Target::Tab(Tab::Sftp) => "folder",
+                Target::Tab(Tab::Agents) => "bolt",
                 Target::Tab(Tab::New(_)) => "plus",
                 Target::Tab(Tab::Session(_)) | Target::Local => "local-session",
                 Target::Host(_) => "server",

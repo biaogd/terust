@@ -145,7 +145,6 @@ impl HostsPage {
         });
         self.known_hosts = None;
         self.logs = None;
-        self.activity = None;
         self.keychain_open = false;
         self.forwarding_open = true;
         self.snippets_open = false;

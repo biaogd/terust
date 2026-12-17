@@ -29,6 +29,10 @@ use zeroize::Zeroizing;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Activity {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<terust_vault::mcp::TaskContext>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
     pub id: u64,
     pub host: i64,
     pub label: String,
@@ -43,6 +47,8 @@ pub struct Activity {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Report {
+    #[serde(skip)]
+    pub http: bool,
     pub client: i64,
     pub label: String,
     pub jobs: Vec<Activity>,
@@ -85,7 +91,9 @@ impl LocalControl {
             .online
             .store(true, std::sync::atomic::Ordering::Release);
         loop {
-            let report = session.report();
+            let mut report = session.report();
+            report.http = true;
+            let idle = report.jobs.is_empty();
             let actions = {
                 let mut peers = self.0.lock().unwrap();
                 let slot = peers.entry(peer.0).or_default();
@@ -97,7 +105,8 @@ impl LocalControl {
             }
             tokio::select! {
                 _ = session.closed() => break,
-                _ = sleep(Duration::from_millis(200)) => {}
+                _ = session.changed.notified() => {}
+                _ = sleep(Duration::from_millis(if idle {400}else{100})) => {}
             }
         }
     }
@@ -286,6 +295,7 @@ async fn control_peer_cannot_change_identity_to_receive_queued_decisions() -> Re
     let peers = Peers::default();
     let (mut client, server) = tokio::io::duplex(1024);
     let mut report = Report {
+        http: false,
         client: 1,
         label: "QA".into(),
         jobs: vec![],
@@ -370,14 +380,19 @@ impl Session {
         let mut io = ClientOptions::new().open(path)?;
         timeout(DEADLINE, handshake(&mut io, key, false)).await??;
         loop {
-            timeout(DEADLINE, send(&mut io, &self.report())).await??;
+            let report = self.report();
+            let idle = report.jobs.is_empty();
+            timeout(DEADLINE, send(&mut io, &report)).await??;
             let actions: Vec<Action> = timeout(DEADLINE, receive(&mut io)).await??;
             self.online
                 .store(true, std::sync::atomic::Ordering::Release);
             for action in actions {
                 self.control(action);
             }
-            sleep(Duration::from_millis(400)).await;
+            tokio::select! {
+                _ = self.changed.notified() => {}
+                _ = sleep(Duration::from_millis(if idle {400}else{100})) => {}
+            }
         }
     }
 }

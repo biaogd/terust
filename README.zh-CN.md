@@ -23,7 +23,7 @@
 | Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-Linux-amd64.deb) | 未签名 |
 | Linux · x86_64，glibc 2.39+ | [tar.gz](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-Linux-amd64.tar.gz) | 未签名，[手动安装](docs/release.md#linux-x86_64-archive) |
 
-**升级前请备份整个 Vault 目录。** v0.2.0 和 v0.2.1 均使用 v29，回退到 v0.1.6 或更早版本需恢复[升级前的备份](docs/guide.zh-CN.md#安装与升级)。
+**升级前请备份整个 Vault 目录。** v0.2.2-beta.1 会升级到 v30，回退到 v0.2.1 或更早版本需恢复[升级前的备份](docs/guide.zh-CN.md#安装与升级)。
 
 v0.1.2 至 v0.2.0 用户可在 [Settings → Version](docs/guide.zh-CN.md#应用内更新) 检查更新。v0.1.1 或更早版本请手动安装 v0.2.1。
 
@@ -111,7 +111,7 @@ cargo run --locked -p terust
 
 **[多设备同步](docs/sync-design.md)** 使用自己部署的 Cloudflare Worker 和 D1，每个实例服务一个人的 Vault。客户端在上传前加密数据，默认不包含已保存的口令和托管密钥。恢复码和备份请分开保管。
 
-**[接入 Agent](docs/mcp.md)** 在 **Settings → MCP** 选择 Codex、Claude Code、Cursor 或手动配置。默认仍用 stdio。桌面端运行时，也可开启本机 HTTP 供多个 Agent 共用。新客户端默认没有主机权限。可以在桌面逐次审批命令，在 **Agent Activity** 查看执行结果。
+**[接入 Agent](docs/mcp.md)** 在 **Settings → MCP** 选择 Codex、Claude Code、Cursor 或手动配置。默认仍用 stdio。桌面端运行时，也可开启本机 HTTP 供多个 Agent 共用。新客户端默认没有主机权限。可以在桌面逐次审批命令，在 **Agents → Activity** 查看执行结果。v0.2.1 的入口为 **Vaults → Agent Activity**。
 
 ## 参与项目
 

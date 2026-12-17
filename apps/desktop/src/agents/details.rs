@@ -159,7 +159,7 @@ impl ActivityPage {
             "timed_out" | "cancelled" | "unknown" => p.warning,
             _ => p.error,
         };
-        let card = || col().rounded(px(15.)).bg(rgb(p.surface)).p(px(16.)).gap_3();
+        let card = || col().py_2().gap_3();
         let field = |name: &'static str, value: String| {
             col()
                 .flex_1()
@@ -198,25 +198,24 @@ impl ActivityPage {
                     .child(field("Agent", agent))
                     .child(field("Host", host)),
             )
+            .child(row().child(field("Recorded", time)))
             .child(
                 row()
                     .gap_3()
                     .items_start()
-                    .child(field("Recorded", time))
-                    .child(field("Duration", duration)),
+                    .child(field("Duration", duration))
+                    .when_some(a.exit_code, |d, code| {
+                        d.child(
+                            field("Exit code", code.to_string())
+                                .debug_selector(move || format!("activity-exit-code-{audit_id}")),
+                        )
+                    }),
             )
             .when_some(a.error.as_ref(), |d, error| {
                 d.child(
                     row()
                         .debug_selector(move || format!("activity-error-{audit_id}"))
                         .child(field("Reason", error.clone())),
-                )
-            })
-            .when_some(a.exit_code, |d, code| {
-                d.child(
-                    row()
-                        .debug_selector(move || format!("activity-exit-code-{audit_id}"))
-                        .child(field("Exit code", code.to_string())),
                 )
             })
             .when_some(outcome_note(a), |d, note| {
@@ -271,7 +270,7 @@ impl ActivityPage {
                                 div()
                                     .font_weight(FontWeight::BOLD)
                                     .text_size(px(18.))
-                                    .child("Agent Activity"),
+                                    .child("Back to task"),
                             )
                             .on_click(cx.listener(|s, _, w, cx| s.back(w, cx))),
                     )

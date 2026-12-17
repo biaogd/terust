@@ -17,11 +17,11 @@ For stdio on Windows, point the client at the full path of `terust.exe` with the
 1. Move Terust to its intended location first. Choose **Settings → MCP → Connect Codex**. Review the destination before confirming. Terust enables MCP, creates or reuses a client and merges the server entry into the user configuration.
 2. Restart Codex and call `list_hosts`. A new client should receive an empty list. This is a successful connection with no grants.
 3. [Grant access](#grant-access) to one test host. Call `list_hosts` again and check that only the expected host appears. For a first command, request `uptime` in **Ask Before Execution** mode and check the target and command before approving once.
-4. Inspect **Vaults → Agent Activity**. When finished, change the grant to **Disabled** and save it. Revoke the whole client if you no longer use it.
+4. Inspect **Agents → Activity**. When finished, change the grant to **Disabled** and save it. Revoke the whole client if you no longer use it.
 
 ## Optional local HTTP
 
-Use [stateful Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) to connect multiple agents without a helper process per client. [Back up your vault](guide.md) before upgrading to v0.2.0. Older releases cannot open the upgraded v29 database.
+Use [stateful Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) to connect multiple agents without a helper process per client. [Back up your vault](guide.md) before using v0.2.2-beta.1. Releases through v0.2.1 cannot open a v30 database.
 
 1. Enable MCP in **Settings → MCP**, then choose **Start HTTP**. Confirm **Local HTTP · Running**. The only endpoint is `http://127.0.0.1:47861/mcp`. If the port is busy, check which program owns it before selecting **Retry**. Another local process could claim this port while Desktop is closed. Use this only on trusted machines, never forward the port and prefer stdio on shared computers.
 2. Set **Setup transport** to HTTP and choose Codex, Claude Code or Cursor from the agent menu. Choose Connect or **Switch to HTTP** and verify the client identity and file path. Terust writes only after confirmation and preserves the client's grants. Restart the agent and call `list_hosts`. Starting the listener alone never edits an agent configuration.
@@ -34,7 +34,7 @@ Expect 401 for missing or invalid credentials, 403 for a mismatched host or orig
 
 With **Ask Before Execution**, requests appear in a floating panel in the main Terust window and Settings. The terminal keeps keyboard focus. Check the agent, target, SSH user and full command, scrolling if needed. Click **Allow Once** or **Deny**. The decision applies to one request across all windows.
 
-Drag the header to move the panel. Use the arrows to switch requests. Click × to hide the panel, then click the shield count in the title bar or **Review** in Agent Activity to reopen it. Each request expires independently after 90 seconds, even when hidden. Restart older MCP clients to load the version that reports time remaining.
+Drag the header to move the panel. Use the arrows to switch requests. Click × to hide the panel, then click the shield count in the title bar or **Review** in Agents to reopen it. Each request expires independently after 90 seconds, even when hidden. Restart older MCP clients to load the version that reports time remaining.
 
 Save the host and SSH username first. Select the client and host in **Settings → MCP → Host access**. You can also start at **MCP Access → Manage** in a saved host.
 
@@ -114,9 +114,19 @@ Activity stores exit codes and error identifiers even with logging disabled. The
 
 Use the integer IDs returned by the list tools. Set `background: true` for a long task and use `task_id` to poll it. Normal commands default to 30 seconds, interactive sessions to one hour, and approvals to 90 seconds. Output is capped at 256 KiB per stream. Use the byte cursor for interactive reads. Files use absolute remote paths, with 512 KiB per read or write. Directory listings return at most 500 entries. Check `truncated`.
 
-**Agent Activity → Recent activity** shows the last 100 summaries. Select a row to inspect the target, operation, result and duration. A terminal icon indicates saved content. **Settings → Logs → Personal** enables encrypted local command and output retention for future tasks. The latest 100 content records are retained across clients, plus older bookmarks. Missing output cannot be recovered. File bodies are excluded. A log grant covers only that client's current grant on that host.
+**Agents → Activity** shows live calls and the last 100 summaries. Expand a task and select an operation to inspect the target, operation, result and duration. **Settings → Logs → Personal** enables encrypted local command and output retention for future tasks. The latest 100 content records are retained across clients, plus older bookmarks. Missing output cannot be recovered. File bodies are excluded. A log grant covers only that client's current grant on that host.
 
 Tool results are returned to the calling app and can reach its model provider. Treat remote output as untrusted data. Revoking a client invalidates its token. Remove the stale entry from the corresponding private configuration.
+
+## Grouping calls in Agents
+
+Terust v0.2.2-beta.1 adds **Agents** beside SFTP. In v0.2.1, use **Vaults → Agent Activity**. Restart stdio clients after upgrading to load the new tool schema.
+
+**Running now** shows active calls, including approvals. Calls shorter than a refresh interval may only appear in **Activity**. **Needs attention** lists the three latest groups with issues. Select **Review** for more. **Host access** lists grants and lets you disconnect or revoke a client.
+
+Within a single MCP session, reuse a unique `task_group_id` across related calls. Add a short `task_name` such as “Deploy orders API” to label them. Both strings are optional and limited to 128 characters each. Keep secrets out of titles. Titles are encrypted with local audit metadata even when Logs is off.
+
+Use these parameters on `list_hosts`, `exec`, `run_snippet`, `open_session` and SFTP file tools. If no explicit ID is present, a Codex thread and turn pair can correlate calls. Matching titles alone have no effect. A group leaves **Running now** once no active calls remain. **Calls complete** applies only to observed operations. Later calls can rejoin the group. Keep using the numeric `task_id` to inspect or cancel a single job. Group cancellation only targets the selected active calls. Future calls and detached remote processes may still run.
 
 ## Command line
 

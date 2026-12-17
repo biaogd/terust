@@ -128,6 +128,7 @@ fn command_outcome(exit_code: Option<u32>, dispatch: Dispatch) -> &'static str {
 
 pub(super) struct Job {
     id: u64,
+    task: terust_vault::mcp::TaskContext,
     pub grant: Grant,
     op: String,
     start: Instant,
@@ -137,9 +138,10 @@ pub(super) struct Job {
 }
 
 impl Job {
-    fn new(id: u64, grant: Grant, op: &str, epoch: Option<i64>) -> Self {
+    fn new(id: u64, grant: Grant, op: &str, epoch: Option<i64>, hint: tasks::Resolved) -> Self {
         Self {
             id,
+            task: hint.context(id),
             grant,
             op: op.into(),
             start: Instant::now(),
@@ -201,6 +203,12 @@ impl Job {
         };
         Activity {
             id: self.id,
+            task: Some(self.task.clone()),
+            command: s
+                .logged_command
+                .as_deref()
+                .filter(|_| epoch.is_some() && epoch == self.epoch)
+                .map(|c| c.chars().take(200).collect()),
             host: self.grant.host.id.0,
             label: label(&self.grant),
             operation: self.op.clone(),
@@ -518,18 +526,21 @@ impl Job {
         };
         if owner
             .vault
-            .mcp_record(Record {
-                host_label: &label(&self.grant),
-                client: owner.client.id,
-                host: self.grant.host.id.0,
-                grant_id: self.grant.id,
-                operation: &self.op,
-                outcome,
-                error,
-                exit_code,
-                duration,
-                output,
-            })
+            .mcp_record_task(
+                Record {
+                    host_label: &label(&self.grant),
+                    client: owner.client.id,
+                    host: self.grant.host.id.0,
+                    grant_id: self.grant.id,
+                    operation: &self.op,
+                    outcome,
+                    error,
+                    exit_code,
+                    duration,
+                    output,
+                },
+                Some(&self.task),
+            )
             .is_err()
         {
             value["audit_warning"] = json!(true);
@@ -538,6 +549,7 @@ impl Job {
         s.status = status;
         s.result = Some(value);
         owner.revision.fetch_add(1, Ordering::Relaxed);
+        owner.changed.notify_one();
     }
 }
 
@@ -557,9 +569,10 @@ impl Session {
         op: &str,
         args: Value,
         cancel: CancellationToken,
+        hint: tasks::Resolved,
     ) -> Result<Value> {
         let id = self.next_task_id()?;
-        let job = Arc::new(Job::new(id, grant, op, self.vault.mcp_log_epoch()?));
+        let job = Arc::new(Job::new(id, grant, op, self.vault.mcp_log_epoch()?, hint));
         let worker = {
             let mut jobs = self.jobs.lock().unwrap();
             self.check_open()?;
@@ -584,6 +597,7 @@ impl Session {
             self.workers.token()
         };
         let background = args["background"] == true || op == "open_session";
+        self.changed.notify_one();
         let (tx, mut rx) = oneshot::channel();
         let owner = self.clone();
         let running = job.clone();

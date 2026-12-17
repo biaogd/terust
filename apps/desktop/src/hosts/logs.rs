@@ -19,13 +19,7 @@ use terust_vault::{SessionLog, Vault};
 
 impl HostsPage {
     pub(super) fn show_logs(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.show_history(false, w, cx);
-    }
-    pub(super) fn show_activity(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.show_history(true, w, cx);
-    }
-    fn show_history(&mut self, activity: bool, w: &mut Window, cx: &mut Context<Self>) {
-        if (activity && self.activity.is_some()) || (!activity && self.logs.is_some()) {
+        if self.logs.is_some() {
             return;
         }
         self.navigate(None, w, cx);
@@ -38,12 +32,7 @@ impl HostsPage {
         {
             return;
         }
-        if activity {
-            self.activity =
-                Some(cx.new(|cx| crate::agents::ActivityPage::new(self.vault.clone(), cx)));
-        } else {
-            self.logs = Some(cx.new(|cx| LogsPage::new(self.vault.clone(), w, cx)));
-        }
+        self.logs = Some(cx.new(|cx| LogsPage::new(self.vault.clone(), w, cx)));
         cx.notify();
     }
 }

@@ -109,7 +109,6 @@ impl HostsPage {
         }
         self.known_hosts = None;
         self.logs = None;
-        self.activity = None;
         self.keychain_open = true;
         self.forwarding_open = false;
         self.snippets_open = false;

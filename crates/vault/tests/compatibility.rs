@@ -364,7 +364,7 @@ fn upgrades_unversioned_hosts_and_pins_without_reassigning_ids() -> Result<()> {
     assert_eq!(Vault::open(&path)?.hosts()?[0].profile, profile);
     let version: i64 =
         Connection::open(&path)?.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    assert_eq!(version, 29);
+    assert_eq!(version, 30);
     assert!(profile.telnet.is_none());
     let copy = vault.duplicate_host(host.id)?;
     assert!(
@@ -1171,6 +1171,24 @@ fn terminal_settings_persist_and_migrate_from_v16() -> Result<()> {
 
     let reopened = Vault::open(&path)?;
     assert_eq!(reopened.terminal_settings()?, custom);
+    Ok(())
+}
+
+#[test]
+fn upgrade_v29_keeps_ungrouped_activity() -> Result<()> {
+    let dir = tempdir()?;
+    let path = dir.path().join("vault.sqlite3");
+    drop(Vault::open(&path)?);
+    Connection::open(&path)?.execute_batch("DROP TABLE mcp_audit_tasks;
+        DROP TABLE mcp_command_previews;
+        INSERT INTO mcp_audit(client,host,operation,outcome,duration,grant_id) VALUES(4,5,'exec','success',11,6);
+        PRAGMA user_version=29;")?;
+    for _ in 0..2 {
+        let rows = Vault::open(&path)?.recent_activity()?;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].duration, 11);
+        assert!(rows[0].task.is_none() && rows[0].command.is_none());
+    }
     Ok(())
 }
 

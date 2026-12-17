@@ -59,7 +59,9 @@ Vault v19 保留原 ID 和本机凭据密文，新增本机与同步 ID 的映�
 | Linux | `$XDG_DATA_HOME/terust`，变量为空或相对路径时使用 `~/.local/share/terust` | 通过加密 D-Bus 会话访问 Secret Service，需要已解锁的默认集合 |
 | Windows | `%LOCALAPPDATA%\Terust` | 当前用户范围的 DPAPI，使用服务名和随机账户名作为附加熵 |
 
-Vault 使用 v29 表结构和 AES-256-GCM 记录格式。`vault_key.account` 是本机专用引用。macOS 和 Linux 使用随机账户名，Windows 使用 `dpapi:v1:<账户>:<封装后的密钥>`。引用不进入同步快照。设备间迁移用同步配对，每台设备分别保护自己的密钥。单独复制数据库无法保证解密。
+[Agents](../apps/desktop/src/agents/groups.rs) 按客户端与会话内的任务标识合并实时报告和最近 100 条审计。执行引擎用随机会话标识与分组标识计算 SHA-256，只将摘要传给桌面。分组不参与授权、审批、结果查询或取消。v30 增加两张本机加密表。任务元数据随审计清理，命令预览随会话日志清理。旧审计缺少标识时逐条显示。
+
+Vault 使用 v30 表结构和 AES-256-GCM 记录格式。`vault_key.account` 是本机专用引用。macOS 和 Linux 使用随机账户名，Windows 使用 `dpapi:v1:<账户>:<封装后的密钥>`。引用不进入同步快照。设备间迁移用同步配对，每台设备分别保护自己的密钥。单独复制数据库无法保证解密。
 
 系统密钥不可用或已有密文丢失引用时，写入失败并保留原数据。Linux 用户需先解锁桌面密钥环。没有明文或临时密钥回退。内存测试库使用独立的临时密钥。
 

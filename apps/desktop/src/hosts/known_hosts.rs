@@ -60,7 +60,6 @@ impl HostsPage {
         self.tags.open = false;
         self.known.status = None;
         self.logs = None;
-        self.activity = None;
         self.known.searching = false;
         self.known.selected.clear();
         self.reload_known_hosts(cx);

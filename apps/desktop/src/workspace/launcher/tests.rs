@@ -77,7 +77,7 @@ fn new_pages_replace_in_place_and_jump_preserves_existing_sessions(cx: &mut Test
         assert_eq!(ws.visible_tabs(), [Tab::Session(first), Tab::New(1)]);
         first
     });
-    w.simulate_keystrokes("secondary-4");
+    w.simulate_keystrokes("secondary-5");
     w.run_until_parked();
     w.simulate_input("local ter");
     w.run_until_parked();
@@ -179,6 +179,9 @@ fn new_tab_navigation_survives_overflow_and_sftp(cx: &mut TestAppContext) {
     w.run_until_parked();
     w.update(|_, cx| assert_eq!(ws.read(cx).current_tab(), Tab::New(7)));
     w.simulate_keystrokes("secondary-3");
+    w.run_until_parked();
+    w.update(|_, cx| assert_eq!(ws.read(cx).current_tab(), Tab::Agents));
+    w.simulate_keystrokes("secondary-4");
     w.run_until_parked();
     click(w, "close-new-0");
     w.update(|_, cx| {

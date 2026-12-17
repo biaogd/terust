@@ -66,7 +66,7 @@ impl Vault {
                 // Version zero includes the original unversioned schema.
                 tx.execute_batch(include_str!("../migrations/001_initial.sql"))?;
             }
-            1..=29 => (),
+            1..=30 => (),
             _ => anyhow::bail!("Unsupported vault schema version {version}"),
         }
         // An earlier development build used version 9 for group policy and hierarchy.
@@ -231,6 +231,10 @@ impl Vault {
             }
             tx.execute_batch(include_str!("../migrations/029_mcp_http.sql"))?;
             tx.pragma_update(None, "user_version", 29)?;
+        }
+        if version < 30 {
+            tx.execute_batch(include_str!("../migrations/030_mcp_tasks.sql"))?;
+            tx.pragma_update(None, "user_version", 30)?;
         }
         tx.commit()?;
         Ok(Self {

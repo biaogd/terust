@@ -116,6 +116,7 @@ impl Global for SettingsWindow {}
 
 #[derive(Clone, Copy)]
 enum Destination {
+    Mcp,
     Current,
     Synchronization,
     Host(HostId),
@@ -127,6 +128,12 @@ impl Workspace {
         cx: &mut App,
     ) -> anyhow::Result<AnyWindowHandle> {
         Self::open_settings(owner, Destination::Current, cx)
+    }
+    pub(super) fn mcp_settings_window(
+        owner: Entity<Self>,
+        cx: &mut App,
+    ) -> anyhow::Result<AnyWindowHandle> {
+        Self::open_settings(owner, Destination::Mcp, cx)
     }
     pub(crate) fn sync_settings_window(
         owner: Entity<Self>,
@@ -291,6 +298,7 @@ impl Settings {
     fn open_destination(&mut self, target: Destination, w: &mut Window, cx: &mut Context<Self>) {
         match target {
             Destination::Current => {}
+            Destination::Mcp => self.navigate(Page::Mcp, w, cx),
             Destination::Synchronization if self.page != Page::Synchronization => {
                 self.navigate(Page::Synchronization, w, cx)
             }

@@ -97,7 +97,7 @@ fn observed_exit_survives_interrupted_drain_and_output_is_frozen() -> Result<()>
         (0, "timed_out", "success"),
         (7, "cancelled", "nonzero_exit"),
     ] {
-        let job = Job::new(1, grant.clone(), "run_snippet", None);
+        let job = Job::new(1, grant.clone(), "run_snippet", None, Default::default());
         job.exec_event(ExecEvent::Dispatching)?;
         job.exec_event(ExecEvent::Output {
             stderr: false,
@@ -134,11 +134,11 @@ fn observed_exit_survives_interrupted_drain_and_output_is_frozen() -> Result<()>
 fn open_timeout_and_explicit_rejection_do_not_imply_execution() -> Result<()> {
     let (owner, _) = fixture()?;
     let grant = owner.grants()?.remove(0);
-    let pending = Job::new(1, grant.clone(), "exec", None);
+    let pending = Job::new(1, grant.clone(), "exec", None, Default::default());
     pending.finish(&owner, Err(anyhow::anyhow!("timed_out")));
     assert!(pending.exec_event(ExecEvent::Dispatching).is_err());
     assert_eq!(pending.summary()["outcome"], "not_executed");
-    let rejected = Job::new(2, grant, "exec", None);
+    let rejected = Job::new(2, grant, "exec", None, Default::default());
     rejected.exec_event(ExecEvent::Dispatching)?;
     rejected.exec_event(ExecEvent::Rejected)?;
     rejected.finish(&owner, Err(anyhow::anyhow!("exec_failed")));
