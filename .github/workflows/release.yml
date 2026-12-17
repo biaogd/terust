@@ -14,13 +14,24 @@ concurrency:
 
 jobs:
   preflight:
-    runs-on: macos-26
+    runs-on: >-
+      ${{ github.repository == 'biaogd/terust' && vars.TERUST_MACOS_RUNNER != 'github-hosted' &&
+          (github.ref == 'refs/heads/main' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))) &&
+          fromJSON('["self-hosted","macOS","ARM64"]') || 'macos-26' }}
     timeout-minutes: 20
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       mode: ${{ steps.version.outputs.mode }}
       manifest: ${{ steps.sources.outputs.manifest }}
+      runner: ${{ runner.environment }}
     steps:
+      - &setup-mac
+        name: Set up Apple Silicon runner
+        if: runner.environment == 'self-hosted'
+        run: |
+          test "$(uname -m)" = arm64
+          xcode-select -p
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -142,7 +153,10 @@ jobs:
 
   package:
     needs: [preflight, checks]
-    runs-on: macos-26
+    # Developer ID and notarization credentials stay on a fresh hosted Mac.
+    runs-on: >-
+      ${{ needs.preflight.outputs.mode == 'preview' && needs.preflight.outputs.runner == 'self-hosted' &&
+          fromJSON('["self-hosted","macOS","ARM64"]') || 'macos-26' }}
     timeout-minutes: 90
     environment: ${{ needs.preflight.outputs.mode == 'notarized' && 'macos-signing' || 'preview' }}
     env:
@@ -150,6 +164,7 @@ jobs:
       RUSTUP_TOOLCHAIN: '1.100.0'
       TERUST_PREPARED_SHA256: ${{ needs.preflight.outputs.manifest }}
     steps:
+      - *setup-mac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
