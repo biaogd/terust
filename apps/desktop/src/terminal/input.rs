@@ -4,6 +4,39 @@ use std::ops::Range;
 use terust_model::BackspaceMode;
 
 impl Terminal {
+    pub(super) fn wheel(&mut self, ev: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let delta = match ev.delta {
+            ScrollDelta::Pixels(p) => f32::from(p.y) / self.cell_height.max(8.),
+            ScrollDelta::Lines(p) => p.y,
+        };
+        if delta == 0. {
+            return;
+        }
+        if delta.signum() != self.scroll_remainder.signum() {
+            self.scroll_remainder = 0.;
+        }
+        self.scroll_remainder += delta;
+        let lines = self.scroll_remainder.trunc() as i32;
+        if lines == 0 {
+            return;
+        }
+        self.scroll_remainder -= lines as f32;
+        let (column, row, _) = self.cell_at(ev.position);
+        let modifiers = terust_terminal::Modifiers {
+            shift: ev.modifiers.shift,
+            alt: ev.modifiers.alt,
+            control: ev.modifiers.control,
+        };
+        if self.is_active()
+            && let Some(bytes) = self.screen.wheel_input(lines, column, row, modifiers)
+        {
+            self.write(bytes);
+        } else {
+            self.screen.scroll(lines);
+        }
+        cx.notify();
+    }
+
     pub(crate) fn use_snippet(
         &mut self,
         script: &str,

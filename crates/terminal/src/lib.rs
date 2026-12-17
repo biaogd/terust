@@ -2,6 +2,7 @@
 mod keyboard;
 mod scrollback;
 mod transcript;
+mod wheel;
 pub use transcript::Transcript;
 
 pub use alacritty_terminal::vte::ansi::{Color, NamedColor};
@@ -279,6 +280,7 @@ impl Screen {
         self.parser = Processor::new();
         // Leave full-screen applications and restore ordinary shell input modes.
         self.feed(b"\x1b[?1049l\x1b[?1l\x1b[?2004l\x1b[?25h\x1b[0m");
+        self.feed(b"\x1b[?1000;1002;1003;1005;1006l\x1b[?1007h");
         self.follow_input();
     }
     pub fn paste(&self, text: &str) -> Vec<u8> {

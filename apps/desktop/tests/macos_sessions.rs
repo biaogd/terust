@@ -968,6 +968,58 @@ async fn local_shell_transmits_input_resize_output_and_exit() -> Result<()> {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn vim_wheel_scrolls_in_local_and_openssh_sessions() -> Result<()> {
+    use terust_terminal::Screen;
+
+    async fn wait_for_row(session: &Session, screen: &mut Screen, expected: &str) -> Result<()> {
+        tokio::time::timeout(Duration::from_secs(8), async {
+            loop {
+                let bytes = match session.events().recv().await? {
+                    Event::Connected => continue,
+                    Event::Data(bytes) => bytes,
+                    _ => anyhow::bail!("Vim session ended before displaying {expected}"),
+                };
+                let reply = screen.feed(&bytes);
+                if !reply.is_empty() {
+                    session.send(SessionCommand::Write(reply))?;
+                }
+                let row: String = screen
+                    .cells()
+                    .take_while(|c| c.row == 0)
+                    .map(|c| c.glyph)
+                    .collect();
+                if row.trim_end() == expected {
+                    return Ok(());
+                }
+            }
+        })
+        .await
+        .with_context(|| format!("Timed out waiting for first Vim row {expected}"))?
+    }
+
+    let dir = tempdir()?;
+    let (_server, connection) = connect_openssh(dir.path(), "ForceCommand /bin/sh -i").await?;
+    for session in [terust_pty::open()?, connection.open_shell()] {
+        let mut screen = Screen::new(80, 24);
+        session.send(SessionCommand::Write(
+            b"/usr/bin/vim -Nu NONE -i NONE -n -c 'set mouse=a ttymouse=sgr' -c 'call setline(1, range(101, 280))'\r".to_vec(),
+        ))?;
+        wait_for_row(&session, &mut screen, "101").await?;
+        for (lines, expected) in [(-1, "104"), (1, "101")] {
+            let bytes = screen
+                .wheel_input(lines, 3, 5, Default::default())
+                .context("Vim did not request wheel input")?;
+            ensure!(bytes.starts_with(b"\x1b[<"), "Expected an SGR mouse report");
+            session.send(SessionCommand::Write(bytes))?;
+            wait_for_row(&session, &mut screen, expected).await?;
+        }
+        session.send(SessionCommand::Write(b":qa!\r".to_vec()))?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn local_vim_displays_wide_and_combining_input_and_restores_the_shell() -> Result<()> {
     let session = terust_pty::open()?;
     let mut screen = terust_terminal::Screen::new(80, 24);

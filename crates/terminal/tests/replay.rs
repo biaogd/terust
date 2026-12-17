@@ -1,6 +1,45 @@
 use terust_terminal::{Modifiers, Screen};
 
 #[test]
+fn wheel_routes_to_mouse_then_alternate_cursor_keys_then_history() {
+    let mut screen = Screen::new(300, 24);
+    let wheel = |s: &Screen, lines| s.wheel_input(lines, 4, 2, Modifiers::default());
+    assert_eq!(wheel(&screen, 2), None);
+    screen.feed(b"\x1b[?1049h");
+    assert_eq!(wheel(&screen, -2).unwrap(), b"\x1b[B\x1b[B");
+    screen.feed(b"\x1b[?1h\x1b[?1002h\x1b[?1006h");
+    assert_eq!(wheel(&screen, 2).unwrap(), b"\x1b[<64;5;3M");
+    assert_eq!(wheel(&screen, -1).unwrap(), b"\x1b[<65;5;3M");
+    assert_eq!(wheel(&screen, 0), None);
+    screen.feed(b"\x1b[?1002l");
+    assert_eq!(wheel(&screen, 1).unwrap(), b"\x1bOA");
+    assert_eq!(wheel(&screen, i32::MIN).unwrap().len(), 64 * 3);
+    screen.feed(b"\x1b[?1007l");
+    assert_eq!(wheel(&screen, 1), None);
+    screen.feed(b"\x1b[?1007h\x1b[?1049l");
+    assert_eq!(wheel(&screen, 1), None);
+}
+
+#[test]
+fn wheel_coordinates_respect_encoding_and_reconnect_resets_reporting() {
+    let mut screen = Screen::new(300, 24);
+    let wheel = |s: &Screen, x| s.wheel_input(-1, x, 30, Modifiers::default());
+    screen.feed(b"\x1b[?1000h");
+    assert_eq!(wheel(&screen, 222).unwrap(), b"\x1b[Ma\xff8");
+    assert_eq!(wheel(&screen, 223), None);
+    screen.feed(b"\x1b[?1005h");
+    assert_eq!(wheel(&screen, 223).unwrap(), b"\x1b[Ma\xc4\x808");
+    screen.feed(b"\x1b[?1003h\x1b[?1006h\x1b[?1007l");
+    assert_eq!(wheel(&screen, 320).unwrap(), b"\x1b[<65;300;24M");
+    screen.resume_session();
+    assert_eq!(wheel(&screen, 1), None);
+    screen.feed(b"\x1b[?1049h");
+    assert_eq!(wheel(&screen, 1).unwrap(), b"\x1b[B");
+    screen.feed(b"\x1b[?1002h");
+    assert_eq!(wheel(&screen, 1).unwrap(), b"\x1b[Ma\"8");
+}
+
+#[test]
 fn completion_uses_only_an_echoed_command_word_and_bells_are_consumed_once() {
     let mut screen = Screen::new(64, 8);
     screen.feed(b"Password: se");

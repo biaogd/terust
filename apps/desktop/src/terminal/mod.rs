@@ -658,7 +658,6 @@ impl Render for Terminal {
         }
         let view = cx.entity();
         let theme = self.active_theme();
-        let line_height = self.cell_height.max(8.0);
         let completion = self.completion(w, cx);
         let closed_after_active = self.can_restart();
         col()
@@ -734,16 +733,7 @@ impl Render for Terminal {
                             cx.notify();
                         }
                     }))
-                    .on_scroll_wheel(cx.listener(move |t, ev: &ScrollWheelEvent, _, cx| {
-                        t.scroll_remainder +=
-                            f32::from(ev.delta.pixel_delta(px(line_height)).y) / line_height;
-                        let lines = t.scroll_remainder.trunc() as i32;
-                        if lines != 0 {
-                            t.scroll_remainder -= lines as f32;
-                            t.screen.scroll(lines);
-                            cx.notify();
-                        }
-                    }))
+                    .on_scroll_wheel(cx.listener(Self::wheel))
                     .child(
                         canvas(
                             |_, _, _| (),

@@ -8,6 +8,77 @@ use terust_session::{
 use tokio::sync::oneshot;
 
 #[gpui::test]
+fn wheel_reaches_vim_and_returns_to_local_history_after_exit(cx: &mut TestAppContext) {
+    use gpui::{ScrollDelta, ScrollWheelEvent, point, px};
+    use terust_session::Command;
+
+    cx.update(gpui_component::init);
+    for kind in [SessionKind::Local, SessionKind::Ssh] {
+        let (session, backend) = terust_session::channel();
+        let mut view = None;
+        let (_, w) = cx.add_window_view(|w, cx| {
+            let terminal = cx.new(|cx| Terminal::new(session, "qa".into(), kind, w, cx));
+            view = Some(terminal.clone());
+            Root::new(terminal, w, cx)
+        });
+        let terminal = view.unwrap();
+        w.update(|w, cx| {
+            terminal.update(cx, |t, cx| {
+                t.receive(Event::Connected, w, cx);
+                t.receive(Event::Data(b"line\r\n".repeat(300)), w, cx);
+                t.receive(Event::Data(b"\x1b[?1049h\x1b[?1h".to_vec()), w, cx);
+                cx.notify();
+            });
+        });
+        w.simulate_resize(gpui::size(px(800.), px(500.)));
+        w.run_until_parked();
+        let (position, half_line) = w.update(|_, cx| {
+            let t = terminal.read(cx);
+            (
+                t.bounds.origin + point(px(2.5 * t.cell_width), px(3.5 * t.cell_height)),
+                px(0.5 * t.cell_height),
+            )
+        });
+        let written = || {
+            std::iter::from_fn(|| backend.commands.try_recv().ok())
+                .filter_map(|c| match c {
+                    Command::Write(bytes) => Some(bytes),
+                    Command::Resize { .. } => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let wheel = |delta| ScrollWheelEvent {
+            position,
+            delta,
+            ..Default::default()
+        };
+        let down = ScrollDelta::Pixels(point(px(0.), -half_line));
+        w.simulate_event(wheel(down));
+        w.update(|_, cx| assert_eq!(terminal.read(cx).scroll_remainder, -0.5));
+        assert!(written().is_empty());
+        w.simulate_event(wheel(down));
+        assert_eq!(written(), [b"\x1bOB".to_vec()]);
+        w.update(|w, cx| {
+            terminal.update(cx, |t, cx| {
+                t.receive(Event::Data(b"\x1b[?1002h\x1b[?1006h".to_vec()), w, cx);
+            })
+        });
+        let up = ScrollDelta::Lines(point(0., 1.));
+        w.simulate_event(wheel(up));
+        assert_eq!(written(), [b"\x1b[<64;3;4M".to_vec()]);
+        let bottom = w.update(|w, cx| {
+            terminal.update(cx, |t, cx| {
+                t.receive(Event::Data(b"\x1b[?1002l\x1b[?1049l".to_vec()), w, cx);
+                t.screen.cursor().1
+            })
+        });
+        w.simulate_event(wheel(up));
+        w.update(|_, cx| assert_eq!(terminal.read(cx).screen.cursor().1, bottom + 1));
+        assert!(written().is_empty());
+    }
+}
+
+#[gpui::test]
 fn terminal_tabs_reach_the_session_with_and_without_suggestions(cx: &mut TestAppContext) {
     use crate::preferences;
     use gpui::EntityInputHandler;
