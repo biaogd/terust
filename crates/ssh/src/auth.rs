@@ -46,6 +46,7 @@ pub async fn server_host_key(endpoint: &Endpoint) -> Result<HostKey> {
     use std::time::Duration;
     let limit = Duration::from_secs(15);
     let config = client::Config {
+        preferred: crate::algorithms::PREFERRED,
         inactivity_timeout: Some(limit),
         ..Default::default()
     };

@@ -54,6 +54,25 @@ impl AuthServer {
     }
 
     async fn listen(port: u16, key: PrivateKey, auth: AuthenticationFixture) -> Result<Self> {
+        Self::listen_with_preferences(port, key, auth, russh::Preferred::DEFAULT).await
+    }
+
+    pub async fn with_algorithms(preferred: russh::Preferred) -> Result<Self> {
+        Self::listen_with_preferences(
+            0,
+            Self::new_key()?,
+            AuthenticationFixture::Password,
+            preferred,
+        )
+        .await
+    }
+
+    async fn listen_with_preferences(
+        port: u16,
+        key: PrivateKey,
+        auth: AuthenticationFixture,
+        preferred: russh::Preferred,
+    ) -> Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
         let port = listener.local_addr()?.port();
         let first_method = match &auth {
@@ -62,6 +81,7 @@ impl AuthServer {
             AuthenticationFixture::KeyThenInteractive(_) => MethodKind::PublicKey,
         };
         let config = server::Config {
+            preferred,
             keys: vec![key],
             methods: [first_method].as_slice().into(),
             auth_rejection_time: Duration::from_millis(50),

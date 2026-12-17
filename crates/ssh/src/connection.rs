@@ -130,6 +130,7 @@ impl SshConnection {
             Purpose::Shared => Duration::from_secs(30),
         };
         let config = client::Config {
+            preferred: crate::algorithms::PREFERRED,
             keepalive_interval: Some(keepalive),
             keepalive_max: 3,
             ..Default::default()

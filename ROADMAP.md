@@ -4,6 +4,8 @@
 
 ## 公开源码验收
 
+- **v0.2.1**。[SSH 协商测试](apps/desktop/tests/support/ssh_algorithms.rs)覆盖指纹验证、认证、终端输出、命令执行与 SFTP 换钥。在 macOS 回环 OpenSSH 10.3p1 上逐项验证 12 个密钥交换名称搭配 AES-128-GCM。macOS Termius 10.4.1 的 Quick Connect 握手通告了新增 11 项中的 9 项，另两个 SNTRUP761/X25519 名称用于兼容 OpenSSH。
+
 - **v0.2.0**。[三平台检查](https://github.com/biaogd/terust/actions/runs/49825583419)覆盖 [MCP 会话隔离](crates/automation/src/engine/tests.rs)、[本机 HTTP](apps/desktop/tests/support/mcp_http.rs)、[配置切换](crates/mcp/src/config/transport.rs)和旧 Vault 升级。stdio 保持默认，HTTP 需要手动启用。MCP 是 Terust 扩展，macOS Termius 10.4.1 未对照该场景。
 
 - [SFTP 单文件续传](apps/desktop/src/workspace/sftp/transfers/reconnect/tests.rs)验证断线重试、暂停、继续、取消和撤销信任。[文件权限测试](apps/desktop/tests/support/sftp_permissions.rs)覆盖上传与远程复制。[标签测试](apps/desktop/src/workspace/launcher/tests.rs)验证 SFTP 在宽、窄窗口的点击区域。入口参照 macOS Termius 10.4.1，断点续传按 Terust 的交互验收。

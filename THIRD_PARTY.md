@@ -11,7 +11,7 @@ Terust's original software is licensed under [GPL-3.0-only](LICENSE). The deskto
 
 ## Source dependency inventory
 
-The table lists **900 external Rust package versions** resolved from `Cargo.lock`, including build, test and platform-specific dependencies. Crates are fetched separately by Cargo. Each link points to the exact upstream release. License expressions are preserved as declared, including older slash notation. To reproduce this inventory with Cargo, select packages with a non-null `source` from `cargo metadata --format-version 1 --locked` and compare the `name`, `version` and `license` fields.
+The table lists **907 external Rust package versions** resolved from `Cargo.lock`, including build, test and platform-specific dependencies. Crates are fetched separately by Cargo. Each link points to the exact upstream release. License expressions are preserved as declared, including older slash notation. To reproduce this inventory with Cargo, select packages with a non-null `source` from `cargo metadata --format-version 1 --locked` and compare the `name`, `version` and `license` fields.
 
 - For `self_cell`, use the Apache-2.0 option. For `r-efi`, use MIT. Honor all parts of expressions joined by `AND`, including ring's Apache-2.0 and ISC notices and Unicode data notices.
 - Keep the MPL-2.0 notices and corresponding source for `cbindgen`, `dwrote` and `option-ext` wherever applicable. These upstream crates have not been modified here.
@@ -367,6 +367,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [jobserver](https://crates.io/crates/jobserver/0.1.35) | 0.1.35 | `MIT OR Apache-2.0` |
 | [js-sys](https://crates.io/crates/js-sys/0.3.107) | 0.3.107 | `MIT OR Apache-2.0` |
 | [keccak](https://crates.io/crates/keccak/0.2.2) | 0.2.2 | `Apache-2.0 OR MIT` |
+| [kem](https://crates.io/crates/kem/0.3.0) | 0.3.0 | `Apache-2.0 OR MIT` |
 | [khronos-egl](https://crates.io/crates/khronos-egl/6.0.0) | 6.0.0 | `MIT/Apache-2.0` |
 | [kqueue](https://crates.io/crates/kqueue/1.2.1) | 1.2.1 | `MIT` |
 | [kqueue-sys](https://crates.io/crates/kqueue-sys/1.1.2) | 1.1.2 | `MIT` |
@@ -418,6 +419,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [mio](https://crates.io/crates/mio/1.2.5) | 1.2.5 | `MIT` |
 | [miow](https://crates.io/crates/miow/0.6.1) | 0.6.1 | `MIT OR Apache-2.0` |
 | [ml-dsa](https://crates.io/crates/ml-dsa/0.1.2) | 0.1.2 | `Apache-2.0 OR MIT` |
+| [ml-kem](https://crates.io/crates/ml-kem/0.3.2) | 0.3.2 | `Apache-2.0 OR MIT` |
 | [module-lattice](https://crates.io/crates/module-lattice/0.2.6) | 0.2.6 | `Apache-2.0 OR MIT` |
 | [moxcms](https://crates.io/crates/moxcms/0.8.1) | 0.8.1 | `BSD-3-Clause OR Apache-2.0` |
 | [multiversion](https://crates.io/crates/multiversion/0.8.1) | 0.8.1 | `MIT OR Apache-2.0` |
@@ -440,6 +442,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [ntapi](https://crates.io/crates/ntapi/0.4.3) | 0.4.3 | `Apache-2.0 OR MIT` |
 | [num](https://crates.io/crates/num/0.4.3) | 0.4.3 | `MIT OR Apache-2.0` |
 | [num-bigint](https://crates.io/crates/num-bigint/0.4.8) | 0.4.8 | `MIT OR Apache-2.0` |
+| [num-bigint](https://crates.io/crates/num-bigint/0.5.1) | 0.5.1 | `MIT OR Apache-2.0` |
 | [num-bigint-dig](https://crates.io/crates/num-bigint-dig/0.8.6) | 0.8.6 | `MIT/Apache-2.0` |
 | [num-complex](https://crates.io/crates/num-complex/0.4.6) | 0.4.6 | `MIT OR Apache-2.0` |
 | [num-derive](https://crates.io/crates/num-derive/0.4.2) | 0.4.2 | `MIT OR Apache-2.0` |
@@ -538,6 +541,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [rand](https://crates.io/crates/rand/0.10.4) | 0.10.4 | `MIT OR Apache-2.0` |
 | [rand_chacha](https://crates.io/crates/rand_chacha/0.3.1) | 0.3.1 | `MIT OR Apache-2.0` |
 | [rand_chacha](https://crates.io/crates/rand_chacha/0.9.0) | 0.9.0 | `MIT OR Apache-2.0` |
+| [rand_chacha](https://crates.io/crates/rand_chacha/0.10.0) | 0.10.0 | `MIT OR Apache-2.0` |
 | [rand_core](https://crates.io/crates/rand_core/0.6.4) | 0.6.4 | `MIT OR Apache-2.0` |
 | [rand_core](https://crates.io/crates/rand_core/0.9.5) | 0.9.5 | `MIT OR Apache-2.0` |
 | [rand_core](https://crates.io/crates/rand_core/0.10.1) | 0.10.1 | `MIT OR Apache-2.0` |
@@ -631,6 +635,8 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [sha1_smol](https://crates.io/crates/sha1_smol/1.0.1) | 1.0.1 | `BSD-3-Clause` |
 | [sha2](https://crates.io/crates/sha2/0.10.9) | 0.10.9 | `MIT OR Apache-2.0` |
 | [sha2](https://crates.io/crates/sha2/0.11.3) | 0.11.3 | `MIT OR Apache-2.0` |
+| [sha3](https://crates.io/crates/sha3/0.11.0) | 0.11.0 | `MIT OR Apache-2.0` |
+| [sha3](https://crates.io/crates/sha3/0.12.0) | 0.12.0 | `MIT OR Apache-2.0` |
 | [shake](https://crates.io/crates/shake/0.1.0) | 0.1.0 | `MIT OR Apache-2.0` |
 | [shared_library](https://crates.io/crates/shared_library/0.1.9) | 0.1.9 | `Apache-2.0/MIT` |
 | [shell-words](https://crates.io/crates/shell-words/1.1.1) | 1.1.1 | `MIT/Apache-2.0` |
@@ -650,6 +656,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [smallvec](https://crates.io/crates/smallvec/1.16.6) | 1.16.6 | `MIT OR Apache-2.0` |
 | [smol](https://crates.io/crates/smol/2.0.2) | 2.0.2 | `Apache-2.0 OR MIT` |
 | [smol_str](https://crates.io/crates/smol_str/0.2.2) | 0.2.2 | `MIT OR Apache-2.0` |
+| [sntrup-kem](https://crates.io/crates/sntrup-kem/0.1.0-rc.0) | 0.1.0-rc.0 | `MIT OR Apache-2.0` |
 | [socket2](https://crates.io/crates/socket2/0.6.5) | 0.6.5 | `MIT OR Apache-2.0` |
 | [spin](https://crates.io/crates/spin/0.9.9) | 0.9.9 | `MIT` |
 | [spirv](https://crates.io/crates/spirv/0.3.0+sdk-1.3.268.0) | 0.3.0+sdk-1.3.268.0 | `Apache-2.0` |

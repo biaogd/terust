@@ -1,5 +1,11 @@
 [Terust](README.md) · [简体中文](#中文版)
 
+# Terust 0.2.1 · SSH compatibility · 2026-12-17
+
+- Terust now prefers hybrid ML-KEM with X25519 when the server offers it. Both SNTRUP761/X25519 names are supported.
+- Servers that require NIST ECDH, SHA-2 Diffie-Hellman or AES-128-GCM can now connect. Host verification, terminals, SFTP, port forwarding and MCP use the same SSH preferences.
+- No configuration changes are needed. The vault format stays at v29. If upgrading from v0.1.6 or earlier, back up your vault before opening it and keep access to your system keychain.
+
 # Terust 0.2.0 · Isolated MCP sessions and optional local HTTP · 2026-12-16
 
 **Before upgrading**, finish transfers and agent tasks, quit Terust and all MCP clients, and back up the entire vault directory. Keep access to your system keychain. Opening the vault in Desktop, MCP or the CLI migrates it to schema v29. To roll back to v0.1.6 or earlier, restore the pre-upgrade backup.
@@ -58,6 +64,12 @@ The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includ
 - Back up your vault before upgrading to schema v26. Keep databases, invitations, recovery codes and MCP tokens out of source control.
 
 ## 中文版
+
+**Terust 0.2.1 SSH 兼容性 · 2026-12-17**
+
+- 服务器支持时，Terust 优先使用 ML-KEM 与 X25519 的混合密钥交换，并兼容 SNTRUP761/X25519 的两种协议名称。
+- 现在可以连接要求使用 NIST ECDH、SHA-2 Diffie-Hellman 或 AES-128-GCM 的服务器。主机指纹验证、终端、SFTP、端口转发和 MCP 共用相同的 SSH 协商配置。
+- 无需修改配置，Vault 格式沿用 v29。从 v0.1.6 或更早版本升级时，请先备份 Vault，并保留系统凭据库的访问权限。
 
 **Terust 0.2.0 MCP 会话隔离与可选的本机 HTTP · 2026-12-16**
 

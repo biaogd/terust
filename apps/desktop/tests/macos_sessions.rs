@@ -10,6 +10,8 @@ mod sftp_permissions;
 #[cfg(unix)]
 #[path = "support/sftp_resume.rs"]
 mod sftp_resume;
+#[path = "support/ssh_algorithms.rs"]
+mod ssh_algorithms;
 
 use anyhow::Result;
 #[cfg(unix)]

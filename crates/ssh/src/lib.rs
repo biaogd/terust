@@ -1,4 +1,5 @@
 //! Authenticated SSH connections and interactive sessions.
+mod algorithms;
 mod auth;
 mod connection;
 pub mod forwarding;
