@@ -17,11 +17,11 @@ For stdio on Windows, point the client at the full path of `terust.exe` with the
 1. Move Terust to its intended location first. Choose **Settings → MCP → Connect Codex**. Review the destination before confirming. Terust enables MCP, creates or reuses a client and merges the server entry into the user configuration.
 2. Restart Codex and call `list_hosts`. A new client should receive an empty list. This is a successful connection with no grants.
 3. [Grant access](#grant-access) to one test host. Call `list_hosts` again and check that only the expected host appears. For a first command, request `uptime` in **Ask Before Execution** mode and check the target and command before approving once.
-4. Review the call in **Vaults → Agent Activity** (stable v0.2.1) or [Agents → Activity](#grouping-calls-in-agents) (development build). When finished, change the grant to **Disabled** and save it. Revoke the whole client if you no longer use it.
+4. Review the call in **Vaults → Agent Activity** (stable v0.2.1) or [Agents → Activity](#grouping-calls-in-agents) (preview). When finished, change the grant to **Disabled** and save it. Revoke the whole client if you no longer use it.
 
 ## Optional local HTTP
 
-Use [stateful Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) to connect multiple agents without a helper process per client. [Back up your vault](guide.md) before using v0.2.2-beta.1. Releases through v0.2.1 cannot open a v30 database.
+Use [stateful Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) to connect multiple agents without a helper process per client. [Back up your vault](guide.md) before using v0.2.2-beta.2. Releases through v0.2.1 cannot open a v30 database.
 
 1. Enable MCP in **Settings → MCP**, then choose **Start HTTP**. Confirm **Local HTTP · Running**. The only endpoint is `http://127.0.0.1:47861/mcp`. If the port is busy, check which program owns it before selecting **Retry**. Another local process could claim this port while Desktop is closed. Use this only on trusted machines, never forward the port and prefer stdio on shared computers.
 2. Set **Setup transport** to HTTP and choose Codex, Claude Code or Cursor from the agent menu. Choose Connect or **Switch to HTTP** and verify the client identity and file path. Terust writes only after confirmation and preserves the client's grants. Restart the agent and call `list_hosts`. Starting the listener alone never edits an agent configuration.
@@ -120,7 +120,7 @@ Tool results are returned to the calling app and can reach its model provider. T
 
 ## Grouping calls in Agents
 
-The development build (v0.2.2-beta.1) adds **Agents** beside SFTP. Restart stdio clients after upgrading to load the new tool schema. The examples below use simulated MCP sessions and tasks.
+The preview (v0.2.2-beta.2) adds **Agents** beside SFTP. Restart stdio clients after upgrading to load the new tool schema. The examples below use simulated MCP sessions and tasks.
 
 ![Agents overview with Codex checking two API hosts while Claude Code runs integration tests](screenshots/agents.jpg)
 

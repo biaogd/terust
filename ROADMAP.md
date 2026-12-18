@@ -4,6 +4,8 @@
 
 ## 公开源码验收
 
+- [v0.2.2-beta.2 预览版](releases/v0.2.2-beta.2.md) 包含 Agents 任务聚合、Vim 滚轮、复制时遮盖隐藏文字、未开启括号粘贴时的换行保护和 SSH 重连状态重置。沿用 Vault v30。正式版用户需在首次打开预览版前备份整个 Vault。
+
 - [终端测试](apps/desktop/src/terminal/tests.rs)覆盖复制时遮盖隐藏文字，以及关闭括号粘贴时拦截带换行的输入。macOS Termius 10.4.1 实测会直接发送两行，Terust 增加了拦截提示。[回环 SSH 测试](apps/desktop/src/workspace/tests/network.rs)验证重连后保留历史并重置显示模式。
 
 - [Vim 滚轮测试](apps/desktop/tests/macos_sessions.rs)覆盖本地终端和回环 OpenSSH。参照 macOS Termius 10.4.1，在 Vim 开启鼠标上报时滚动正文，关闭上报时用方向键移动光标。

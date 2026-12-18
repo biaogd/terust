@@ -1,5 +1,14 @@
 [Terust](README.md) · [简体中文](#中文版)
 
+# Terust 0.2.2-beta.2 · Agents and terminal fixes · 2026-12-18
+
+**Back up your vault first.** Quit Terust and all MCP clients. Back up the complete vault directory and retain access to your system keychain. Desktop, MCP and the CLI can each migrate the vault to v30. To return to v0.2.1 or earlier, restore your pre-upgrade backup.
+
+- **Agents** groups related MCP calls across hosts. Expand a task in **Activity** to check each operation and exit code. Approve requests from any tab.
+- Vim receives mouse wheel events when mouse reporting is enabled. Exiting Vim restores normal terminal scrollback.
+- Copying terminal text replaces concealed characters with spaces. When bracketed paste is off, Terust blocks an entire paste containing a line break, including a trailing return.
+- SSH reconnects keep scrollback and reset terminal modes before the new shell starts. Terust never replays previous input.
+
 # Terust 0.2.2-beta.1 · Agents preview · 2026-12-17
 
 **Preview for testing.** Back up the entire vault directory and keep access to your system keychain before opening this build. Quit Terust and all MCP clients first. Desktop, MCP and CLI can each migrate the vault to v30. To return to v0.2.1 or earlier, restore the pre-upgrade backup.
@@ -72,6 +81,15 @@ The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includ
 - Back up your vault before upgrading to schema v26. Keep databases, invitations, recovery codes and MCP tokens out of source control.
 
 ## 中文版
+
+**Terust 0.2.2-beta.2 Agents 预览与终端修复 · 2026-12-18**
+
+**请先备份 Vault。** 退出 Terust 和所有 MCP 客户端，备份整个 Vault 目录，并保留系统凭据库的访问权限。桌面端、MCP 和命令行均可能将 Vault 升级到 v30。回退到 v0.2.1 或更早版本需要恢复升级前的备份。
+
+- **Agents** 按任务汇总多台主机上的 MCP 调用。在 **Activity** 展开任务可查看每步结果和退出码，审批浮窗在任意标签页都可使用。
+- Vim 开启鼠标上报后可用滚轮滚动，退出 Vim 后恢复浏览终端历史。
+- 复制终端内容时用空格替换隐藏字符。未启用括号粘贴时，含换行的内容会被整段拦截，包括末尾的回车。
+- SSH 重连保留回滚历史，在新 Shell 启动前重置终端模式，不重放之前的输入。
 
 **Terust 0.2.2-beta.1 Agents 预览版 · 2026-12-17**
 
