@@ -11,7 +11,7 @@ Terust 的本地 MCP 服务与 Desktop 共用 Vault、Keychain 和已信任主�
 3. 在 Desktop 保存主机和 SSH 用户名。在 **Host access** 选择主机。若本机尚未信任，点击 **Verify Host**，核对地址、端口、算法和 SHA256 指纹，确认无误后点 **Trust Host**。也可在普通 SSH 连接时选 **Add and continue**。
 4. 在 Host access 选择主机，核对用户名、端点及指纹。设置权限并确认 Save Access。也可从已保存的主机编辑页选择 MCP Access → Manage。Apply to Group 会把当前设置应用到同组现有主机，覆盖其原授权。任一目标不满足条件则整批回滚。新增、移入或从其他设备同步的主机需要单独授权。
 5. 自定义客户端可展开 **Manage clients**，按需开启 MCP，通过 **Add Client** 创建独立身份。内置安装支持从 **Install…** 选择目标应用，其他应用可按下文手动接入。
-6. 在顶部 **Agents** 查看在线客户端、连接、活动任务和近期记录。点击待审批任务的 **Review** 可打开对应浮窗。仍可取消任务、断开指定主机或撤销客户端。撤销后客户端配置文件中的旧令牌失效，旧条目可在对应应用中移除。
+6. 正式版 v0.2.1 在 **Vaults → Agent Activity** 查看调用。开发版从顶部 [Agents](#agents-任务视图) 查看客户端、连接、任务和近期记录。点击待审批任务的 **Review** 可打开对应浮窗。仍可取消任务、断开指定主机或撤销客户端。撤销后客户端配置文件中的旧令牌失效，旧条目可在对应应用中移除。
 
 配置中包含明文客户端令牌。只把它放在自己的私有用户配置中，不要粘贴到聊天、项目文件或工单。配置安装使用临时文件合并。macOS 和 Linux 使用 0600 权限，Windows 在创建文件时就只授权当前用户。遇到无效格式、符号链接或读取后发现内容变化时会停止。安装和修复只会在用户确认后写入。默认位置见下表。
 
@@ -106,12 +106,18 @@ SFTP 和日志读取独立授权，默认关闭。允许脚本即允许读取内
 
 ## Agents 任务视图
 
-v0.2.2-beta.1 在 SFTP 旁新增 **Agents**。v0.2.1 的入口仍为 **Vaults → Agent Activity**。更新后重启 stdio 客户端，让它加载新的工具参数。
+开发版（v0.2.2-beta.1）在 SFTP 旁新增 **Agents**。更新后重启 stdio 客户端，让它加载新的工具参数。下图使用模拟的 MCP 会话和任务。
+
+![Agents 总览中，Codex 正在检查两台 API 主机，Claude Code 正在跑集成测试](screenshots/agents.jpg)
 
 - **Overview** 的 **Running now** 显示当前执行或待审批的调用。极短调用可能在两次刷新间完成，可在 **Activity** 查看。**Needs attention** 展示最近三组异常，点 **Review** 查看其余记录。**Host access** 可查看授权、断开连接或撤销客户端。
 - 同一 MCP 会话内，给相关操作传相同的 `task_group_id`，如 `release-84`。用 `task_name` 指定简短标题，如“发布订单服务”。两个字段均可选，最多各 128 个字符。标题随本机审计加密保存，即使 Logs 关闭也会保留。不要填写密码、命令或输出。
 - 支持这些参数的工具包括 `list_hosts`、`exec`、`run_snippet`、`open_session` 和 SFTP 文件工具。可以在 `list_hosts` 时命名，在后续操作中复用分组 ID。缺少显式 ID 时，若收到 Codex 对话和轮次标识，则按该轮分组。仅同名、同主机或同一会话的操作保持独立。
 - 所有已知调用结束后，该组退出 **Running now**。**Calls complete** 只说明当前记录里的调用已完成，无法确认整个业务目标已实现。相同标识的新调用会重新进入该组。查询和取消单次执行仍用原来的数字 `task_id`。批量取消只请求取消确认时列出的操作，无法阻止后续调用或保证远端进程已退出。
+
+在 **Activity** 中展开 **Check background workers**，可以看到同一条检查命令在 `api-east` 成功，在 `api-west` 返回 **Exit 3**。点击操作行可查看详情。图中的历史命令以已开启 **Settings → Logs → Personal** 为例，事后开启日志无法还原旧命令。
+
+![跨主机任务的三次操作和退出码，按主机展开显示](screenshots/activity.jpg)
 
 ## 工具
 

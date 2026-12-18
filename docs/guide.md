@@ -4,6 +4,8 @@
 
 A **Vault** is the set of hosts, keys, snippets and other records Terust opens together. Start with an empty one to explore the UI. The examples use fictitious hosts. Replace them with systems you manage.
 
+Screenshots show the macOS development build with sample data. Open **Vaults → Agent Activity** in stable v0.2.1 or **Agents** in the development build to review agent calls.
+
 ## Installation and upgrades
 
 Choose an installer from [GitHub Releases](https://github.com/biaogd/terust/releases/latest) and [check its SHA-256 digest](release.md) before opening it. The Windows and Ubuntu installers are unsigned. The macOS DMG uses an ad hoc signature and has no Apple notarization.
@@ -79,6 +81,10 @@ A slash separates group levels. Quote comma-separated tags. The optional `Passwo
 
 ## Terminal and files
 
+When the tab bar fills up, click **…** to search open tabs. Hover over the cloud icon for sync status or click it to open **Settings → Synchronization**.
+
+In the development build, Vim receives wheel events when mouse mode is on. After Vim exits, the wheel scrolls terminal history again. If the program has not enabled bracketed paste, Terust blocks the entire paste when it contains a line break, even a single trailing return. If you see **Paste blocked**, check the text and remove line breaks before retrying.
+
 Press **⌘T** (**Ctrl+Shift+T** on Windows and Linux) or click **+** to search recent connections and open tabs. The list tracks up to 50 saved SSH hosts locally, even with logging off. **Settings → Theme** controls the app. **Settings → Terminal** controls the terminal font, color scheme, input options and emulated `TERM` for new sessions. An explicit host theme overrides the terminal default. Clearing it restores inheritance.
 
 | Mac shortcut | Windows and Linux | Action |
@@ -123,6 +129,12 @@ Use a loopback bind address for access from the listening machine alone. Binding
 - In **Vaults → Snippets**, enter a label and script. The library saves automatically. Press **E** to edit. Double-click or press Enter to run. With no saved targets, choose hosts in the picker. It remembers the selection by default. With targets already set, a run can open SSH sessions and send the script immediately.
 - In a terminal's side panel, expand a snippet. **Paste** lets you inspect it first. **Run** sends it to the current session. Save sidebar edits explicitly.
 - **Shell History** lists recent Bash and Zsh commands. Clicking one saves a snippet. Synced snippets may contain sensitive arguments even when password sync is off. Deleting a package also deletes its contents.
+
+## Review agent tasks
+
+[Connect a client and grant a test host](mcp.en.md#connect-codex) in **Settings → MCP**. With **Ask Before Execution**, ordinary commands open a floating approval panel over the current tab. Click the shield count in the tab bar to reopen a hidden request.
+
+In the development build, **Agents → Overview** shows connected clients, active tasks and recent issues. Open **Activity** to find completed operations or **Host access** to review each client’s grants. See the [multi-host example](mcp.en.md#grouping-calls-in-agents).
 
 ## Logs and troubleshooting
 

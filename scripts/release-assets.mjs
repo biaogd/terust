@@ -3,7 +3,7 @@ import { copyFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { checkPrivatePaths, checkVersion, checksums, verify } from "./release.mjs";
-import { buildGraph } from "./release-sources.mjs";
+import { buildGraph, screenshots } from "./release-sources.mjs";
 
 function ensure(ok, message) {
   if (!ok) throw new Error(message);
@@ -93,7 +93,7 @@ function stage(version, kind) {
   for (const file of ["LICENSE", "README.md", "README.zh-CN.md", "CHANGELOG.md", "CONTRIBUTING.md",
     "SECURITY.md", "THIRD_PARTY.md", "apps/desktop/macos/Terust.png", "docs/guide.md",
     "docs/guide.zh-CN.md", "docs/mcp.md", "docs/mcp.en.md", "docs/sync.md", "docs/sync-design.md",
-    "docs/release.md", ...["terminal", "hosts", "forwarding", "snippets"].map(s => "docs/screenshots/" + s + ".jpg")]) {
+    "docs/release.md", ...screenshots]) {
     mkdirSync(dirname(join(resources, file)), { recursive: true });
     copyFileSync(file, join(resources, file));
   }

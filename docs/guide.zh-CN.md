@@ -4,6 +4,8 @@
 
 **Vault** 是 Terust 一起打开的主机、密钥、脚本等数据。建议首次试用时用空库。示例域名均为虚构，请替换为自己有权访问的主机。
 
+截图来自 macOS 开发版，使用独立的演示数据。正式版 v0.2.1 从 **Vaults → Agent Activity** 查看调用，开发版从顶部 **Agents** 进入。
+
 ## 安装与升级
 
 从 [GitHub Releases](https://github.com/biaogd/terust/releases/latest) 选择对应的安装包，打开前请[核对 SHA-256](release.md#安装与校验)。Windows 和 Ubuntu 安装包未签名，macOS 应用采用临时签名，未经 Apple 公证。
@@ -79,6 +81,10 @@ Database,db.example.com,ssh,2222,demo,Lab/East,postgres
 
 ## 终端与文件
 
+标签栏放不下所有会话时，点击 **…** 搜索已打开的标签。将指针停在右上角的云朵图标上可查看同步状态，点击图标打开 **Settings → Synchronization**。
+
+开发版中，Vim 开启鼠标模式后可以接收滚轮事件。退出 Vim 后，滚轮恢复浏览终端历史。若程序未启用括号粘贴（bracketed paste），含换行的粘贴会被整段拦截，包括仅在末尾多一个回车的命令。看到 **Paste blocked** 时，请检查内容并移除换行后重试。
+
 按 **⌘T**（Windows 和 Linux 用 **Ctrl+Shift+T**） 或点击 **+** 打开新标签页，搜索主机、最近连接和已打开的标签页。最近连接最多保留 50 台已保存的 SSH 主机，仅存本机，关闭日志后仍会更新。**Settings → Theme** 控制全局外观，**Settings → Terminal** 设置字体、终端配色、输入习惯和新会话使用的 `TERM`。主机单独选定的主题优先，清除后恢复继承。
 
 | Mac 快捷键 | Windows 和 Linux | 操作 |
@@ -123,6 +129,12 @@ Database,db.example.com,ssh,2222,demo,Lab/East,postgres
 - 在 **Vaults → Snippets** 填写标签和脚本，片段库自动保存。按 **E** 编辑，双击或按 Enter 运行。未指定目标时会弹出主机选择器，默认记住所选目标。已有目标时，运行操作可能直接建立 SSH 连接并发送脚本。
 - 在终端侧栏展开片段，**Paste** 先粘贴以便检查，**Run** 直接发送到当前会话。侧栏编辑后需要点 **Save**。
 - **Shell History** 列出最近的 Bash 和 Zsh 命令，点击一条就会保存为片段。开启同步后，片段中的敏感参数也会同步，即使未开启凭据同步。删除片段包也会删除包内片段。
+
+## 查看 Agent 任务
+
+在 **Settings → MCP** [接入客户端并授权测试主机](mcp.md#首次接入)。选择 **Ask Before Execution** 后，普通命令会在当前标签弹出审批浮窗。收起浮窗后，点击顶栏的盾牌角标重新打开。
+
+开发版的 **Agents → Overview** 显示在线客户端、正在运行的任务和近期异常。选择 **Activity** 查找已结束的操作，或在 **Host access** 检查每个客户端的主机权限。详见[跨主机任务示例](mcp.md#agents-任务视图)。
 
 ## 日志与排错
 

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { checkPrivatePaths, checkVersion, checksums, verify } from "./release.mjs";
 import { assemble, files } from "./release-assets.mjs";
-import { sourceFile, sourcePaths } from "./release-sources.mjs";
+import { screenshots, sourceFile, sourcePaths } from "./release-sources.mjs";
 import { changes, matrix } from "./ci-matrix.mjs";
 import { invitationDirectory } from "../sync-server/cloudflare/setup-path.mjs";
 
@@ -70,6 +70,23 @@ test("previews follow unstaged moves without masking missing files in tag builds
   renameSync(join(dir, "before.txt"), join(dir, "after.txt"));
   assert.deepEqual(sourcePaths(false, dir), ["after.txt"]);
   assert.ok(sourcePaths(true, dir).includes("before.txt"));
+});
+
+test("both languages reference the same reviewed product screenshots", () => {
+  const used = new Set();
+  for (const [en, zh] of [["README.md", "README.zh-CN.md"], ["docs/guide.md", "docs/guide.zh-CN.md"],
+    ["docs/mcp.en.md", "docs/mcp.md"]]) {
+    const images = file => [...readFileSync(file, "utf8").matchAll(/!\[[^\]]*\]\(((?:docs\/)?screenshots\/[^)]+)\)/g)]
+      .map(([, path]) => file.startsWith("docs/") ? "docs/" + path : path);
+    const paths = images(en);
+    assert.deepEqual(images(zh), paths, zh);
+    for (const path of paths) {
+      assert.ok(sourceFile(path), path);
+      assert.equal(readFileSync(path).readUInt16BE(), 0xffd8, path);
+      used.add(path);
+    }
+  }
+  assert.deepEqual(used, new Set(screenshots));
 });
 
 test("source archive has no implicit inclusion of private or generated files", () => {

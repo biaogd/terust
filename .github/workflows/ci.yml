@@ -188,7 +188,7 @@ jobs:
           resources="$RUNNER_TEMP/Terust.app/Contents/Resources"
           for file in LICENSE README.md README.zh-CN.md CHANGELOG.md CONTRIBUTING.md THIRD_PARTY.md SECURITY.md \
             apps/desktop/macos/Terust.png docs/guide.md docs/guide.zh-CN.md docs/sync.md docs/sync-design.md \
-            docs/mcp.md docs/mcp.en.md docs/release.md docs/screenshots/{terminal,hosts,forwarding,snippets}.jpg; do
+            docs/mcp.md docs/mcp.en.md docs/release.md docs/screenshots/{terminal,hosts,forwarding,snippets,agents,activity}.jpg; do
             cmp "$file" "$resources/$file"
           done
           test ! -e "$resources/docs/acceptance"

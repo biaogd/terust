@@ -17,7 +17,7 @@ For stdio on Windows, point the client at the full path of `terust.exe` with the
 1. Move Terust to its intended location first. Choose **Settings → MCP → Connect Codex**. Review the destination before confirming. Terust enables MCP, creates or reuses a client and merges the server entry into the user configuration.
 2. Restart Codex and call `list_hosts`. A new client should receive an empty list. This is a successful connection with no grants.
 3. [Grant access](#grant-access) to one test host. Call `list_hosts` again and check that only the expected host appears. For a first command, request `uptime` in **Ask Before Execution** mode and check the target and command before approving once.
-4. Inspect **Agents → Activity**. When finished, change the grant to **Disabled** and save it. Revoke the whole client if you no longer use it.
+4. Review the call in **Vaults → Agent Activity** (stable v0.2.1) or [Agents → Activity](#grouping-calls-in-agents) (development build). When finished, change the grant to **Disabled** and save it. Revoke the whole client if you no longer use it.
 
 ## Optional local HTTP
 
@@ -120,13 +120,19 @@ Tool results are returned to the calling app and can reach its model provider. T
 
 ## Grouping calls in Agents
 
-Terust v0.2.2-beta.1 adds **Agents** beside SFTP. In v0.2.1, use **Vaults → Agent Activity**. Restart stdio clients after upgrading to load the new tool schema.
+The development build (v0.2.2-beta.1) adds **Agents** beside SFTP. Restart stdio clients after upgrading to load the new tool schema. The examples below use simulated MCP sessions and tasks.
+
+![Agents overview with Codex checking two API hosts while Claude Code runs integration tests](screenshots/agents.jpg)
 
 **Running now** shows active calls, including approvals. Calls shorter than a refresh interval may only appear in **Activity**. **Needs attention** lists the three latest groups with issues. Select **Review** for more. **Host access** lists grants and lets you disconnect or revoke a client.
 
 Within a single MCP session, reuse a unique `task_group_id` across related calls. Add a short `task_name` such as “Deploy orders API” to label them. Both strings are optional and limited to 128 characters each. Keep secrets out of titles. Titles are encrypted with local audit metadata even when Logs is off.
 
 Use these parameters on `list_hosts`, `exec`, `run_snippet`, `open_session` and SFTP file tools. If no explicit ID is present, a Codex thread and turn pair can correlate calls. Matching titles alone have no effect. A group leaves **Running now** once no active calls remain. **Calls complete** applies only to observed operations. Later calls can rejoin the group. Keep using the numeric `task_id` to inspect or cancel a single job. Group cancellation only targets the selected active calls. Future calls and detached remote processes may still run.
+
+In **Activity**, expand **Check background workers**. The same check succeeded on `api-east` and returned **Exit 3** on `api-west`. Select an operation for details. The command previews shown here require **Settings → Logs → Personal** at the time of execution. Enabling it later cannot recover past commands.
+
+![One task expanded to show three operations across two hosts and the failed check on api-west](screenshots/activity.jpg)
 
 ## Command line
 

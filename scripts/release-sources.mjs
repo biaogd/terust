@@ -9,6 +9,9 @@ const run = (cmd, args) => execFileSync(cmd, args, {
   encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "inherit"],
 });
 
+export const screenshots = ["terminal", "hosts", "forwarding", "snippets", "agents", "activity"]
+  .map(name => `docs/screenshots/${name}.jpg`);
+
 // Include the complete public project, never the development comparison archive.
 export function sourceFile(file) {
   if (file === "scripts/update-public.hex" || file === "scripts/sign-update.mjs") return true;
@@ -19,7 +22,7 @@ export function sourceFile(file) {
     || /^apps\/desktop\/macos\/(?:Info\.plist|Terust\.png)$/.test(file)
     || /^scripts\/(?:release-assets\.mjs|archive-linux\.sh|package-linux\.sh|package-windows\.ps1|terust\.iss)$/.test(file)
     || /^docs\/(?:architecture|guide(?:\.zh-CN)?|mcp(?:\.en)?|sync(?:-design)?|release)\.md$/.test(file)
-    || /^docs\/screenshots\/(?:terminal|hosts|snippets|forwarding)\.jpg$/.test(file)
+    || screenshots.includes(file)
     || /^scripts\/(?:about\.toml|build-app\.sh|check-dependencies\.mjs|ci-matrix\.mjs|release(?:-sources|\.test)?\.mjs|sign-macos\.sh|test-(?:linux|workspace)\.sh|test-windows\.ps1)$/.test(file)
     || /^releases\/v[0-9.]+(?:-(?:alpha|beta|rc)\.\d+)?\.md$/.test(file)
     || /^sync-server\/cloudflare\/(?:package(?:-lock)?\.json|wrangler\.jsonc|(?:setup|setup-path|test|worker)\.mjs|migrations\/[\w-]+\.sql)$/.test(file);

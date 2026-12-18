@@ -2,15 +2,15 @@
 
 # Terust
 
-**An SSH and SFTP client for macOS, Windows and Linux.**
+**An SSH and SFTP client for macOS, Windows and Linux with built-in MCP support.**
 
 English · [简体中文](README.zh-CN.md) · [Download v0.2.1](#install-terust) · [Desktop guide](docs/guide.md) · [Sync](docs/sync.md) · [MCP](docs/mcp.en.md)
 
-Manage SSH hosts, open terminals, transfer files and forward ports in one window. Terust keeps your vault on your computer and requires no account. You can enable self-hosted encrypted sync or grant an MCP agent access to individual hosts. Both are off by default.
+Manage hosts, open terminals, transfer files and forward ports in one window. Your vault stays on your computer. No account is required. Encrypted sync and MCP are off by default.
 
 ![Two SSH tabs with a service health check and saved snippets alongside the terminal](docs/screenshots/terminal.jpg)
 
-*Terust on macOS. All screenshots use a separate test vault with fictional hosts and simulated terminal output.*
+*Screenshots show the macOS development build with fictional hosts, simulated terminal output and sample tasks. In stable v0.2.1, find agent activity under Vaults → Agent Activity.*
 
 ## Install Terust
 
@@ -23,11 +23,37 @@ Download your installer and [SHA256SUMS](https://github.com/biaogd/terust/releas
 | Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-Linux-amd64.deb) | Unsigned |
 | Linux · x86_64, glibc 2.39+ | [tar.gz](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-Linux-amd64.tar.gz) | Unsigned, [manual installation](docs/release.md#linux-x86_64-archive) |
 
-**Back up your vault before upgrading.** Terust v0.2.2-beta.1 upgrades the vault to v30. To return to v0.2.1 or earlier after using this build, restore the [pre-upgrade backup](docs/guide.md#installation-and-upgrades).
+**Back up your vault before upgrading.** Opening a vault with the development build (v0.2.2-beta.1) migrates it to v30. To return to v0.2.1 or earlier after using this build, restore the [pre-upgrade backup](docs/guide.md#installation-and-upgrades).
 
 On v0.1.2 through v0.2.0, open [Settings → Version](docs/guide.md#in-app-updates) to update. On v0.1.1 or earlier, install v0.2.1 manually.
 
 Open **Vaults → Hosts → New host** to add your first server. For a local terminal, press `⌘L` on macOS or `Ctrl+Shift+L` on Windows and Linux. See the [desktop guide](docs/guide.md) for host verification, file transfers and keyboard shortcuts.
+
+## Use an agent over MCP
+
+Open **Settings → MCP** to connect Codex, Claude Code, Cursor or another [MCP client](docs/mcp.en.md). New clients start with an empty host list. Verify a test host’s fingerprint, select **Ask Before Execution** and save the grant. Ask the agent to run `uptime`. You can check the host and command in the floating panel, then approve once or deny without leaving your terminal.
+
+In **v0.2.1**, review calls in **Vaults → Agent Activity**. The **development build** adds [Agents](docs/mcp.en.md#grouping-calls-in-agents) beside SFTP and groups related operations across hosts.
+
+| Agents → Overview | Agents → Activity |
+| --- | --- |
+| [![Three MCP clients with Codex checking the API on two hosts](docs/screenshots/agents.jpg)](docs/screenshots/agents.jpg) | [![Expanded worker check showing exit code 3 on api-west](docs/screenshots/activity.jpg)](docs/screenshots/activity.jpg) |
+| See connected clients, running tasks and issues to review. | Expand a task to see results and timings for each host. |
+
+Agents use separate SSH sessions. No open terminal tab is required. Terust defaults to stdio and offers [local HTTP](docs/mcp.en.md#optional-local-http) while Desktop is running. To retain future commands and output, enable **Settings → Logs → Personal** first.
+
+## Working with servers
+
+| [Hosts](docs/guide.md#connect-to-a-server) | [Port forwarding](docs/guide.md#forward-a-port) |
+| --- | --- |
+| [![Hosts organized into three groups in dark mode](docs/screenshots/hosts.jpg)](docs/screenshots/hosts.jpg) | [![Editing a local PostgreSQL tunnel in light mode](docs/screenshots/forwarding.jpg)](docs/screenshots/forwarding.jpg) |
+| Group connections, import a CSV and reuse keys. | Set up local, remote or dynamic SOCKS forwarding. |
+
+- **[Terminal](docs/guide.md#terminal-and-files)** — Split sessions, search scrollback, open serial devices and choose from 64 color schemes. Click **…** to search tabs when the bar fills up.
+- **SFTP** — Browse two panes and resolve name conflicts. Pause, verify and resume individual uploads and downloads while Terust stays open.
+- **[Snippets](docs/guide.md#reuse-commands)** — Organize scripts in packages. Paste into the current tab for review or run on selected hosts.
+- **[Logs](docs/guide.md#logs-and-troubleshooting)** — Opt in to encrypted local session logs. Bookmark sessions and add comments. Logs stay on this device.
+- **[Sync](docs/sync.md)** — Deploy a Cloudflare Worker and D1 database for your personal vault. Terust encrypts data before upload and excludes saved passwords and managed keys by default. Pair devices in **Settings → Synchronization** and hover over the cloud icon to check sync status. Keep the recovery code separate from your backups.
 
 ## Run from source
 
@@ -94,24 +120,6 @@ Click **Settings** in the tab bar or press `Ctrl+,`. Close Settings with `Ctrl+W
 | Increase, decrease, reset terminal font size | `Ctrl+=`, `Ctrl+-`, `Ctrl+0` |
 
 The shell still receives `Ctrl+C`. Text fields use `Ctrl+C` and `Ctrl+V`. The local SFTP pane opens common text files, images and PDFs with the system default app. Change file associations in your system settings.
-
-## Working with servers
-
-| [Hosts](docs/guide.md#connect-to-a-server) | [Port forwarding](docs/guide.md#forward-a-port) |
-| --- | --- |
-| [![Hosts organized into three groups in dark mode](docs/screenshots/hosts.jpg)](docs/screenshots/hosts.jpg) | [![Editing a local PostgreSQL tunnel in light mode](docs/screenshots/forwarding.jpg)](docs/screenshots/forwarding.jpg) |
-| Group connections, import a CSV and reuse keys. | Set up local, remote or dynamic SOCKS forwarding. |
-
-- **Terminal** — Search scrollback, split sessions, open serial devices and choose from 64 color schemes.
-- **SFTP** — Browse two locations side by side, copy selections and resolve filename conflicts.
-- **[Snippets](docs/guide.md#reuse-commands)** — Keep scripts in packages. Paste into the current tab for review or run on selected hosts.
-- **Logs** — Opt in to encrypted local output, bookmarks and comments. Logs stay on this device.
-
-## Optional integrations
-
-**[Sync your devices](docs/sync.md)** with one Cloudflare Worker and D1 database per personal vault. The desktop encrypts data before upload. Saved passwords and managed keys are excluded by default. Keep the recovery code separate from your backups.
-
-**[Connect an agent](docs/mcp.en.md)** in **Settings → MCP**. Choose Codex, Claude Code, Cursor or manual setup. stdio remains the default. Multiple agents can also share an optional local HTTP listener while Desktop is running. Each client starts with zero host grants. Review commands in Desktop and inspect results in **Agents → Activity** (v0.2.2-beta.1) or **Vaults → Agent Activity** (v0.2.1).
 
 ## Project
 

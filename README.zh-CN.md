@@ -2,15 +2,15 @@
 
 # Terust
 
-**适用于 macOS、Windows 和 Linux 的 SSH 与 SFTP 客户端。**
+**适用于 macOS、Windows 和 Linux 的 SSH 与 SFTP 客户端，支持通过 MCP 授权 Agent 操作主机。**
 
 [English](README.md) · 简体中文 · [下载 v0.2.1](#安装-terust) · [桌面使用指南](docs/guide.zh-CN.md) · [同步部署](docs/sync-design.md) · [MCP 接入](docs/mcp.md)
 
-在一个窗口里管理 SSH 主机、打开终端、传输文件和配置端口转发。主机资料保存在本机，无需注册账号。你可以自托管加密同步服务，也可以通过 MCP 逐台授权 Agent 访问主机。这两项功能默认关闭。
+用 Terust 管理主机、打开终端、传输文件和转发端口。Vault 保存在本机，无需注册账号。加密同步和 MCP 默认关闭。
 
 ![两个 SSH 标签页，终端显示服务健康检查，右侧是常用命令](docs/screenshots/terminal.jpg)
 
-*截图来自 macOS 上的 Terust 窗口，使用独立测试库、虚构主机和模拟终端输出。*
+*图为 macOS 开发版，使用虚构主机、模拟终端输出和示例任务。正式版 v0.2.1 的活动入口在 Vaults → Agent Activity。*
 
 ## 安装 Terust
 
@@ -23,11 +23,37 @@
 | Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-Linux-amd64.deb) | 未签名 |
 | Linux · x86_64，glibc 2.39+ | [tar.gz](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-Linux-amd64.tar.gz) | 未签名，[手动安装](docs/release.md#linux-x86_64-archive) |
 
-**升级前请备份整个 Vault 目录。** v0.2.2-beta.1 会升级到 v30，回退到 v0.2.1 或更早版本需恢复[升级前的备份](docs/guide.zh-CN.md#安装与升级)。
+**升级前请备份整个 Vault 目录。** 开发版（v0.2.2-beta.1）首次打开 Vault 时会将其迁移到 v30，回退到 v0.2.1 或更早版本需恢复[升级前的备份](docs/guide.zh-CN.md#安装与升级)。
 
 v0.1.2 至 v0.2.0 用户可在 [Settings → Version](docs/guide.zh-CN.md#应用内更新) 检查更新。v0.1.1 或更早版本请手动安装 v0.2.1。
 
 打开 **Vaults → Hosts → New host** 添加第一台服务器。要打开本地终端，macOS 按 `⌘L`，Windows 和 Linux 按 `Ctrl+Shift+L`。主机指纹验证、文件传输和更多快捷键见[桌面使用指南](docs/guide.zh-CN.md)。
+
+## 通过 MCP 使用 Agent
+
+在 **Settings → MCP** 接入 Codex、Claude Code、Cursor 或其他 [MCP 客户端](docs/mcp.md)。每个新客户端的主机列表默认为空。核对主机指纹后，选择 **Ask Before Execution** 并保存授权。让 Agent 在测试机执行 `uptime`，你可以留在当前终端，在浮窗里核对主机和命令后单次放行或拒绝。
+
+**v0.2.1** 在 **Vaults → Agent Activity** 查看调用记录。**开发版**将 [Agents](docs/mcp.md#agents-任务视图) 放在 SFTP 旁边，支持把同一任务在多台主机上的操作归到一起。
+
+| Agents → Overview | Agents → Activity |
+| --- | --- |
+| [![三个 MCP 客户端，Codex 正在两台主机上检查 API](docs/screenshots/agents.jpg)](docs/screenshots/agents.jpg) | [![展开后台服务检查，api-west 上的命令返回退出码 3](docs/screenshots/activity.jpg)](docs/screenshots/activity.jpg) |
+| 查看在线客户端、运行中的任务和需要处理的异常。 | 展开任务，按主机查看每步结果和耗时。 |
+
+Agent 使用独立的 SSH 会话，无需提前打开终端。默认通过 stdio 接入，也可以在桌面端开启[本机 HTTP](docs/mcp.md#可选的本机-http)。如需保留后续命令和输出，请先开启 **Settings → Logs → Personal**。
+
+## 日常操作
+
+| [主机管理](docs/guide.zh-CN.md#连接服务器) | [端口转发](docs/guide.zh-CN.md#端口转发) |
+| --- | --- |
+| [![深色模式下的主机与分组](docs/screenshots/hosts.jpg)](docs/screenshots/hosts.jpg) | [![浅色模式下编辑 PostgreSQL 本地转发规则](docs/screenshots/forwarding.jpg)](docs/screenshots/forwarding.jpg) |
+| 管理分组、导入 CSV、复用密钥。 | 配置本地、远程或动态 SOCKS 转发。 |
+
+- **[终端](docs/guide.zh-CN.md#终端与文件)** 支持分屏、搜索回滚内容、串口和 64 套配色。标签较多时，点击 **…** 搜索标签。
+- **SFTP** 支持双栏传输和重名处理。应用运行期间，单文件上传和下载可暂停、校验和续传。
+- **[命令片段](docs/guide.zh-CN.md#复用命令)** 可以按用途分包，粘贴到当前终端检查，或在指定主机运行。
+- **[会话日志](docs/guide.zh-CN.md#日志与排错)** 默认关闭。开启后可添加书签和备注，日志只在本机加密保存。
+- **[多设备同步](docs/sync-design.md)** 使用自托管的 Cloudflare Worker 和 D1。客户端在上传前加密，默认排除已保存的口令和托管密钥。在 **Settings → Synchronization** 配对设备，悬停右上角云朵图标查看状态。恢复码和备份请分开保管。
 
 ## 从源码运行
 
@@ -94,24 +120,6 @@ cargo run --locked -p terust
 | 调大、调小、重置终端字号 | `Ctrl+=`、`Ctrl+-`、`Ctrl+0` |
 
 终端中 `Ctrl+C` 仍会发送给 Shell。普通输入框使用 `Ctrl+C` 和 `Ctrl+V`。SFTP 本地面板支持用系统默认应用打开常见文本、图片和 PDF，请在系统设置中更改关联。
-
-## 日常操作
-
-| [主机管理](docs/guide.zh-CN.md#连接服务器) | [端口转发](docs/guide.zh-CN.md#端口转发) |
-| --- | --- |
-| [![深色模式下的主机与分组](docs/screenshots/hosts.jpg)](docs/screenshots/hosts.jpg) | [![浅色模式下编辑 PostgreSQL 本地转发规则](docs/screenshots/forwarding.jpg)](docs/screenshots/forwarding.jpg) |
-| 管理分组、导入 CSV、复用密钥。 | 配置本地、远程或动态 SOCKS 转发。 |
-
-- **终端**支持搜索回滚内容、分屏、串口和 64 套配色。
-- **SFTP** 可以并排浏览两个位置、批量复制文件并处理重名冲突。
-- **[命令片段](docs/guide.zh-CN.md#复用命令)** 可以打包管理，粘贴到当前终端检查，或在指定主机上运行。
-- **日志**可按需开启。输出、书签和备注加密保存在本机。
-
-## 可选功能
-
-**[多设备同步](docs/sync-design.md)** 使用自己部署的 Cloudflare Worker 和 D1，每个实例服务一个人的 Vault。客户端在上传前加密数据，默认不包含已保存的口令和托管密钥。恢复码和备份请分开保管。
-
-**[接入 Agent](docs/mcp.md)** 在 **Settings → MCP** 选择 Codex、Claude Code、Cursor 或手动配置。默认仍用 stdio。桌面端运行时，也可开启本机 HTTP 供多个 Agent 共用。新客户端默认没有主机权限。可以在桌面逐次审批命令，在 **Agents → Activity** 查看执行结果。v0.2.1 的入口为 **Vaults → Agent Activity**。
 
 ## 参与项目
 

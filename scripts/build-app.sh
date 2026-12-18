@@ -41,7 +41,7 @@ cp README.md README.zh-CN.md CHANGELOG.md CONTRIBUTING.md LICENSE THIRD_PARTY.md
 cp apps/desktop/macos/Terust.png "$resources/apps/desktop/macos/"
 cp docs/guide.md docs/guide.zh-CN.md docs/sync.md docs/sync-design.md docs/mcp.md docs/mcp.en.md docs/release.md \
     "$resources/docs/"
-for view in terminal hosts forwarding snippets; do
+for view in terminal hosts forwarding snippets agents activity; do
     cp "docs/screenshots/$view.jpg" "$resources/docs/screenshots/"
 done
 # The Settings window looks for ROADMAP.md. Bundle only the public release notes.

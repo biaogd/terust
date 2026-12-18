@@ -6,7 +6,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { dependencySources, digest, projectSources } from "./release-sources.mjs";
+import { dependencySources, digest, projectSources, screenshots } from "./release-sources.mjs";
 
 const run = (cmd, ...args) => execFileSync(cmd, args, { stdio: "inherit" });
 const read = (cmd, ...args) => execFileSync(cmd, args, { encoding: "utf8" }).trim();
@@ -102,7 +102,7 @@ export function verifyImage(dmg, version, build, notarized) {
       rmSync(empty, { recursive: true, force: true });
     }
     for (const file of ["LICENSE", "README.md", "README.zh-CN.md", "THIRD_PARTY.md", "SECURITY.md",
-      "CHANGELOG.md", "docs/guide.md", "docs/guide.zh-CN.md", "docs/screenshots/terminal.jpg"]) {
+      "CHANGELOG.md", "docs/guide.md", "docs/guide.zh-CN.md", ...screenshots]) {
       run("cmp", file, join(app, "Contents/Resources", file));
     }
     run("cmp", join(dirname(dmg), "THIRD-PARTY-NOTICES.txt"), join(app, "Contents/Resources/THIRD-PARTY-NOTICES.txt"));
