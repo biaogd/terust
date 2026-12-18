@@ -18,13 +18,13 @@ test("CI narrows known edits and runs every platform for uncertain changes and r
   const all = names("");
   assert.equal(new Set(all).size, 7);
   assert.deepEqual(all.filter(name => name.startsWith("macos-")),
-    ["macos-arm64/clippy", "macos-arm64/test", "macos-arm64/bundle"]);
+    ["macos-26/clippy", "macos-26/test", "macos-26/bundle"]);
   assert.deepEqual(names(edits("README.md", "docs/guide.zh-CN.md")), []);
   assert.deepEqual(names(edits("scripts/test-linux.sh")), ["ubuntu-24.04/test"]);
   assert.deepEqual(names(edits("scripts/test-windows.ps1")), ["windows-2025/test"]);
-  assert.deepEqual(names(edits("scripts/build-app.sh")), ["macos-arm64/bundle"]);
+  assert.deepEqual(names(edits("scripts/build-app.sh")), ["macos-26/bundle"]);
   assert.deepEqual(names(edits("README.md", "sync-server/cloudflare/worker.mjs")),
-    ["macos-arm64/test", "ubuntu-24.04/test", "windows-2025/test"]);
+    ["macos-26/test", "ubuntu-24.04/test", "windows-2025/test"]);
   for (const diff of [edits("README.md", "Cargo.lock"), edits(".github/workflows/ci.yml"),
     edits("apps/desktop/src/main.rs"), "D\0README.md\0", "M\0docs/guide.md\0M\0", "M\0README.md"]) {
     assert.deepEqual(names(diff), all);

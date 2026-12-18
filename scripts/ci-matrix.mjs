@@ -1,8 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-// The workflow chooses the runner from the event, independently of this checkout.
-const macos = "macos-arm64";
+const macos = "macos-26";
 const jobs = [
   { os: macos, task: "clippy" },
   { os: macos, task: "test" },

@@ -33,8 +33,6 @@ CI runs security checks on every change. Clippy and tests run separately on each
 
 Edits confined to existing guides and README files skip Rust builds. Worker edits run all three desktop test jobs. The rules live in `scripts/ci-matrix.mjs`. Use **Actions → CI → Run workflow** to run the full matrix on demand. Tag releases always run the full matrix.
 
-In `biaogd/terust`, macOS checks for pushes to `main`, manual runs on `main` and release tags use an Apple Silicon runner labelled `self-hosted`, `macOS`, `ARM64`. Pull requests, forks and manual checks on other refs use GitHub-hosted runners. See [runner setup and fallback](docs/release.md#macos-runner) for operational details.
-
 The release includes installers for Apple Silicon macOS, Windows x64 and Ubuntu 24.04 amd64. On Windows use PowerShell 7 and Git Bash in a disposable desktop environment. The startup check opens a temporary vault and closes its own window. The integration tests use loopback SSH, ConPTY, named pipes and DPAPI.
 
 ```powershell

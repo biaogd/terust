@@ -81,14 +81,6 @@ To rebuild a native installer separately, use a clean checkout of that revision 
 
 Local packaging leaves the system installation alone. Hosted runners exercise installation, reinstallation and removal with isolated vaults. The combined artifact adds the Setup EXE, DEB and Linux archive to the five Mac build assets and generates a new `SHA256SUMS`.
 
-## macOS runner
-
-The upstream workflows select `self-hosted`, `macOS`, `ARM64` together for CI on `main`, release tags and manual runs on `main`. Release uses the same pool for source preparation and ad hoc DMGs. Developer ID signing and notarization always use a fresh GitHub-hosted Mac. Pull requests and other branches stay on GitHub-hosted runners.
-
-Use an isolated runner with Xcode Command Line Tools, Git and rustup. Keep personal data and signing keys off the machine. Review changes to workflows before approving fork runs. Workflow conditions alone cannot isolate a machine from changes to the workflow itself. See [GitHub's security guidance](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
-
-If the Mac is offline, jobs wait in the queue. To use GitHub-hosted Macs for new runs, set the repository **Actions variable** `TERUST_MACOS_RUNNER` to `github-hosted`. Remove the variable when the runner is available again.
-
 ## Version and review
 
 1. Update `workspace.package.version` in `Cargo.toml`. Use `X.Y.Z` or append `-alpha.N`, `-beta.N` or `-rc.N`. Refresh the lockfile with Cargo, update both languages in CHANGELOG.md and add `releases/vX.Y.Z.md` with the exact first line `# Terust X.Y.Z`. Include the suffix in the tag, filename and heading when applicable. Update migration warnings and the [dependency inventory](../THIRD_PARTY.md).
@@ -154,8 +146,6 @@ Windows 和 Ubuntu 安装包均未签名。将下列命令中的 VERSION 替换�
 限制签名环境只能由已审核的 `v*` 标签使用，保护标签创建权限，离线备份 Ed25519 PKCS#8 PEM 私钥。不要直接更换公钥，否则已安装客户端将无法验证更新。分叉项目应在分发前改用自己的发布地址和密钥。预发布版本不进入稳定更新通道。应用内更新签名独立于系统代码签名和 Apple 公证。
 
 ## 本地打包与版本发布
-
-上游仓库的 `main` 推送、在 `main` 手动运行的工作流和版本标签构建使用带有 `self-hosted`、`macOS`、`ARM64` 三个标签的隔离机器。PR、其他分支和 Apple 公证签名打包使用 GitHub 托管机器。自托管机器需要 Xcode Command Line Tools、Git 和 rustup。请隔离个人数据和签名密钥，批准外部 PR 运行前检查工作流改动。机器离线时任务会排队，可在仓库 Actions 变量中设置 `TERUST_MACOS_RUNNER=github-hosted`，让新运行切回托管机器。恢复后删除该变量。
 
 1. 使用 Apple Silicon Mac、Rust 1.100.0、Xcode Command Line Tools、Node.js 24.12 和 cargo-about 0.9.3。按[本地构建](#build-a-release-locally)执行。检查成功后产物位于 `dist/v版本号/`，同版本不会覆盖。进入该目录执行 `shasum -a 256 -c SHA256SUMS` 核对全部文件。
 2. 版本号由根目录 `Cargo.toml` 的 `workspace.package.version` 决定。用 Cargo 刷新锁文件，更新双语变更记录与 `releases/v版本号.md`，首行使用 `# Terust 版本号`。支持三段数字版本与 `-alpha.N`、`-beta.N`、`-rc.N` 后缀。发布前核对数据库兼容性、依赖许可证和打包清单。
