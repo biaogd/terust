@@ -4,7 +4,7 @@
 
 A **Vault** is the set of hosts, keys, snippets and other records Terust opens together. Start with an empty one to explore the UI. The examples use fictitious hosts. Replace them with systems you manage.
 
-Screenshots show the macOS preview with sample data. Open **Vaults → Agent Activity** in stable v0.2.1 or **Agents** in the preview to review agent calls.
+Screenshots show Terust on macOS with sample data. Open **Agents** to review agent calls.
 
 ## Installation and upgrades
 
@@ -18,7 +18,7 @@ Choose an installer from [GitHub Releases](https://github.com/biaogd/terust/rele
 
 **Before upgrading**, quit Terust and its MCP clients. Back up the entire vault directory, including `vault.sqlite3`. Retain access to macOS Keychain, your Windows account (DPAPI) or your Linux Secret Service keyring. The database alone cannot restore saved credentials.
 
-Terust v0.2.2-beta.3 migrates the vault to v32 on first open, including when started through MCP or the CLI. Terust v0.2.2-beta.2 and earlier cannot open a v32 database. Keep the backup for rollback and upgrade all paired clients before using newer record types. Only one Desktop process can open the same vault at a time. A different `TERUST_DATA_DIR` selects another directory. It does not isolate your shell or agent configuration.
+Terust v0.2.2 migrates the vault to v32 on first open, including when started through MCP or the CLI. Terust v0.2.2-beta.2 and earlier cannot open a v32 database. Keep the backup for rollback and upgrade all paired clients before using newer record types. Only one Desktop process can open the same vault at a time. A different `TERUST_DATA_DIR` selects another directory. It does not isolate your shell or agent configuration.
 
 ### In-app updates
 
@@ -83,7 +83,7 @@ A slash separates group levels. Quote comma-separated tags. The optional `Passwo
 
 When the tab bar fills up, click **…** to search open tabs. Hover over the cloud icon for sync status or click it to open **Settings → Synchronization**.
 
-In the preview, Vim receives wheel events when mouse mode is on. After Vim exits, the wheel scrolls terminal history again. If the program has not enabled bracketed paste, Terust blocks the entire paste when it contains a line break, even a single trailing return. If you see **Paste blocked**, check the text and remove line breaks before retrying.
+Vim receives wheel events when mouse mode is on. After Vim exits, the wheel scrolls terminal history again. If the program has not enabled bracketed paste, Terust blocks the entire paste when it contains a line break, even a single trailing return. If you see **Paste blocked**, check the text and remove line breaks before retrying.
 
 Press **⌘T** (**Ctrl+Shift+T** on Windows and Linux) or click **+** to search recent connections and open tabs. The list tracks up to 50 saved SSH hosts locally, even with logging off. **Settings → Theme** controls the app. **Settings → Terminal** controls the terminal font, color scheme, input options and emulated `TERM` for new sessions. An explicit host theme overrides the terminal default. Clearing it restores inheritance.
 
@@ -134,7 +134,7 @@ Use a loopback bind address for access from the listening machine alone. Binding
 
 [Connect a client and grant a test host](mcp.en.md#connect-codex) in **Settings → MCP**. With **Ask Before Execution**, ordinary commands open a floating approval panel over the current tab. Click the shield count in the tab bar to reopen a hidden request.
 
-In the preview, **Agents → Overview** shows connected clients, active tasks and recent issues. Open **Activity** to find completed operations or **Host access** to review each client’s grants. See the [multi-host example](mcp.en.md#grouping-calls-in-agents).
+**Agents → Overview** shows connected clients, active tasks and recent issues. Open **Activity** to find completed operations or **Host access** to review each client’s grants. See the [multi-host example](mcp.en.md#grouping-calls-in-agents).
 
 ## Logs and troubleshooting
 

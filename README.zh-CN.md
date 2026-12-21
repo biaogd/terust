@@ -4,28 +4,28 @@
 
 **适用于 macOS、Windows 和 Linux 的 SSH 与 SFTP 客户端，支持通过 MCP 授权 Agent 操作主机。**
 
-[English](README.md) · 简体中文 · [正式版 v0.2.1](#安装-terust) · [预览版 v0.2.2-beta.3](https://github.com/biaogd/terust/releases/tag/v0.2.2-beta.3) · [桌面使用指南](docs/guide.zh-CN.md) · [同步部署](docs/sync-design.md) · [MCP 接入](docs/mcp.md)
+[English](README.md) · 简体中文 · [正式版 v0.2.2](#安装-terust) · [桌面使用指南](docs/guide.zh-CN.md) · [同步部署](docs/sync-design.md) · [MCP 接入](docs/mcp.md)
 
 用 Terust 管理主机、打开终端、传输文件和转发端口。Vault 保存在本机，无需注册账号。加密同步和 MCP 默认关闭。
 
 ![两个 SSH 标签页，终端显示服务健康检查，右侧是常用命令](docs/screenshots/terminal.jpg)
 
-*图为 macOS 预览版，使用虚构主机、模拟终端输出和示例任务。正式版 v0.2.1 的活动入口在 Vaults → Agent Activity。*
+*截图来自 macOS，使用虚构主机、模拟终端输出和示例任务。*
 
 ## 安装 Terust
 
-从 [Terust v0.2.1](https://github.com/biaogd/terust/releases/tag/v0.2.1) 下载对应平台的安装包和 [SHA256SUMS](https://github.com/biaogd/terust/releases/download/v0.2.1/SHA256SUMS)，安装前请按[安装与校验步骤](docs/release.md#安装与校验)核对文件。
+从 [Terust v0.2.2](https://github.com/biaogd/terust/releases/tag/v0.2.2) 下载对应平台的安装包和 [SHA256SUMS](https://github.com/biaogd/terust/releases/download/v0.2.2/SHA256SUMS)，安装前请按[安装与校验步骤](docs/release.md#安装与校验)核对文件。
 
 | 平台 | 下载 | 签名状态 |
 | --- | --- | --- |
-| macOS · Apple Silicon | [DMG](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-macOS-arm64-adhoc.dmg) | 临时签名，未经 Apple 公证 |
-| Windows · x64 | [Setup EXE](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-Windows-x64-Setup.exe) | 未签名 |
-| Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-Linux-amd64.deb) | 未签名 |
-| Linux · x86_64，glibc 2.39+ | [tar.gz](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-Linux-amd64.tar.gz) | 未签名，[手动安装](docs/release.md#linux-x86_64-archive) |
+| macOS · Apple Silicon | [DMG](https://github.com/biaogd/terust/releases/download/v0.2.2/Terust-0.2.2-macOS-arm64-adhoc.dmg) | 临时签名，未经 Apple 公证 |
+| Windows · x64 | [Setup EXE](https://github.com/biaogd/terust/releases/download/v0.2.2/Terust-0.2.2-Windows-x64-Setup.exe) | 未签名 |
+| Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.2.2/Terust-0.2.2-Linux-amd64.deb) | 未签名 |
+| Linux · x86_64，glibc 2.39+ | [tar.gz](https://github.com/biaogd/terust/releases/download/v0.2.2/Terust-0.2.2-Linux-amd64.tar.gz) | 未签名，[手动安装](docs/release.md#linux-x86_64-archive) |
 
-**预览版需手动安装，升级前请备份整个 Vault 目录。** 预览版（v0.2.2-beta.3）首次打开 Vault 时会将其迁移到 v32，回退到 v0.2.2-beta.2 或更早版本需恢复[升级前的备份](docs/guide.zh-CN.md#安装与升级)。
+**升级前请退出 Terust 和所有 MCP 客户端，备份整个 Vault 目录。** v0.2.2 首次打开旧库会升级到 v32。beta.3 已使用 v32。回退到 v0.2.2-beta.2 或更早版本需恢复[升级前的备份](docs/guide.zh-CN.md#安装与升级)。
 
-v0.1.2 至 v0.2.0 用户可在 [Settings → Version](docs/guide.zh-CN.md#应用内更新) 检查更新。v0.1.1 或更早版本请手动安装 v0.2.1。
+v0.1.2 至 v0.2.1 用户可在 [Settings → Version](docs/guide.zh-CN.md#应用内更新) 检查更新。v0.1.1 或更早版本请手动安装 v0.2.2。
 
 打开 **Vaults → Hosts → New host** 添加第一台服务器。要打开本地终端，macOS 按 `⌘L`，Windows 和 Linux 按 `Ctrl+Shift+L`。主机指纹验证、文件传输和更多快捷键见[桌面使用指南](docs/guide.zh-CN.md)。
 
@@ -33,7 +33,7 @@ v0.1.2 至 v0.2.0 用户可在 [Settings → Version](docs/guide.zh-CN.md#应用
 
 在 **Settings → MCP** 接入 Codex、Claude Code、Cursor 或其他 [MCP 客户端](docs/mcp.md)。每个新客户端的主机列表默认为空。核对主机指纹后，选择 **Ask Before Execution** 并保存授权。让 Agent 在测试机执行 `uptime`，你可以留在当前终端，在浮窗里核对主机和命令后单次放行或拒绝。
 
-**v0.2.1** 在 **Vaults → Agent Activity** 查看调用记录。**预览版**将 [Agents](docs/mcp.md#agents-任务视图) 放在 SFTP 旁边，支持把同一任务在多台主机上的操作归到一起。
+在 SFTP 旁打开 [Agents](docs/mcp.md#agents-任务视图)，可按任务查看跨主机操作。使用 `upload_file` [上传本机文件](docs/mcp.md#一次上传一个本机文件)时，每个文件只需调用一次并在 Terust 确认。
 
 | Agents → Overview | Agents → Activity |
 | --- | --- |

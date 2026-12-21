@@ -4,7 +4,7 @@
 
 **Vault** 是 Terust 一起打开的主机、密钥、脚本等数据。建议首次试用时用空库。示例域名均为虚构，请替换为自己有权访问的主机。
 
-截图来自 macOS 预览版，使用独立的演示数据。正式版 v0.2.1 从 **Vaults → Agent Activity** 查看调用，预览版从顶部 **Agents** 进入。
+截图来自 macOS，使用独立的演示数据。从顶部 **Agents** 查看调用记录。
 
 ## 安装与升级
 
@@ -18,7 +18,7 @@
 
 **升级前**退出 Terust 和 MCP 客户端，备份包含 `vault.sqlite3` 的整个 Vault 目录。请保留对 macOS 钥匙串、原 Windows 账户（DPAPI）或 Linux Secret Service 密钥环的访问权限。只复制数据库无法恢复已保存的凭据。
 
-Terust v0.2.2-beta.3 首次打开旧库时会迁移到 v32，通过 MCP 或命令行启动也会触发迁移。v0.2.2-beta.2 及更早版本无法打开升级后的数据库。请保留可回退的备份，使用新记录类型前先更新所有配对设备。同一 Vault 只能由一个桌面进程打开。`TERUST_DATA_DIR` 只更换数据目录，Shell 和 Agent 配置仍属于当前系统用户。
+Terust v0.2.2 首次打开旧库时会迁移到 v32，通过 MCP 或命令行启动也会触发迁移。v0.2.2-beta.2 及更早版本无法打开升级后的数据库。请保留可回退的备份，使用新记录类型前先更新所有配对设备。同一 Vault 只能由一个桌面进程打开。`TERUST_DATA_DIR` 只更换数据目录，Shell 和 Agent 配置仍属于当前系统用户。
 
 ### 应用内更新
 
@@ -83,7 +83,7 @@ Database,db.example.com,ssh,2222,demo,Lab/East,postgres
 
 标签栏放不下所有会话时，点击 **…** 搜索已打开的标签。将指针停在右上角的云朵图标上可查看同步状态，点击图标打开 **Settings → Synchronization**。
 
-预览版中，Vim 开启鼠标模式后可以接收滚轮事件。退出 Vim 后，滚轮恢复浏览终端历史。若程序未启用括号粘贴（bracketed paste），含换行的粘贴会被整段拦截，包括仅在末尾多一个回车的命令。看到 **Paste blocked** 时，请检查内容并移除换行后重试。
+Vim 开启鼠标模式后可以接收滚轮事件。退出 Vim 后，滚轮恢复浏览终端历史。若程序未启用括号粘贴（bracketed paste），含换行的粘贴会被整段拦截，包括仅在末尾多一个回车的命令。看到 **Paste blocked** 时，请检查内容并移除换行后重试。
 
 按 **⌘T**（Windows 和 Linux 用 **Ctrl+Shift+T**） 或点击 **+** 打开新标签页，搜索主机、最近连接和已打开的标签页。最近连接最多保留 50 台已保存的 SSH 主机，仅存本机，关闭日志后仍会更新。**Settings → Theme** 控制全局外观，**Settings → Terminal** 设置字体、终端配色、输入习惯和新会话使用的 `TERM`。主机单独选定的主题优先，清除后恢复继承。
 
@@ -134,7 +134,7 @@ Database,db.example.com,ssh,2222,demo,Lab/East,postgres
 
 在 **Settings → MCP** [接入客户端并授权测试主机](mcp.md#首次接入)。选择 **Ask Before Execution** 后，普通命令会在当前标签弹出审批浮窗。收起浮窗后，点击顶栏的盾牌角标重新打开。
 
-预览版的 **Agents → Overview** 显示在线客户端、正在运行的任务和近期异常。选择 **Activity** 查找已结束的操作，或在 **Host access** 检查每个客户端的主机权限。详见[跨主机任务示例](mcp.md#agents-任务视图)。
+**Agents → Overview** 显示在线客户端、正在运行的任务和近期异常。选择 **Activity** 查找已结束的操作，或在 **Host access** 检查每个客户端的主机权限。详见[跨主机任务示例](mcp.md#agents-任务视图)。
 
 ## 日志与排错
 

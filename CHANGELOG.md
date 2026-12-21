@@ -1,5 +1,17 @@
 [Terust](README.md) · [简体中文](#中文版)
 
+# Terust 0.2.2 · Agents, jump hosts and file uploads · 2026-12-21
+
+**Back up your entire vault directory before upgrading.** Finish transfers and agent tasks, quit Terust and all MCP clients, and keep access to your system keychain. Desktop, MCP and the CLI can each migrate older vaults to v32. Beta.3 already uses v32. To roll back to v0.2.1, beta.1 or beta.2, restore your pre-upgrade backup.
+
+- **Upload local files in one MCP call.** Pass `local_path` and the remote filename to `upload_file`. Review both paths and the overwrite option in Terust, then approve once per file. Terust streams the file over SFTP. For long transfers, use `background: true` and poll `get_task`. The 512 KiB limit still applies to inline Base64.
+- **Agents** groups operations across hosts, shows active tasks and lets you review requests from any tab. **Host access** lists all saved hosts. Agents see only the destinations you authorize.
+- Use **Host Chaining** for SSH, SFTP, port forwarding and MCP. Verify each fingerprint in Hosts before granting access to a destination. A failed hop stops the connection without a direct retry.
+- **Hosts** adds batch SSH connections, startup snippets, agent forwarding, proxies, environment variables, terminal encodings and consistent field sizes in Host Details. Use interactive Telnet only on trusted networks because it sends data in plain text.
+- Pair an OpenSSH user certificate with its key. Touch-based FIDO2 credentials require FIDO2-enabled OpenSSH on macOS or Linux. PIN enrollment and resident key discovery are unavailable. Physical keys still need verification.
+- **Mosh** requires a direct UDP path, UTF-8, a local `mosh-client` and a remote `mosh-server`. Use SSH for proxies and jump hosts.
+- Vim mouse scrolling now respects mouse mode. Copying hides concealed text. Terust blocks multiline pastes when bracketed paste is off. SSH reconnects retain scrollback and reset terminal modes.
+
 # Terust 0.2.2-beta.3 · Jump hosts and connection options · 2026-12-21
 
 **Back up the entire vault directory before upgrading.** Quit Terust and all MCP clients first. Keep access to your system keychain. Desktop, MCP and the CLI can each upgrade the vault to v32. To return to beta.2 or an earlier release, restore your backup.
@@ -91,6 +103,18 @@ The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includ
 - Back up your vault before upgrading to schema v26. Keep databases, invitations, recovery codes and MCP tokens out of source control.
 
 ## 中文版
+
+**Terust 0.2.2 Agents、跳板链和文件上传 · 2026-12-21**
+
+**升级前请先完成文件传输和 Agent 任务，退出 Terust 和所有 MCP 客户端，备份整个 Vault 目录并保留系统凭据库的访问权限。** 桌面端、MCP 和命令行都可能将旧库升级到 v32。beta.3 已使用 v32。回退至 v0.2.1、beta.1 或 beta.2 时请恢复升级前的备份。
+
+- **MCP 上传一个本机文件只需调用一次。** 调用 `upload_file` 时传入 `local_path` 和远端文件名，在 Terust 核对路径和覆盖选项，按文件确认一次。Terust 通过 SFTP 流式上传。大文件可设置 `background: true`，用 `get_task` 查询结果。内联 Base64 仍限 512 KiB。
+- **Agents** 可按任务汇总跨主机操作，查看运行状态，并在任意标签页审批请求。**Host access** 列出所有已保存主机，Agent 只能看到获授权的目标。
+- SSH、SFTP、端口转发和 MCP 支持**跳板链**。向 MCP 授权目标前，请先在 Hosts 逐跳核对指纹。任一跳失败时连接停止，不会自动改用直连。
+- **Hosts** 支持批量 SSH 连接、启动片段、Agent 转发、代理、环境变量和终端编码，并统一了 Host Details 同级字段的字号。交互式 Telnet 明文传输数据，请仅在可信网络使用。
+- 可为密钥绑定 OpenSSH 用户证书。macOS 和 Linux 上的触摸式 FIDO2 凭据需要支持 FIDO2 的 OpenSSH。暂不支持 PIN 注册和驻留密钥发现，真实硬件仍待验证。
+- **Mosh** 需要 UDP 直连、UTF-8、本机 `mosh-client` 和远端 `mosh-server`。使用代理或跳板时请选 SSH。
+- Vim 滚轮跟随鼠标模式切换，复制时遮盖隐藏文字，未开启括号粘贴时拦截含换行的粘贴。SSH 重连保留回滚历史并重置终端模式。
 
 **Terust 0.2.2-beta.3 跳板链与主机连接选项 · 2026-12-21**
 

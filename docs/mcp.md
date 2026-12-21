@@ -11,7 +11,7 @@ Terust 的本地 MCP 服务与 Desktop 共用 Vault、Keychain 和已信任主�
 3. 在 Desktop 保存主机和 SSH 用户名。在 **Host access** 选择主机。若本机尚未信任，点击 **Verify Host**，核对地址、端口、算法和 SHA256 指纹，确认无误后点 **Trust Host**。也可在普通 SSH 连接时选 **Add and continue**。
 4. 在 Host access 选择主机，核对用户名、端点及指纹。设置权限并确认 Save Access。也可从已保存的主机编辑页选择 MCP Access → Manage。Apply to Group 会把当前设置应用到同组现有主机，覆盖其原授权。任一目标不满足条件则整批回滚。新增、移入或从其他设备同步的主机需要单独授权。
 5. 自定义客户端可展开 **Manage clients**，按需开启 MCP，通过 **Add Client** 创建独立身份。内置安装支持从 **Install…** 选择目标应用，其他应用可按下文手动接入。
-6. 正式版 v0.2.1 在 **Vaults → Agent Activity** 查看调用。预览版从顶部 [Agents](#agents-任务视图) 查看客户端、连接、任务和近期记录。点击待审批任务的 **Review** 可打开对应浮窗。仍可取消任务、断开指定主机或撤销客户端。撤销后客户端配置文件中的旧令牌失效，旧条目可在对应应用中移除。
+6. 从顶部 [Agents](#agents-任务视图) 查看客户端、连接、任务和近期记录。点击待审批任务的 **Review** 可打开对应浮窗。仍可取消任务、断开指定主机或撤销客户端。撤销后客户端配置文件中的旧令牌失效，旧条目可在对应应用中移除。
 
 配置中包含明文客户端令牌。只把它放在自己的私有用户配置中，不要粘贴到聊天、项目文件或工单。配置安装使用临时文件合并。macOS 和 Linux 使用 0600 权限，Windows 在创建文件时就只授权当前用户。遇到无效格式、符号链接或读取后发现内容变化时会停止。安装和修复只会在用户确认后写入。默认位置见下表。
 
@@ -27,7 +27,7 @@ Terust 的本地 MCP 服务与 Desktop 共用 Vault、Keychain 和已信任主�
 
 ## 可选的本机 HTTP
 
-适合多个 Agent 共用一台可信电脑。使用带 `initialize` 和会话 ID 的 [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)。每个连接仍独立管理任务和 SSH 通道。使用 v0.2.2-beta.3 前请[备份 Vault](guide.zh-CN.md#安装与升级)，v0.2.2-beta.2 及更早版本无法打开迁移后的 v32 数据库。
+适合多个 Agent 共用一台可信电脑。使用带 `initialize` 和会话 ID 的 [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)。每个连接仍独立管理任务和 SSH 通道。使用 v0.2.2 前请[备份 Vault](guide.zh-CN.md#安装与升级)，v0.2.2-beta.2 及更早版本无法打开迁移后的 v32 数据库。
 
 1. 在 **Settings → MCP** 启用 MCP，点 **Start HTTP**。检查 **Local HTTP · Running**。仅监听 `http://127.0.0.1:47861/mcp`。占用时停止接入，核实占用程序，再点 **Retry**。地址固定，其他本机进程也可能在 Terust 关闭后占用它，不能仅凭 URL 识别服务。不要转发端口，多用户设备建议保留 stdio。
 2. 在 **Setup transport** 选择 HTTP，通过 Agent 下拉菜单选择 Codex、Claude Code 或 Cursor。首次接入点 Connect，已有配置点 **Switch to HTTP**。确认身份和配置路径后才写入。切换保留该身份的主机权限。重启 Agent，用 `list_hosts` 验证。单独启动服务或更改下拉选项都不会写入客户端配置。
@@ -46,7 +46,7 @@ Terust 的本地 MCP 服务与 Desktop 共用 Vault、Keychain 和已信任主�
 
 ## 通过跳板机访问目标
 
-支持 Host Chaining 的 MCP 预览构建首次启动时会升级到 Vault v32。请先备份整个 Vault，旧版本无法打开升级后的库。
+v0.2.2 首次打开旧库会升级到 Vault v32。请先备份整个 Vault，v0.2.2-beta.2 及更早版本无法打开升级后的库。
 
 1. 在 Hosts 给目标配置跳板链，保存每一跳的 SSH 用户名和可免交互使用的凭据。先从 Hosts 连接目标，逐跳核对并保存指纹。链式目标不会从 MCP 设置页直接探测。
 2. 在 **Settings → MCP → Host access** 选择目标机，核对目标和按顺序列出的跳板，选择权限并确认 **Save Access**。如刚建立信任，点 **Check again** 刷新。
@@ -116,7 +116,7 @@ SFTP 和日志读取独立授权，默认关闭。允许脚本即允许读取内
 
 ## Agents 任务视图
 
-预览版（v0.2.2-beta.3）在 SFTP 旁新增 **Agents**。更新后重启 stdio 客户端，让它加载新的工具参数。下图使用模拟的 MCP 会话和任务。
+v0.2.2 在 SFTP 旁新增 **Agents**。更新后重启 stdio 客户端，让它加载新的工具参数。下图使用模拟的 MCP 会话和任务。
 
 ![Agents 总览中，Codex 正在检查两台 API 主机，Claude Code 正在跑集成测试](screenshots/agents.jpg)
 

@@ -4,9 +4,11 @@
 
 ## 公开源码验收
 
-- **MCP 本机文件上传，未发布**。macOS Termius 10.4.1 的主窗口和 Settings 未见 MCP 入口。Terust 的 [upload_file](docs/mcp.md#一次上传一个本机文件) 支持逐文件审批后流式上传，保留 Base64 输入和 Vault v32。[OpenSSH 回环测试](apps/desktop/tests/support/mcp_upload.rs)通过 stdio 和本机 HTTP 分别上传 2 MiB 加 17 字节的文件，核对任务、审批、审计条数和完整内容。[权限测试](crates/automation/src/jobs/tests.rs)覆盖未授权、目录越界、桌面离线和审批过期。[SFTP 测试](crates/ssh/src/sftp/transfer/staged.rs)验证文件长度变化、取消和写入失败时保留原文件。
+- [v0.2.2 正式版](releases/v0.2.2.md) 汇总 Agents、跳板链、Hosts 连接选项、MCP 单次上传与终端修复。沿用 beta.3 的 Vault v32，从 v0.2.1 等旧版本升级前请备份整个 Vault。
 
-- **Host Details 字号，未发布**。参照 macOS Termius 10.4.1 的高级选项、凭据和标签，New Host 与 Host Details 采用 14 px 正文和 12 px 辅助文字。[GPUI 回归](apps/desktop/src/hosts/tests.rs)在新建、窄窗口和保存重开后展开高级选项，检查 Agent Forwarding 与 Mosh 的实际排版字号均为 14 px。
+- **MCP 本机文件上传，v0.2.2**。macOS Termius 10.4.1 的主窗口和 Settings 未见 MCP 入口。Terust 的 [upload_file](docs/mcp.md#一次上传一个本机文件) 支持逐文件审批后流式上传，保留 Base64 输入和 Vault v32。[OpenSSH 回环测试](apps/desktop/tests/support/mcp_upload.rs)通过 stdio 和本机 HTTP 分别上传 2 MiB 加 17 字节的文件，核对任务、审批、审计条数和完整内容。[权限测试](crates/automation/src/jobs/tests.rs)覆盖未授权、目录越界、桌面离线和审批过期。[SFTP 测试](crates/ssh/src/sftp/transfer/staged.rs)验证文件长度变化、取消和写入失败时保留原文件。
+
+- **Host Details 字号，v0.2.2**。参照 macOS Termius 10.4.1 的高级选项、凭据和标签，New Host 与 Host Details 采用 14 px 正文和 12 px 辅助文字。[GPUI 回归](apps/desktop/src/hosts/tests.rs)在新建、窄窗口和保存重开后展开高级选项，检查 Agent Forwarding 与 Mosh 的实际排版字号均为 14 px。
 
 - [v0.2.2-beta.3 预览版](releases/v0.2.2-beta.3.md) 支持 SSH、SFTP、端口转发和 MCP 跳板链。首次打开旧库会升级到 Vault v32，请在升级前退出应用和 MCP 客户端，备份完整 Vault。[兼容性测试](crates/vault/tests/compatibility.rs)覆盖旧库迁移及重开。
 

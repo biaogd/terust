@@ -4,28 +4,28 @@
 
 **An SSH and SFTP client for macOS, Windows and Linux with built-in MCP support.**
 
-English · [简体中文](README.zh-CN.md) · [Stable v0.2.1](#install-terust) · [Preview v0.2.2-beta.3](https://github.com/biaogd/terust/releases/tag/v0.2.2-beta.3) · [Desktop guide](docs/guide.md) · [Sync](docs/sync.md) · [MCP](docs/mcp.en.md)
+English · [简体中文](README.zh-CN.md) · [Stable v0.2.2](#install-terust) · [Desktop guide](docs/guide.md) · [Sync](docs/sync.md) · [MCP](docs/mcp.en.md)
 
 Manage hosts, open terminals, transfer files and forward ports in one window. Your vault stays on your computer. No account is required. Encrypted sync and MCP are off by default.
 
 ![Two SSH tabs with a service health check and saved snippets alongside the terminal](docs/screenshots/terminal.jpg)
 
-*Screenshots show the macOS preview with fictional hosts, simulated terminal output and sample tasks. In stable v0.2.1, find agent activity under Vaults → Agent Activity.*
+*Screenshots show Terust on macOS with fictional hosts, simulated terminal output and sample tasks.*
 
 ## Install Terust
 
-Download your installer and [SHA256SUMS](https://github.com/biaogd/terust/releases/download/v0.2.1/SHA256SUMS) from [Terust v0.2.1](https://github.com/biaogd/terust/releases/tag/v0.2.1). [Verify the download](docs/release.md) before installing.
+Download your installer and [SHA256SUMS](https://github.com/biaogd/terust/releases/download/v0.2.2/SHA256SUMS) from [Terust v0.2.2](https://github.com/biaogd/terust/releases/tag/v0.2.2). [Verify the download](docs/release.md) before installing.
 
 | Platform | Download | Signing status |
 | --- | --- | --- |
-| macOS · Apple Silicon | [DMG](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-macOS-arm64-adhoc.dmg) | Ad hoc signature, no Apple notarization |
-| Windows · x64 | [Setup EXE](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-Windows-x64-Setup.exe) | Unsigned |
-| Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-Linux-amd64.deb) | Unsigned |
-| Linux · x86_64, glibc 2.39+ | [tar.gz](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-Linux-amd64.tar.gz) | Unsigned, [manual installation](docs/release.md#linux-x86_64-archive) |
+| macOS · Apple Silicon | [DMG](https://github.com/biaogd/terust/releases/download/v0.2.2/Terust-0.2.2-macOS-arm64-adhoc.dmg) | Ad hoc signature, no Apple notarization |
+| Windows · x64 | [Setup EXE](https://github.com/biaogd/terust/releases/download/v0.2.2/Terust-0.2.2-Windows-x64-Setup.exe) | Unsigned |
+| Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.2.2/Terust-0.2.2-Linux-amd64.deb) | Unsigned |
+| Linux · x86_64, glibc 2.39+ | [tar.gz](https://github.com/biaogd/terust/releases/download/v0.2.2/Terust-0.2.2-Linux-amd64.tar.gz) | Unsigned, [manual installation](docs/release.md#linux-x86_64-archive) |
 
-**Install the preview manually and back up your vault first.** Opening a vault with the preview (v0.2.2-beta.3) migrates it to v32. To return to v0.2.2-beta.2 or earlier after using this build, restore the [pre-upgrade backup](docs/guide.md#installation-and-upgrades).
+**Quit Terust and all MCP clients and back up your vault before upgrading.** v0.2.2 migrates older vaults to v32 on first open. Beta.3 already uses v32. To return to v0.2.2-beta.2 or earlier, restore your [pre-upgrade backup](docs/guide.md#installation-and-upgrades).
 
-On v0.1.2 through v0.2.0, open [Settings → Version](docs/guide.md#in-app-updates) to update. On v0.1.1 or earlier, install v0.2.1 manually.
+On v0.1.2 through v0.2.1, open [Settings → Version](docs/guide.md#in-app-updates) to update. On v0.1.1 or earlier, install v0.2.2 manually.
 
 Open **Vaults → Hosts → New host** to add your first server. For a local terminal, press `⌘L` on macOS or `Ctrl+Shift+L` on Windows and Linux. See the [desktop guide](docs/guide.md) for host verification, file transfers and keyboard shortcuts.
 
@@ -33,7 +33,7 @@ Open **Vaults → Hosts → New host** to add your first server. For a local ter
 
 Open **Settings → MCP** to connect Codex, Claude Code, Cursor or another [MCP client](docs/mcp.en.md). New clients start with an empty host list. Verify a test host’s fingerprint, select **Ask Before Execution** and save the grant. Ask the agent to run `uptime`. You can check the host and command in the floating panel, then approve once or deny without leaving your terminal.
 
-In **v0.2.1**, review calls in **Vaults → Agent Activity**. The **preview** adds [Agents](docs/mcp.en.md#grouping-calls-in-agents) beside SFTP and groups related operations across hosts.
+Open [Agents](docs/mcp.en.md#grouping-calls-in-agents) beside SFTP to review related operations across hosts. To [upload a local file](docs/mcp.en.md#upload-a-local-file-in-one-call), call `upload_file` once and approve it in Terust.
 
 | Agents → Overview | Agents → Activity |
 | --- | --- |
