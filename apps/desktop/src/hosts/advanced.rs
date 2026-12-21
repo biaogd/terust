@@ -11,6 +11,9 @@ use gpui_component::menu::{PopupMenu, PopupMenuItem};
 impl Editor {
     fn forwarding_menu(&self, cx: &Context<HostsPage>) -> impl IntoElement + use<> {
         let enabled = self.agent_forwarding;
+        let label = "Agent Forwarding";
+        #[cfg(test)]
+        let label = super::tests::observe_detail(label, cx);
         row()
             .id("agent-forwarding")
             .debug_selector(|| "Agent Forwarding".into())
@@ -23,7 +26,6 @@ impl Editor {
             .rounded_lg()
             .border_1()
             .border_color(rgb(palette().edge))
-            .text_size(px(13.))
             .text_color(rgb(if enabled {
                 palette().ink
             } else {
@@ -31,7 +33,7 @@ impl Editor {
             }))
             .hover(|s| s.bg(rgb(palette().hover)))
             .child(icon("agent", 14., palette().muted))
-            .child("Agent Forwarding")
+            .child(label)
             .child(div().flex_1())
             .child(if enabled { "Enabled" } else { "Disabled" })
             .on_click(cx.listener(|page, _, w, cx| page.open_forwarding_menu(w, cx)))
@@ -68,7 +70,10 @@ impl Editor {
         );
         let panel = panel.when(self.advanced_expanded || self.options.mosh.is_some(), |p| {
             let enabled = self.options.mosh.is_some();
-            use gpui_component::{button::Button, input::Input, menu::DropdownMenu};
+            let label = "Mosh";
+            #[cfg(test)]
+            let label = super::tests::observe_detail(label, cx);
+            use gpui_component::{button::Button, menu::DropdownMenu};
             let page = cx.weak_entity();
             p.child(
                 div().debug_selector(|| "Mosh".into()).child(
@@ -79,9 +84,10 @@ impl Editor {
                         .child(
                             row()
                                 .w_full()
+                                .text_size(DETAILS_TEXT)
                                 .gap_1()
                                 .child(icon("bolt", 14., palette().muted))
-                                .child("Mosh")
+                                .child(label)
                                 .child(div().flex_1())
                                 .child(if enabled { "Enabled" } else { "Disabled" }),
                         )
@@ -126,7 +132,7 @@ impl Editor {
                 p.child(
                     div()
                         .debug_selector(|| "mosh-command".into())
-                        .child(Input::new(&self.mosh_command)),
+                        .child(details_input(&self.mosh_command)),
                 )
             })
         });
@@ -139,7 +145,7 @@ impl Editor {
                     action("show-more", "Show more")
                         .px_0()
                         .gap_1()
-                        .text_size(px(12.))
+                        .text_size(DETAILS_HINT)
                         .font_weight(FontWeight::NORMAL)
                         .child(icon("chevron-down", 13., palette().muted))
                         .text_color(rgb(palette().muted))

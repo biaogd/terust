@@ -4,6 +4,8 @@
 
 ## 公开源码验收
 
+- **Host Details 字号，未发布**。参照 macOS Termius 10.4.1 的高级选项、凭据和标签，New Host 与 Host Details 采用 14 px 正文和 12 px 辅助文字。[GPUI 回归](apps/desktop/src/hosts/tests.rs)在新建、窄窗口和保存重开后展开高级选项，检查 Agent Forwarding 与 Mosh 的实际排版字号均为 14 px。
+
 - [v0.2.2-beta.3 预览版](releases/v0.2.2-beta.3.md) 支持 SSH、SFTP、端口转发和 MCP 跳板链。首次打开旧库会升级到 Vault v32，请在升级前退出应用和 MCP 客户端，备份完整 Vault。[兼容性测试](crates/vault/tests/compatibility.rs)覆盖旧库迁移及重开。
 
 - 参照 macOS Termius 10.4.1 的 Hosts、Host Chaining、SSH 高级选项、协议菜单、证书、FIDO2 和 Mosh 设置。[桌面测试](apps/desktop/src/hosts/tests.rs)覆盖保存与重开。[回环测试](apps/desktop/tests/macos_sessions.rs)覆盖 OpenSSH 用户证书、代理、编码和可选 Mosh 通信。[独立 Agent 测试](crates/ssh/src/fido.rs)使用合成凭据。真实安全密钥、串口设备和 Mosh 漫游仍待验证。

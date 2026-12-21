@@ -2233,10 +2233,23 @@ fn host_chaining_drafts_order_reopen_and_clear(cx: &mut TestAppContext) {
     assert!(saved().is_empty());
 }
 
+#[derive(Default)]
+struct DetailLabels(std::cell::RefCell<std::collections::HashMap<&'static str, gpui::TextLayout>>);
+impl gpui::Global for DetailLabels {}
+
+pub(super) fn observe_detail(label: &'static str, cx: &gpui::App) -> gpui::StyledText {
+    let text = gpui::StyledText::new(label);
+    if let Some(labels) = cx.try_global::<DetailLabels>() {
+        labels.0.borrow_mut().insert(label, text.layout().clone());
+    }
+    text
+}
+
 #[gpui::test]
 fn ssh_advanced_options_match_the_new_and_saved_host_drawers(cx: &mut TestAppContext) {
     let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();
     cx.update(gpui_component::init);
+    cx.update(|cx| cx.set_global(DetailLabels::default()));
     let mut page = None;
     let (_, w) = cx.add_window_view(|w, cx| {
         let view = cx.new(|cx| HostsPage::new(vault.clone(), vec![], vec![], w, cx));
@@ -2271,6 +2284,14 @@ fn ssh_advanced_options_match_the_new_and_saved_host_drawers(cx: &mut TestAppCon
         }
         let forwarding = w.debug_bounds("Agent Forwarding").unwrap();
         let snippet = w.debug_bounds("Startup snippet").unwrap();
+        // Inspect the shaped text, including the nested label inside GPUI's button.
+        w.update(|_, cx| {
+            let labels = cx.global::<DetailLabels>().0.borrow();
+            for label in ["Agent Forwarding", "Mosh"] {
+                let line = labels[label].line_layout_for_index(0).unwrap();
+                assert_eq!(line.font_size(), gpui::px(14.), "{label}");
+            }
+        });
         assert_eq!(forwarding.left(), snippet.left());
         assert_eq!(forwarding.right(), snippet.right());
         check_telnet(w);

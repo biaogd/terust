@@ -105,7 +105,7 @@ impl TagEditor {
                                     .rounded_full()
                                     .bg(rgb(0x9eacb4))
                                     .text_color(rgb(0xffffff))
-                                    .text_size(px(12.))
+                                    .text_size(DETAILS_HINT)
                                     .line_height(px(22.))
                                     .child(div().truncate().child(tag.clone()))
                                     .child(

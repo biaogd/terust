@@ -11,7 +11,7 @@ use anyhow::Result;
 use gpui::{prelude::*, *};
 use gpui_component::{
     button::{Button, ButtonVariants},
-    input::{Input, InputState},
+    input::InputState,
     menu::{DropdownMenu, PopupMenuItem},
 };
 use terust_model::TelnetConfig;
@@ -103,7 +103,6 @@ impl Editor {
                 .gap_2()
                 .rounded_lg()
                 .bg(rgb(palette().surface))
-                .text_size(px(14.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .cursor_pointer()
                 .hover(|s| s.bg(rgb(palette().hover)))
@@ -127,7 +126,7 @@ impl Editor {
                             .id("telnet-port")
                             .debug_selector(|| "telnet-port".into())
                             .w(px(78.))
-                            .child(Input::new(&self.telnet.port)),
+                            .child(details_input(&self.telnet.port)),
                     )
                     .child("port")
                     .child(div().flex_1())
@@ -179,7 +178,7 @@ impl Editor {
                             action("telnet-more", "Show more")
                                 .px_0()
                                 .gap_1()
-                                .text_size(px(12.))
+                                .text_size(DETAILS_HINT)
                                 .font_weight(FontWeight::NORMAL)
                                 .text_color(rgb(palette().muted))
                                 .child(icon("chevron-down", 13., palette().muted))

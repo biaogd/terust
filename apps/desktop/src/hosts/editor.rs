@@ -28,10 +28,9 @@ pub(super) fn host_field(state: &Entity<InputState>, w: &Window, cx: &App) -> Di
 }
 
 pub(super) fn host_input(state: &Entity<InputState>) -> Input {
-    Input::new(state)
+    details_input(state)
         .appearance(false)
         .bordered(false)
-        .text_size(px(14.))
         .min_w_0()
         .flex_1()
         .px_0()
@@ -530,7 +529,7 @@ impl Editor {
             .flex_shrink_0()
             .bg(rgb(palette().canvas))
             .text_color(rgb(palette().ink))
-            .text_size(px(14.))
+            .text_size(DETAILS_TEXT)
             .border_l_1()
             .border_color(rgb(palette().line));
         if let Some(panel) = page.enrollment_panel(self, w, cx) {
@@ -586,7 +585,7 @@ impl Editor {
                                 .child(heading("New Host"))
                                 .child(
                                     div()
-                                        .text_size(px(12.))
+                                        .text_size(DETAILS_HINT)
                                         .text_color(rgb(palette().muted))
                                         .child("Personal vault"),
                                 ),

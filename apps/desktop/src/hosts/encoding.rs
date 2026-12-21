@@ -5,7 +5,7 @@ use crate::{
     ui::{col, row},
 };
 use gpui::{prelude::*, *};
-use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::input::{InputEvent, InputState};
 use terust_model::TelnetConfig;
 
 const DEFAULT: &str = TelnetConfig::DEFAULT_ENCODING;
@@ -241,7 +241,12 @@ impl EncodingPicker {
                     )
             }));
         field
-            .child(Input::new(&self.query).appearance(false).flex_1().min_w_0())
+            .child(
+                details_input(&self.query)
+                    .appearance(false)
+                    .flex_1()
+                    .min_w_0(),
+            )
             .when(self.value != DEFAULT, |s| {
                 s.child(action("clear-encoding", "×").on_mouse_down(
                     MouseButton::Left,

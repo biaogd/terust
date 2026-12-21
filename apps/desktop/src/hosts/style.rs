@@ -7,6 +7,13 @@ pub(super) const BLUE: u32 = 0x298aeb;
 pub(super) use crate::ui::NAV_WIDTH;
 pub(super) const DRAWER_WIDTH: f32 = 340.;
 pub(super) const HOST_DRAWER_MAX_RATIO: f32 = 0.45;
+pub(super) const DETAILS_TEXT: Pixels = px(14.);
+pub(super) const DETAILS_HINT: Pixels = px(12.);
+
+// Inputs and button labels set their own rem-based sizes inside the drawer.
+pub(super) fn details_input(state: &Entity<InputState>) -> Input {
+    Input::new(state).text_size(DETAILS_TEXT)
+}
 
 pub(super) fn action(id: &'static str, label: &'static str) -> Stateful<Div> {
     row()

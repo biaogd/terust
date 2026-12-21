@@ -11,7 +11,7 @@ use crate::{
 use gpui::{prelude::*, *};
 use gpui_component::{
     button::{Button, ButtonVariants},
-    input::{Escape as InputEscape, Input},
+    input::Escape as InputEscape,
     menu::{DropdownMenu, PopupMenuItem},
 };
 use terust_model::{Endpoint, ProxyKind, SshOptions, SshProxy, StartupSnippet};
@@ -240,7 +240,7 @@ impl Editor {
                                 }
                             }))
                             .child(
-                                Input::new(query).suffix(
+                                details_input(query).suffix(
                                     action("startup-close", "")
                                         .child(icon("close", 12., palette().muted))
                                         .on_click(
@@ -368,13 +368,14 @@ impl Draft {
             } => {
                 let page = cx.weak_entity();
                 let kind = *kind;
+                let label = if kind == ProxyKind::Http {
+                    "HTTP"
+                } else {
+                    "SOCKS5"
+                };
                 let menu = Button::new("proxy-type")
                     .ghost()
-                    .label(if kind == ProxyKind::Http {
-                        "HTTP"
-                    } else {
-                        "SOCKS5"
-                    })
+                    .child(div().text_size(DETAILS_TEXT).child(label))
                     .child(icon("chevron-down", 13., palette().muted))
                     .dropdown_menu_with_anchor(Corner::BottomRight, move |mut menu, _, _| {
                         for (choice, name) in

@@ -8,7 +8,7 @@ use gpui::{prelude::*, *};
 use gpui_component::{
     ActiveTheme,
     button::{Button, ButtonVariants},
-    input::{Escape as InputEscape, Input, InputEvent, InputState},
+    input::{Escape as InputEscape, InputEvent, InputState},
     menu::{DropdownMenu, PopupMenuItem},
 };
 use std::{collections::BTreeSet, path::Path};
@@ -166,7 +166,7 @@ impl Editor {
                     .w_full()
                     .id(user_id)
                     .debug_selector(|| user_id.into())
-                    .child(Input::new(user).prefix(icon("user", 14., palette().muted))),
+                    .child(details_input(user).prefix(icon("user", 14., palette().muted))),
             )
             .when(show_password, |fields| {
                 fields.child(
@@ -175,7 +175,7 @@ impl Editor {
                         .id(password_id)
                         .debug_selector(|| password_id.into())
                         .child(
-                            Input::new(password)
+                            details_input(password)
                                 .prefix(icon("password", 14., palette().muted))
                                 .suffix(
                                     action(eye_id, "")
@@ -282,7 +282,7 @@ impl Editor {
                                     .min_w_0()
                                     .flex_1()
                                     .truncate()
-                                    .text_sm()
+                                    .text_size(DETAILS_TEXT)
                                     .text_color(rgb(palette().ink))
                                     .child(label.to_owned()),
                             ),
@@ -327,7 +327,7 @@ impl Editor {
                         .id("credential-query")
                         .debug_selector(|| "credential-query".into())
                         .child(
-                            Input::new(&self.query)
+                            details_input(&self.query)
                                 .prefix(icon(kind.icon(), 14., palette().muted))
                                 .suffix(
                                     row()
@@ -573,7 +573,7 @@ impl Editor {
                         .child(
                             row()
                                 .gap_2()
-                                .text_sm()
+                                .text_size(DETAILS_HINT)
                                 .text_color(rgb(palette().muted))
                                 .child(icon("plus", 14., palette().muted))
                                 .child(trigger_label),
