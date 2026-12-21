@@ -28,6 +28,7 @@ fn setup(
         },
         group: String::new(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         telnet: None,
         backspace: Default::default(),

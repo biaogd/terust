@@ -119,6 +119,7 @@ fn snippet_package_selection_and_saved_targets(cx: &mut TestAppContext) {
                 telnet: None,
                 backspace: Default::default(),
                 agent_forwarding: false,
+                host_chain: Vec::new(),
             },
         )
         .unwrap();

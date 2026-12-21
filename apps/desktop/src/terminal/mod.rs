@@ -82,6 +82,7 @@ pub struct Terminal {
     password: PromptField,
     can_edit_host: bool,
     can_save_password: bool,
+    jump_host: Option<String>,
     edited_target: Option<SshTarget>,
     password_save_error: Option<String>,
     input_notice: Option<&'static str>,
@@ -206,6 +207,7 @@ impl Terminal {
             password: PromptField::new(password),
             can_edit_host: false,
             can_save_password: false,
+            jump_host: None,
             edited_target: None,
             password_save_error: None,
             input_notice: None,
@@ -427,6 +429,7 @@ impl Terminal {
                     SessionKind::Ssh => cx.emit(SessionAction::Ended),
                 }
             }
+            Event::JumpHost(host) => self.jump_host = host,
             Event::Prompt(prompt) => {
                 self.password_options = false;
                 self.show_logs = false;
@@ -458,7 +461,9 @@ impl Terminal {
                         self.password.input.update(cx, |p, cx| {
                             p.set_masked(matches!(prompt, AuthPrompt::Secret(..)), window, cx);
                             let prefill = match &prompt {
-                                AuthPrompt::Secret(SecretKind::Password, _) => {
+                                AuthPrompt::Secret(SecretKind::Password, _)
+                                    if self.jump_host.is_none() =>
+                                {
                                     self.last_password.as_deref().map(String::as_str)
                                 }
                                 _ => None,
@@ -542,7 +547,9 @@ impl Terminal {
             Some(AuthPrompt::Username(reply)) => {
                 if accept {
                     let username = self.password.input.read(cx).value().trim().to_owned();
-                    self.activity.username = username.clone();
+                    if self.jump_host.is_none() {
+                        self.activity.username = username.clone();
+                    }
                     let _ = reply.send(username);
                 }
                 self.password
@@ -552,7 +559,7 @@ impl Terminal {
             Some(AuthPrompt::Secret(kind, reply)) => {
                 if accept {
                     let value = Zeroizing::new(self.password.input.read(cx).value().to_string());
-                    if kind == SecretKind::Password {
+                    if self.jump_host.is_none() && kind == SecretKind::Password {
                         self.last_password = Some(value.clone());
                         self.save_password = decision == TrustDecision::Save;
                     }

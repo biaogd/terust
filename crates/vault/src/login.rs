@@ -2,7 +2,7 @@ use super::{Vault, groups, keychain::KEY_DOMAIN};
 use anyhow::{Context, Result, ensure};
 use rusqlite::Connection;
 use std::sync::Arc;
-use terust_model::{ForwardProfile, Host, HostId, KeyId, PrivateKeys};
+use terust_model::{ForwardProfile, Host, HostId, KeyId, PrivateKeys, SshLogin};
 use zeroize::Zeroizing;
 
 pub struct Login {
@@ -24,6 +24,7 @@ mod tests {
             label: "fixture".into(),
             group: "lab".into(),
             agent_forwarding: false,
+            host_chain: Vec::new(),
             ssh_theme: None,
             telnet: None,
             backspace: Default::default(),
@@ -36,6 +37,50 @@ mod tests {
                 },
             },
         }
+    }
+
+    #[test]
+    fn host_chaining_is_ordered_atomic_and_portable() -> Result<()> {
+        let v = Vault::open(Path::new(":memory:"))?;
+        let mut p = profile();
+        p.group.clear();
+        let first = v.save_with_password(None, &p, Some("first"))?;
+        p.target.endpoint.port = 2222;
+        let second = v.save_with_password(None, &p, Some("second"))?;
+        p.host_chain = vec![second, first];
+        p.label = "destination".into();
+        p.target.endpoint.port = 2200;
+        let dest = v.save_with_password(None, &p, Some("last"))?;
+        let copy = v.duplicate_host(dest)?;
+        assert_eq!(v.login(copy)?.host.profile.host_chain, p.host_chain);
+        assert!(v.remove_host(first).is_err());
+        for invalid in [vec![dest], vec![first, first], vec![HostId(999)]] {
+            p.host_chain = invalid;
+            assert!(
+                v.save_with_password(Some(dest), &p, Some("invalid"))
+                    .is_err()
+            );
+        }
+        let other = Vault::open(Path::new(":memory:"))?;
+        let seed = other.save(None, &profile())?;
+        other.remove_host(seed)?;
+        other.apply_sync(&other.snapshot(true)?, &v.snapshot(true)?, true, "state")?;
+        let other_dest = other
+            .hosts()?
+            .into_iter()
+            .find(|h| h.profile.label == "destination")
+            .unwrap();
+        assert_ne!(other_dest.profile.host_chain, vec![second, first]);
+        for login in [v.login(dest)?, other.login(other_dest.id)?] {
+            let jumps = login.credentials.jumps;
+            assert_eq!(jumps.len(), 2);
+            assert_eq!(jumps[0].target.endpoint.port, 2222);
+            assert_eq!(jumps[0].password.as_deref().unwrap(), "second");
+            assert_eq!(jumps[1].password.as_deref().unwrap(), "first");
+            assert_eq!(login.credentials.password.as_deref().unwrap(), "last");
+        }
+        v.remove_hosts(&[first, second, dest, copy])?;
+        Ok(())
     }
 
     #[test]
@@ -121,6 +166,7 @@ mod tests {
 
 #[derive(Clone, Default)]
 pub struct LoginCredentials {
+    pub jumps: Vec<SshLogin>,
     pub password: Option<Zeroizing<String>>,
     pub keys: Option<Arc<dyn PrivateKeys>>,
 }
@@ -144,12 +190,50 @@ impl PrivateKeys for LoginKey {
 }
 
 impl Vault {
+    pub(super) fn check_jump_references(db: &Connection) -> Result<()> {
+        ensure!(
+            !db.prepare("SELECT 1 FROM host_chain WHERE jump_id NOT IN (SELECT id FROM hosts)")?
+                .exists([])?,
+            "This host is used for Host Chaining. Remove it from the chain first."
+        );
+        Ok(())
+    }
+
+    pub(super) fn set_host_chain(db: &Connection, id: HostId, jumps: &[HostId]) -> Result<()> {
+        db.execute("DELETE FROM host_chain WHERE host_id=?", [id.0])?;
+        let mut seen = std::collections::HashSet::from([id]);
+        for (position, &hop) in jumps.iter().enumerate() {
+            ensure!(seen.insert(hop), "Circular host chain.");
+            let inserted = db.execute(
+                "INSERT INTO host_chain SELECT ?,?,id FROM hosts WHERE id=?",
+                rusqlite::params![id.0, position as i64, hop.0],
+            )?;
+            ensure!(inserted == 1, "Jump host no longer exists.");
+        }
+        Ok(())
+    }
+
     fn read_login(&self, db: &Connection, id: HostId) -> Result<Login> {
+        let mut login = self.read_single_login(db, id)?;
+        // The editor stores the full ordered path on the destination.
+        for &via in &login.host.profile.host_chain {
+            let hop = self.read_single_login(db, via)?;
+            login.credentials.jumps.push(SshLogin {
+                target: hop.host.profile.target,
+                password: hop.credentials.password,
+                keys: hop.credentials.keys,
+            });
+        }
+        Ok(login)
+    }
+
+    fn read_single_login(&self, db: &Connection, id: HostId) -> Result<Login> {
         let mut host = Self::query_hosts(db, Some(id))?
             .pop()
             .context("This host no longer exists.")?;
         host.profile.target.endpoint.port = groups::effective_ssh_port(db, id)?;
         let mut credentials = LoginCredentials {
+            jumps: Vec::new(),
             password: self.ssh_password(db, id)?,
             keys: None,
         };

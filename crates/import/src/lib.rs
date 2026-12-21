@@ -65,6 +65,7 @@ pub fn hosts_csv(input: impl Read) -> Result<Preview> {
                 },
                 group: group_path.last().cloned().unwrap_or_default(),
                 agent_forwarding: false,
+                host_chain: Vec::new(),
                 ssh_theme: None,
                 telnet: None,
                 backspace: Default::default(),

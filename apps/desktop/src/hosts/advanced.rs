@@ -51,7 +51,7 @@ impl Editor {
             })
     }
 
-    pub(super) fn advanced_options(&self, cx: &mut Context<HostsPage>) -> Div {
+    pub(super) fn advanced_options(&self, page: &HostsPage, cx: &mut Context<HostsPage>) -> Div {
         let panel = col()
             .w_full()
             .pt_2()
@@ -63,6 +63,9 @@ impl Editor {
         });
         if !self.advanced_expanded {
             return panel
+                .when(!self.host_chain.is_empty(), |p| {
+                    p.child(self.chain_field(page, cx))
+                })
                 .when(self.ssh_theme.is_some(), |p| {
                     p.child(self.theme_row(ThemeProtocol::Ssh, cx))
                 })
@@ -91,6 +94,10 @@ impl Editor {
             ("UTF-8", "encoding", None),
             ("Mosh", "bolt", Some("Disabled")),
         ] {
+            if label == "Host Chaining" {
+                panel = panel.child(self.chain_field(page, cx));
+                continue;
+            }
             panel = panel.child(
                 row()
                     .id(label)

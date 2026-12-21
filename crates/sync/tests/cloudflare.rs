@@ -12,6 +12,7 @@ fn demo(v: &Vault) -> Result<()> {
     let host = HostProfile {
         label: "QA-device".into(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         backspace: Default::default(),
         telnet: Some(TelnetConfig {

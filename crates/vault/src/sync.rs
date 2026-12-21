@@ -35,6 +35,8 @@ pub struct Profile {
     pub group: String,
     pub inherit: bool,
     pub agent: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub host_chain: Vec<String>,
     pub theme: Option<String>,
     pub backspace: bool,
     pub key: Option<String>,
@@ -246,6 +248,10 @@ impl Vault {
                 .or_default()
                 .insert(row.get(1)?);
         }
+        let mut chain = db.prepare(
+            "SELECT s.uid FROM host_chain c JOIN sync_ids s ON s.kind='host' AND s.local=c.jump_id
+             WHERE c.host_id=? ORDER BY c.position",
+        )?;
         let mut stmt=db.prepare("SELECT s.uid,h.label,h.address,h.port,h.username,h.group_name,h.inherit_ssh_port,
             h.agent_forwarding,h.ssh_theme,h.backspace_ctrl_h,k.uid,p.sealed,t.port,t.username,t.encoding,t.theme,t.sealed,h.id
             FROM hosts h JOIN sync_ids s ON s.kind='host' AND s.local=h.id
@@ -285,6 +291,9 @@ impl Vault {
                     group: r.get(5)?,
                     inherit: r.get(6)?,
                     agent: r.get(7)?,
+                    host_chain: chain
+                        .query_map([r.get::<_, i64>(17)?], |row| row.get(0))?
+                        .collect::<rusqlite::Result<_>>()?,
                     theme: r.get(8)?,
                     backspace: r.get(9)?,
                     key: if credentials { r.get(10)? } else { None },
@@ -427,6 +436,7 @@ impl Vault {
             };
             ensure!(
                 old.address == new.address
+                    && old.host_chain == new.host_chain
                     && old.username == new.username
                     && old.key == new.key
                     && old.telnet == new.telnet,
@@ -559,6 +569,19 @@ impl Vault {
         }
         for (uid, rec) in changes() {
             match rec {
+                Record::Host(h) => {
+                    let jumps = h
+                        .host_chain
+                        .iter()
+                        .map(|uid| {
+                            Ok(super::HostId(
+                                local(&tx, uid, "host")?.context("Missing jump host")?,
+                            ))
+                        })
+                        .collect::<Result<Vec<_>>>()?;
+                    let id = local(&tx, uid, "host")?.context("Missing host")?;
+                    Self::set_host_chain(&tx, super::HostId(id), &jumps)?;
+                }
                 Record::Snippet {
                     package, targets, ..
                 } => {

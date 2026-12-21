@@ -9,7 +9,32 @@ use gpui_component::{
 use std::collections::{BTreeSet, HashMap};
 use terust_model::HostGroup;
 
-pub(super) struct Picker {
+pub(in crate::hosts) trait PickerOwner: Sized + 'static {
+    fn picker_mut(&mut self) -> Option<&mut Picker>;
+    fn new_host(&mut self, w: &mut Window, cx: &mut Context<Self>);
+    fn pick(&mut self, id: HostId, w: &mut Window, cx: &mut Context<Self>);
+    fn back(&mut self, w: &mut Window, cx: &mut Context<Self>);
+}
+
+impl PickerOwner for ForwardingPage {
+    fn picker_mut(&mut self) -> Option<&mut Picker> {
+        self.picker.as_mut()
+    }
+
+    fn new_host(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        cx.emit(ForwardAction::NewHost);
+    }
+
+    fn pick(&mut self, id: HostId, w: &mut Window, cx: &mut Context<Self>) {
+        self.set_host(Some(id), w, cx);
+    }
+
+    fn back(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.escape(w, cx);
+    }
+}
+
+pub(in crate::hosts) struct Picker {
     pub search: Entity<InputState>,
     pub group: Option<String>,
     pub creating: bool,
@@ -21,7 +46,7 @@ pub(super) struct Picker {
 }
 
 impl Picker {
-    pub(super) fn new(search: Entity<InputState>, vault: &Vault) -> Result<Self> {
+    pub(in crate::hosts) fn new(search: Entity<InputState>, vault: &Vault) -> Result<Self> {
         Ok(Self {
             search,
             group: None,
@@ -89,7 +114,7 @@ impl Picker {
         (groups, hosts)
     }
 
-    fn toolbar(&self, cx: &Context<ForwardingPage>) -> Div {
+    fn toolbar<T: PickerOwner>(&self, cx: &Context<T>) -> Div {
         let sort = self.sort;
         let page = cx.weak_entity();
         let filter = page.clone();
@@ -115,7 +140,7 @@ impl Picker {
                         .text_color(rgb(palette().muted))
                         .child(icon("server", 14., palette().muted))
                         .child("New Host")
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(ForwardAction::NewHost))),
+                        .on_click(cx.listener(|p, _, w, cx| p.new_host(w, cx))),
                 )
             })
             .child(
@@ -142,7 +167,7 @@ impl Picker {
                         .icon(Icon::empty().path("sort-card"))
                         .dropdown_menu_with_anchor(Corner::TopRight, move |menu, _, _| {
                             view::sort_menu(menu, sort, &page, |page, value| {
-                                if let Some(picker) = &mut page.picker {
+                                if let Some(picker) = page.picker_mut() {
                                     picker.sort = value
                                 }
                             })
@@ -175,7 +200,7 @@ impl Picker {
                                         menu.item(item.checked(selected.contains(&tag)).on_click(
                                             move |_, _, cx| {
                                                 let _ = page.update(cx, |p, cx| {
-                                                    if let Some(picker) = &mut p.picker {
+                                                    if let Some(picker) = p.picker_mut() {
                                                         if !picker.selected.remove(&tag) {
                                                             picker.selected.insert(tag.clone());
                                                         }
@@ -246,30 +271,51 @@ impl ForwardingPage {
         cx.notify();
     }
 
-    fn change_group(&mut self, group: Option<String>, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn parent_group(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(picker) = &mut self.picker {
-            picker.group = group;
-            picker
-                .search
-                .update(cx, |state, cx| state.set_value("", w, cx));
-            picker.search.focus_handle(cx).focus(w);
-            cx.notify();
+            picker.up(w, cx);
         }
     }
 
-    pub(super) fn parent_group(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(picker) = &self.picker else { return };
-        let parent = picker
+    pub(super) fn host_picker(&self, picker: &Picker, cx: &Context<Self>) -> Div {
+        picker
+            .render(&self.hosts, cx)
+            .w(px(DRAWER_WIDTH))
+            .max_w(relative(0.48))
+    }
+}
+
+impl Picker {
+    fn change_group<T: PickerOwner>(
+        &mut self,
+        group: Option<String>,
+        w: &mut Window,
+        cx: &mut Context<T>,
+    ) {
+        self.group = group;
+        self.search
+            .update(cx, |state, cx| state.set_value("", w, cx));
+        self.search.focus_handle(cx).focus(w);
+        cx.notify();
+    }
+
+    pub(in crate::hosts) fn up<T: PickerOwner>(&mut self, w: &mut Window, cx: &mut Context<T>) {
+        let parent = self
             .groups
             .iter()
-            .find(|g| Some(&g.name) == picker.group.as_ref())
+            .find(|g| Some(&g.name) == self.group.as_ref())
             .and_then(|g| g.parent.clone());
         self.change_group(parent, w, cx);
     }
 
-    pub(super) fn host_picker(&self, picker: &Picker, cx: &Context<Self>) -> Div {
+    pub(in crate::hosts) fn render<T: PickerOwner>(
+        &self,
+        choices: &[Host],
+        cx: &Context<T>,
+    ) -> Div {
+        let picker = self;
         let search = picker.search.read(cx).value().trim().to_lowercase();
-        let (groups, hosts) = picker.results(&self.hosts, &search);
+        let (groups, hosts) = picker.results(choices, &search);
         let mut list = col()
             .id("forward-hosts")
             .flex_1()
@@ -289,11 +335,7 @@ impl ForwardingPage {
             list = list.child(heading("Groups").ml(px(10.)).mb(px(12.)));
             for (i, g) in groups.into_iter().enumerate() {
                 let name = g.name.clone();
-                let count = self
-                    .hosts
-                    .iter()
-                    .filter(|h| h.profile.group == name)
-                    .count();
+                let count = choices.iter().filter(|h| h.profile.group == name).count();
                 let subtitle = if count == 1 {
                     "1 Host".into()
                 } else {
@@ -304,7 +346,9 @@ impl ForwardingPage {
                         .id(("picker-group", i))
                         .debug_selector(move || format!("forward-group-{i}"))
                         .on_click(cx.listener(move |p, _, w, cx| {
-                            p.change_group(Some(name.clone()), w, cx)
+                            if let Some(picker) = p.picker_mut() {
+                                picker.change_group(Some(name.clone()), w, cx)
+                            }
                         })),
                 );
             }
@@ -318,14 +362,13 @@ impl ForwardingPage {
                     entry("server", host.profile.label.clone(), host_subtitle(host))
                         .id(("forward-host-choice", id.0 as usize))
                         .debug_selector(move || format!("forward-host-{}", id.0))
-                        .on_click(cx.listener(move |p, _, w, cx| p.set_host(Some(id), w, cx))),
+                        .on_click(cx.listener(move |p, _, w, cx| p.pick(id, w, cx))),
                 );
             }
         }
         col()
             .debug_selector(|| "forward-host-picker".into())
-            .w(px(DRAWER_WIDTH))
-            .max_w(relative(0.48))
+            .w_full()
             .h_full()
             .flex_none()
             .border_l_1()
@@ -341,7 +384,7 @@ impl ForwardingPage {
                     .child(
                         action("forward-cancel-picker", "")
                             .child(icon("arrow-left", 18., palette().ink))
-                            .on_click(cx.listener(|p, _, w, cx| p.escape(w, cx))),
+                            .on_click(cx.listener(|p, _, w, cx| p.back(w, cx))),
                     )
                     .child(
                         col()

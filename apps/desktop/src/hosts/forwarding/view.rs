@@ -11,11 +11,11 @@ fn menu_item(id: &'static str, label: &'static str) -> PopupMenuItem {
     PopupMenuItem::element(move |_, _| row().id(id).debug_selector(move || id.into()).child(label))
 }
 
-pub(super) fn sort_menu(
+pub(super) fn sort_menu<T: 'static>(
     mut menu: PopupMenu,
     sort: Sort,
-    page: &WeakEntity<ForwardingPage>,
-    apply: fn(&mut ForwardingPage, Sort),
+    page: &WeakEntity<T>,
+    apply: fn(&mut T, Sort),
 ) -> PopupMenu {
     for (value, id, label) in [
         (Sort::Ascending, "forward-az", "A-z"),

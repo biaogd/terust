@@ -212,6 +212,14 @@ pub trait PrivateKeys: Send + Sync {
     fn private_key(&self, id: KeyId) -> Result<Zeroizing<String>>;
 }
 
+/// A single SSH login resolved from a consistent Vault snapshot.
+#[derive(Clone)]
+pub struct SshLogin {
+    pub target: SshTarget,
+    pub password: Option<Zeroizing<String>>,
+    pub keys: Option<std::sync::Arc<dyn PrivateKeys>>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SshTarget {
     pub endpoint: Endpoint,
@@ -277,6 +285,7 @@ pub struct HostProfile {
     pub label: String,
     pub group: String,
     pub agent_forwarding: bool,
+    pub host_chain: Vec<HostId>,
     pub ssh_theme: Option<String>,
     pub backspace: BackspaceMode,
     pub telnet: Option<TelnetConfig>,

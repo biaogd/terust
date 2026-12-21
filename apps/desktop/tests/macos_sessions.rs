@@ -152,6 +152,7 @@ async fn encrypted_managed_key_authenticates_two_hosts_after_reopening_vault() -
         label: "First".into(),
         group: String::new(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         backspace: Default::default(),
         telnet: None,
@@ -273,6 +274,7 @@ async fn keychain_generated_and_imported_keys_authenticate_with_openssh() -> Res
         label: "First host".into(),
         group: String::new(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         backspace: Default::default(),
         telnet: None,
@@ -350,6 +352,7 @@ async fn password_login_recovers_after_replacing_a_rejected_saved_password() -> 
         label: "Password QA".into(),
         group: String::new(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         backspace: Default::default(),
         telnet: None,
@@ -1159,6 +1162,7 @@ async fn host_group_port_inheritance_and_override_dial_the_selected_service() ->
         },
         ssh_theme: None,
         agent_forwarding: false,
+        host_chain: Vec::new(),
         telnet: None,
         backspace: Default::default(),
     };
@@ -1547,6 +1551,157 @@ async fn remote_and_dynamic_forwards_relay_independently_and_stop() -> Result<()
 
 #[cfg(unix)]
 #[tokio::test]
+async fn host_chaining_two_gateways_keep_sftp_alive() -> Result<()> {
+    let vault = Arc::new(Vault::open(Path::new(":memory:"))?);
+    let user = std::env::var("USER")?;
+    let mut servers = Vec::new();
+    let mut route = Vec::new();
+    for config in [
+        "AllowTcpForwarding local",
+        "AllowTcpForwarding local",
+        "Subsystem sftp internal-sftp",
+    ] {
+        let dir = tempdir()?;
+        let identity = dir.path().join("identity");
+        key(&identity, "")?;
+        let (server, port) = start_openssh(dir.path(), &user, config).await?;
+        let endpoint = Endpoint {
+            address: "127.0.0.1".into(),
+            port,
+        };
+        let pin = terust_ssh::server_host_key(&endpoint).await?;
+        vault.trust(&endpoint, &pin.fingerprint)?;
+        route.push(terust_model::SshLogin {
+            target: SshTarget {
+                endpoint,
+                username: user.clone(),
+                auth: Authentication::PrivateKey {
+                    path: identity.display().to_string(),
+                },
+            },
+            password: None,
+            keys: None,
+        });
+        servers.push((server, dir));
+    }
+    let target = route.pop().unwrap().target;
+    let (_session, backend) = terust_session::channel();
+    let ssh = SshClient::new(tokio::runtime::Handle::current(), vault).via(route.clone());
+    let connection = tokio::time::timeout(
+        Duration::from_secs(15),
+        ssh.connect(target.clone(), None, &backend.events),
+    )
+    .await??;
+    assert_eq!(connection.identity().endpoint, target.endpoint);
+    assert_eq!(connection.identity().jumps.len(), 2);
+    for (hop, (endpoint, _, _)) in route.iter().zip(&connection.identity().jumps) {
+        assert_eq!(hop.target.endpoint, *endpoint);
+    }
+    let files = connection.open_sftp().await?;
+    drop(connection);
+    let dir = servers[2].1.path();
+    assert!(
+        files
+            .filesystem()
+            .read_dir(dir.to_str().unwrap())
+            .await?
+            .any(|entry| entry.file_name() == "sshd.conf")
+    );
+    files.close().await?;
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn host_chaining_authenticates_each_server_and_never_falls_back() -> Result<()> {
+    use auth_server::{AuthServer, GREETING, PASSWORD, USER};
+    let destination = AuthServer::start().await?;
+    let vault = Arc::new(Vault::open(Path::new(":memory:"))?);
+    let ssh = SshClient::new(tokio::runtime::Handle::current(), vault.clone());
+    for allow in [false, true] {
+        let dir = tempdir()?;
+        let key_path = dir.path().join("identity");
+        key(&key_path, "")?;
+        let user = std::env::var("USER")?;
+        let config = if allow {
+            "AllowTcpForwarding local"
+        } else {
+            "AllowTcpForwarding no"
+        };
+        let (_server, port) = start_openssh(dir.path(), &user, config).await?;
+        let key_id = vault.import_private_key("Jump key", &fs::read_to_string(key_path)?)?;
+        let mut profile = HostProfile {
+            label: "Gateway".into(),
+            group: String::new(),
+            agent_forwarding: false,
+            host_chain: Vec::new(),
+            ssh_theme: None,
+            backspace: Default::default(),
+            telnet: None,
+            target: SshTarget {
+                endpoint: Endpoint {
+                    address: "127.0.0.1".into(),
+                    port,
+                },
+                username: user,
+                auth: Authentication::ManagedKey { id: key_id },
+            },
+        };
+        let gateway = vault.save(None, &profile)?;
+        let first = profile.target.clone();
+        profile.label = "Destination".into();
+        profile.host_chain.push(gateway);
+        profile.target.endpoint.port = destination.port;
+        profile.target.username = USER.into();
+        profile.target.auth = Authentication::Password;
+        let id = vault.save_with_password(None, &profile, Some(PASSWORD))?;
+        let open = || -> Result<Session> {
+            let login = vault.login(id)?;
+            Ok(ssh
+                .for_login(login.credentials.keys)
+                .via(login.credentials.jumps)
+                .open_with_password(login.host.profile.target, login.credentials.password))
+        };
+        let session = open()?;
+        assert!(
+            matches!(next(&session).await?, Event::JumpHost(Some(name)) if name == first.to_string())
+        );
+        let Event::Prompt(AuthPrompt::Trust(key, reply)) = next(&session).await? else {
+            anyhow::bail!("Expected jump host verification")
+        };
+        assert_eq!(key.endpoint, first.endpoint.to_string());
+        reply.send(TrustDecision::Save).unwrap();
+        assert!(matches!(next(&session).await?, Event::JumpHost(None)));
+        if !allow {
+            assert!(
+                matches!(next(&session).await?, Event::Finished(ExitReason::Failed(e)) if e.contains("through"))
+            );
+            assert!(vault.fingerprint(&profile.target.endpoint)?.is_none());
+            continue;
+        }
+        let Event::Prompt(AuthPrompt::Trust(key, reply)) = next(&session).await? else {
+            anyhow::bail!("Expected destination verification")
+        };
+        assert_eq!(key.endpoint, profile.target.endpoint.to_string());
+        reply.send(TrustDecision::Save).unwrap();
+        assert_shell_greeting(&session, GREETING).await?;
+        session
+            .send(SessionCommand::Write(b"through the jump".to_vec()))
+            .unwrap();
+        assert!(
+            matches!(next(&session).await?, Event::Data(bytes) if bytes == b"through the jump")
+        );
+        drop(session);
+        let reopened = open()?;
+        assert!(matches!(next(&reopened).await?, Event::JumpHost(Some(_))));
+        assert!(matches!(next(&reopened).await?, Event::JumpHost(None)));
+        assert_shell_greeting(&reopened, GREETING).await?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn local_forward_relays_data_releases_ports_and_reports_disconnect() -> Result<()> {
     use terust_ssh::forwarding::ForwardState;
     use tokio::{
@@ -1653,6 +1808,7 @@ async fn openssh_login_persists_host_trust_and_blocks_changed_keys() -> Result<(
         &HostProfile {
             label: "Loopback".into(),
             agent_forwarding: false,
+            host_chain: Vec::new(),
             ssh_theme: None,
             backspace: Default::default(),
             telnet: None,

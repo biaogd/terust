@@ -336,6 +336,7 @@ impl Workspace {
                 let (session, probe) = self
                     .ssh
                     .for_login(credentials.keys.clone())
+                    .via(credentials.jumps.clone())
                     .open_interactive(
                         profile.target.clone(),
                         credentials.password.clone(),
@@ -452,12 +453,12 @@ impl Workspace {
                     terminal.read(cx).edited_target()
                 };
                 let request = match host_id {
-                    Some(id) => self.reload_connection(*id, &profile.target, edited_target, cx),
+                    Some(id) => self.reload_connection(*id, profile, edited_target, cx),
                     None => Ok(OpenSession::Ssh(profile.clone(), Default::default(), None)),
                 };
                 let keep_password = !automatic
                     && matches!(
-                        &request, Ok(OpenSession::Ssh(edited, credentials, _)) if credentials.password.is_none() && edited.target == profile.target
+                        &request, Ok(OpenSession::Ssh(edited, credentials, _)) if credentials.password.is_none() && edited.target == profile.target && edited.host_chain == profile.host_chain
                     );
                 self.reconnect(terminal, request, keep_password, w, cx);
             }
@@ -498,14 +499,15 @@ impl Workspace {
     fn reload_connection(
         &self,
         id: HostId,
-        target: &SshTarget,
+        previous: &HostProfile,
         edited_target: Option<&SshTarget>,
         cx: &App,
     ) -> anyhow::Result<OpenSession> {
         let request = self.hosts.read(cx).saved_connection(id)?;
         anyhow::ensure!(
             matches!(&request, OpenSession::Ssh(profile, _, _)
-                if &profile.target == target || edited_target == Some(&profile.target)),
+                if (profile.target == previous.target && profile.host_chain == previous.host_chain)
+                    || edited_target == Some(&profile.target)),
             "Host settings changed. Open the host from Hosts to connect."
         );
         Ok(request)

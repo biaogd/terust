@@ -62,6 +62,8 @@ pub enum ExitReason {
 pub enum Event {
     Data(Vec<u8>),
     Connected,
+    /// The following prompts belong to this hop. None returns to the destination.
+    JumpHost(Option<String>),
     Prompt(AuthPrompt),
     Finished(ExitReason),
 }

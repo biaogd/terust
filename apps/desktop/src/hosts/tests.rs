@@ -60,6 +60,7 @@ fn host_card_resize_keeps_the_full_text_run(cx: &mut TestAppContext) {
         label: LABEL.into(),
         group: "Lab".into(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         backspace: Default::default(),
         telnet: None,
@@ -980,6 +981,7 @@ fn host_context_menu_uses_the_clicked_id_and_preserves_other_records(cx: &mut Te
     let mut profile = HostProfile {
         label: "Atlas".into(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         backspace: Default::default(),
         telnet: None,
@@ -1132,6 +1134,7 @@ fn duplicate_keeps_keyboard_actions_on_the_selected_record(cx: &mut TestAppConte
         let mut profile = HostProfile {
             label: "KeyProbe".into(),
             agent_forwarding: false,
+            host_chain: Vec::new(),
             ssh_theme: None,
             backspace: Default::default(),
             telnet: None,
@@ -1228,6 +1231,7 @@ fn layout_menu_reflows_filtered_hosts_and_keeps_the_selected_record(cx: &mut Tes
     let mut host = HostProfile {
         label: "Atlas".into(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         backspace: Default::default(),
         telnet: None,
@@ -1418,6 +1422,7 @@ fn ssh_drawer_edits_ports_and_switches_credentials(cx: &mut TestAppContext) {
     let profile = HostProfile {
         label: "PortProbe".into(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         backspace: Default::default(),
         telnet: None,
@@ -1851,6 +1856,80 @@ fn telnet_add_edit_reopen_and_remove_preserve_the_ssh_configuration(cx: &mut Tes
 }
 
 #[gpui::test]
+fn host_chaining_drafts_order_reopen_and_clear(cx: &mut TestAppContext) {
+    use terust_model::HostId;
+    let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();
+    cx.update(gpui_component::init);
+    let mut page = None;
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let view = cx.new(|cx| HostsPage::new(vault.clone(), vec![], vec![], w, cx));
+        page = Some(view.clone());
+        Root::new(view, w, cx)
+    });
+    let page = page.unwrap();
+    w.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(1650.)));
+    for address in ["a.invalid", "b.invalid"] {
+        click(w, "new");
+        w.simulate_input(address);
+        click(w, "close-editor");
+    }
+    let edit = |w: &mut VisualTestContext| {
+        click(w, "host-2");
+        w.simulate_keystrokes("e");
+        w.run_until_parked();
+    };
+    let saved = || vault.login(HostId(2)).unwrap().host.profile.host_chain;
+    edit(w);
+    click(w, "show-more");
+    click(w, "Host Chaining");
+    click(w, "chain-save");
+    click(w, "chain-add");
+    assert!(w.debug_bounds("forward-host-2").is_none());
+    click(w, "forward-host-1");
+    click(w, "chain-back");
+    assert!(saved().is_empty());
+    click(w, "Host Chaining");
+    click(w, "chain-add");
+    click(w, "forward-host-1");
+    click(w, "chain-save");
+    assert_eq!(saved(), [HostId(1)]);
+    click(w, "close-editor");
+    assert_eq!(saved(), [HostId(1)]);
+    edit(w);
+    w.update(|_, cx| {
+        let editor = page.read(cx).editor.as_ref().unwrap();
+        assert_eq!(editor.id, Some(HostId(2)));
+        assert_eq!(editor.host_chain, [HostId(1)]);
+    });
+    click(w, "Host Chaining");
+    click(w, "chain-add");
+    assert!(w.debug_bounds("forward-empty-hosts").is_some());
+    click(w, "forward-new-host");
+    w.simulate_input("outer.invalid");
+    click(w, "editor-connect");
+    assert_eq!(saved(), [HostId(1)]);
+    click(w, "chain-save");
+    assert_eq!(saved(), [HostId(3), HostId(1)]);
+    w.update(|_, cx| {
+        let OpenSession::Ssh(_, credentials, _) =
+            page.read(cx).saved_connection(HostId(2)).unwrap()
+        else {
+            panic!("Expected SSH")
+        };
+        assert_eq!(
+            credentials.jumps[0].target.endpoint.address,
+            "outer.invalid"
+        );
+        assert_eq!(credentials.jumps[1].target.endpoint.address, "a.invalid");
+    });
+    click(w, "Host Chaining");
+    click(w, "chain-clear");
+    assert_eq!(saved(), [HostId(3), HostId(1)]);
+    click(w, "chain-save");
+    assert!(saved().is_empty());
+}
+
+#[gpui::test]
 fn ssh_advanced_options_match_the_new_and_saved_host_drawers(cx: &mut TestAppContext) {
     let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();
     cx.update(gpui_component::init);
@@ -2028,6 +2107,7 @@ fn removing_filtered_hosts_uses_the_confirmed_selection_only(cx: &mut TestAppCon
     let mut profile = HostProfile {
         label: "Other host".into(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         backspace: Default::default(),
         telnet: None,
@@ -2114,6 +2194,7 @@ fn changing_host_order_keeps_the_filtered_selection_and_keyboard_target(cx: &mut
     let mut profile = HostProfile {
         label: "Order alpha".into(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         backspace: Default::default(),
         telnet: None,
@@ -2190,6 +2271,7 @@ fn filtered_edit_restores_results_focus_and_retains_query(cx: &mut TestAppContex
     let mut host = HostProfile {
         label: "Beacon".into(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         backspace: Default::default(),
         telnet: None,
@@ -2339,6 +2421,7 @@ fn group_drawer_creates_nests_renames_navigates_and_removes_groups(cx: &mut Test
     let host_in_cloud = HostProfile {
         label: "cloud-box".into(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         backspace: Default::default(),
         telnet: None,

@@ -819,6 +819,17 @@ fn prompted_password_is_saved_only_after_success_and_live_disconnect_restarts(
         w.simulate_click(target, gpui::Modifiers::default());
         w.run_until_parked();
     };
+    emit(w, Event::JumpHost(Some("gateway:22".into())));
+    let (answer, mut reply) = oneshot::channel();
+    emit(
+        w,
+        Event::Prompt(AuthPrompt::Secret(SecretKind::Password, answer)),
+    );
+    assert!(w.debug_bounds("password-options").is_none());
+    w.simulate_input("gateway-only");
+    click(w, "accept");
+    assert_eq!(reply.try_recv().unwrap().as_str(), "gateway-only");
+    emit(w, Event::JumpHost(None));
     let (answer, mut reply) = oneshot::channel();
     emit(
         w,

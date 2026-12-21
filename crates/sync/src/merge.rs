@@ -26,6 +26,7 @@ fn references(record: &Record) -> Vec<String> {
                 ids.push(format!("group:{}", h.group));
             }
             ids.extend(h.key.clone());
+            ids.extend(h.host_chain.iter().cloned());
             ids.extend(h.tags.iter().map(|t| format!("tag:{t}")));
         }
         Record::Rule { host, .. } => ids.extend(host.clone()),
@@ -87,6 +88,7 @@ fn resolve_links(
                     if h.key.as_ref() == Some(&missing) {
                         h.key = None;
                     }
+                    h.host_chain.retain(|hop| hop != &missing);
                     if let Some(tag) = missing.strip_prefix("tag:") {
                         h.tags.remove(tag);
                     }
@@ -315,6 +317,7 @@ mod tests {
                 label: "source".into(),
                 group: String::new(),
                 agent_forwarding: false,
+                host_chain: Vec::new(),
                 ssh_theme: None,
                 telnet: None,
                 backspace: Default::default(),

@@ -73,6 +73,7 @@ pub struct Grant {
 impl Grant {
     pub fn matches_host(&self, host: &Host) -> bool {
         self.host.id == host.id
+            && host.profile.host_chain.is_empty()
             && self.host.profile.target == host.profile.target
             && self.host.profile.group == host.profile.group
     }
@@ -379,6 +380,8 @@ impl Vault {
         let tx = db.transaction()?;
         Self::read_hosts(&tx)?
             .into_iter()
+            // A grant only binds one endpoint and one fingerprint.
+            .filter(|h| h.profile.host_chain.is_empty())
             .map(|h| {
                 let h = profile(&tx, h)?;
                 let fp = pin(&tx, &h)?;
@@ -455,7 +458,9 @@ impl Vault {
                     .clone(),
             )?;
             ensure!(
-                reviewed == &current && pin(&tx, &current)? == *expected,
+                current.profile.host_chain.is_empty()
+                    && reviewed == &current
+                    && pin(&tx, &current)? == *expected,
                 "Host changed. Review it again."
             );
             let fp = expected

@@ -1,6 +1,6 @@
 mod editor;
 mod form;
-mod picker;
+pub(super) mod picker;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -355,7 +355,10 @@ impl ForwardingPage {
         let can_save_password = !login.host.profile.target.username.trim().is_empty()
             && password.is_none()
             && matches!(target.auth, terust_model::Authentication::Password);
-        let ssh = self.ssh.for_login(login.credentials.keys);
+        let ssh = self
+            .ssh
+            .for_login(login.credentials.keys)
+            .via(login.credentials.jumps);
         let (session, backend) = terust_session::channel();
         let login = cx.new(|cx| {
             Terminal::new(

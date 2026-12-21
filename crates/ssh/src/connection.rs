@@ -1,5 +1,5 @@
-use super::{Purpose, auth, shell};
-use anyhow::{Context, Result, anyhow};
+use super::{Purpose, SshClient, auth, shell};
+use anyhow::{Context, Result};
 use async_channel::Sender;
 use russh::{Disconnect, client};
 use std::{
@@ -10,16 +10,16 @@ use std::{
     },
     time::Duration,
 };
-use terust_model::{
-    Endpoint, ForwardTarget, KnownHosts, PrivateKeys, SshTarget, validate_local_forward,
-};
+use terust_model::{Endpoint, ForwardTarget, SshLogin, validate_local_forward};
 use terust_session::{AuthPrompt, Backend, Event, ExitReason, Session};
 use tokio::{
     net::TcpStream,
     runtime::Handle,
     sync::{oneshot, watch},
 };
-use zeroize::Zeroizing;
+
+trait Stream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> Stream for T {}
 
 use super::{
     forwarding::{Forward, LocalForward, RemoteRoutes},
@@ -43,6 +43,8 @@ pub struct SshConnection {
 }
 
 struct Transport {
+    // Keep the direct-tcpip channel's parent alive until its last consumer exits.
+    _parent: Option<SshConnection>,
     peer: SocketAddr,
     routes: RemoteRoutes,
     executor: Handle,
@@ -74,6 +76,7 @@ impl ShellProbe {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SshIdentity {
+    pub jumps: Vec<(Endpoint, String, String)>,
     pub endpoint: Endpoint,
     pub username: String,
     pub fingerprint: String,
@@ -92,30 +95,39 @@ impl Drop for Transport {
 
 impl SshConnection {
     pub(super) async fn establish(
-        executor: Handle,
-        known_hosts: Arc<dyn KnownHosts>,
-        private_keys: Option<&dyn PrivateKeys>,
-        target: SshTarget,
-        password: Option<Zeroizing<String>>,
+        ssh: &SshClient,
+        login: SshLogin,
         events: &Sender<Event>,
         purpose: Purpose,
     ) -> Result<Self> {
-        tokio::select! {
-            biased;
-            _ = events.closed() => Err(anyhow!("Session closed")),
-            result = Self::authenticate(executor, known_hosts, private_keys, target, password, events, purpose) => result,
+        let mut parent = None;
+        for jump in &ssh.jumps {
+            events
+                .send(Event::JumpHost(Some(jump.target.to_string())))
+                .await?;
+            let connection = Self::authenticate(ssh, parent, jump.clone(), events, purpose)
+                .await
+                .with_context(|| format!("Could not connect to jump host {}", jump.target))?;
+            parent = Some(connection);
         }
+        if parent.is_some() {
+            events.send(Event::JumpHost(None)).await?;
+        }
+        Self::authenticate(ssh, parent, login, events, purpose).await
     }
 
     async fn authenticate(
-        executor: Handle,
-        known_hosts: Arc<dyn KnownHosts>,
-        private_keys: Option<&dyn PrivateKeys>,
-        mut target: SshTarget,
-        password: Option<Zeroizing<String>>,
+        ssh: &SshClient,
+        parent: Option<Self>,
+        login: SshLogin,
         events: &Sender<Event>,
         purpose: Purpose,
     ) -> Result<Self> {
+        let SshLogin {
+            mut target,
+            password,
+            keys,
+        } = login;
         if target.username.is_empty() {
             let (answer, reply) = oneshot::channel();
             events
@@ -135,21 +147,50 @@ impl SshConnection {
             keepalive_max: 3,
             ..Default::default()
         };
-        let socket = tokio::time::timeout(
-            Duration::from_secs(15),
-            TcpStream::connect((target.endpoint.address.as_str(), target.endpoint.port)),
-        )
-        .await
-        .context("Connection timed out")?
-        .context("Could not reach SSH server")?;
-        let peer = socket.peer_addr()?;
-        let timed_out = Arc::new(AtomicBool::new(false));
+        let limit = Duration::from_secs(15);
+        let endpoint = &target.endpoint;
+        let mut jumps = Vec::new();
+        let (socket, peer, timed_out): (Box<dyn Stream>, _, _) = if let Some(via) = &parent {
+            let hop = via.identity();
+            jumps.clone_from(&hop.jumps);
+            jumps.push((
+                hop.endpoint.clone(),
+                hop.username.clone(),
+                hop.fingerprint.clone(),
+            ));
+            // Send private DNS names to the jump server without a local lookup.
+            let opening = via.transport.client.channel_open_direct_tcpip(
+                endpoint.address.clone(),
+                endpoint.port.into(),
+                "127.0.0.1",
+                0,
+            );
+            let channel = tokio::time::timeout(limit, opening)
+                .await
+                .context("SSH forwarding timed out")?
+                .with_context(|| format!("Could not reach {endpoint} through {}", hop.endpoint))?;
+            (
+                Box::new(channel.into_stream()),
+                via.transport.peer,
+                via.transport.timed_out.clone(),
+            )
+        } else {
+            let socket = tokio::time::timeout(
+                limit,
+                TcpStream::connect((endpoint.address.as_str(), endpoint.port)),
+            )
+            .await
+            .context("Connection timed out")?
+            .context("Could not reach SSH server")?;
+            let peer = socket.peer_addr()?;
+            (Box::new(socket), peer, Arc::new(AtomicBool::new(false)))
+        };
         // Dropping the dial future also wakes the host-key check running in russh's task.
         let (_handshake, cancelled) = async_channel::bounded::<()>(1);
         let (transport_alive, closed) = watch::channel(());
         let verifier = auth::Verifier::new(
             target.endpoint.clone(),
-            known_hosts,
+            ssh.known_hosts.clone(),
             events.clone(),
             cancelled,
             timed_out.clone(),
@@ -162,7 +203,7 @@ impl SshConnection {
             socket.limit_stalled_writes(keepalive * 4, timed_out.clone());
         }
         let mut client = client::connect_stream(Arc::new(config), socket, verifier).await?;
-        auth::authenticate(&mut client, &target, password, events, private_keys).await?;
+        auth::authenticate(&mut client, &target, password, events, keys.as_deref()).await?;
         let fingerprint = fingerprint
             .get()
             .context("SSH host key was not verified")?
@@ -171,11 +212,13 @@ impl SshConnection {
             transport: Arc::new(Transport {
                 peer,
                 routes,
-                executor,
+                executor: ssh.executor.clone(),
+                _parent: parent,
                 client: Arc::new(client),
                 timed_out,
                 closed,
                 identity: SshIdentity {
+                    jumps,
                     endpoint: target.endpoint,
                     username: target.username,
                     fingerprint,

@@ -67,6 +67,7 @@ fn ssh_outage_and_path_switch_keep_one_tab_and_never_replay_input(cx: &mut TestA
         label: "Link test".into(),
         group: String::new(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         backspace: Default::default(),
         telnet: None,

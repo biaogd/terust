@@ -48,6 +48,7 @@ fn verify_host_before_granting_access(cx: &mut TestAppContext) {
         label: "Local test".into(),
         group: String::new(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         telnet: None,
         backspace: Default::default(),

@@ -364,7 +364,7 @@ fn upgrades_unversioned_hosts_and_pins_without_reassigning_ids() -> Result<()> {
     assert_eq!(Vault::open(&path)?.hosts()?[0].profile, profile);
     let version: i64 =
         Connection::open(&path)?.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    assert_eq!(version, 30);
+    assert_eq!(version, 31);
     assert!(profile.telnet.is_none());
     let copy = vault.duplicate_host(host.id)?;
     assert!(
@@ -628,6 +628,7 @@ fn host_password_follows_copy_edit_and_removal_without_leaking_to_reused_ids() -
     let profile = HostProfile {
         label: "Probe".into(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         backspace: Default::default(),
         telnet: None,
@@ -1040,6 +1041,7 @@ fn host_group_rename_and_cascading_removal_preserve_integrity() -> Result<()> {
     let prod_host = terust_model::HostProfile {
         label: "web-01".into(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         backspace: Default::default(),
         telnet: None,
@@ -1171,6 +1173,33 @@ fn terminal_settings_persist_and_migrate_from_v16() -> Result<()> {
 
     let reopened = Vault::open(&path)?;
     assert_eq!(reopened.terminal_settings()?, custom);
+    Ok(())
+}
+
+#[test]
+fn host_chaining_upgrades_v30_without_changing_existing_hosts() -> Result<()> {
+    let dir = tempdir()?;
+    let path = dir.path().join("v30.sqlite");
+    drop(Vault::open(&path)?);
+    Connection::open(&path)?.execute_batch(
+        "DROP TABLE host_chain;
+         INSERT INTO hosts(id,label,address,port,username,group_name,key_path)
+         VALUES(7,'Old','legacy.test',2222,'qa','','');
+         INSERT INTO known_hosts VALUES('legacy.test',2222,'pin');
+         PRAGMA user_version=30;",
+    )?;
+    let vault = Vault::open(&path)?;
+    let mut profile = vault.login(HostId(7))?.host.profile;
+    assert!(profile.host_chain.is_empty());
+    assert_eq!(
+        vault.fingerprint(&profile.target.endpoint)?.as_deref(),
+        Some("pin")
+    );
+    let jump = vault.duplicate_host(HostId(7))?;
+    profile.host_chain.push(jump);
+    vault.save(Some(HostId(7)), &profile)?;
+    drop(vault);
+    assert_eq!(Vault::open(&path)?.login(HostId(7))?.host.profile, profile);
     Ok(())
 }
 

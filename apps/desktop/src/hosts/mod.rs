@@ -1,5 +1,6 @@
 mod advanced;
 mod backspace;
+mod chain;
 mod confirmation;
 mod context_menu;
 mod credentials;
@@ -345,7 +346,7 @@ impl HostsPage {
         editor.password_changed = false;
         editor.telnet.password_changed = false;
         editor.tags.changed = false;
-        if editor.id.replace(id).is_none() && !self.forwarding_open {
+        if editor.id.replace(id).is_none() && !self.forwarding_open && editor.parent.is_none() {
             self.select(Some(id));
         }
         self.hosts = self.vault.hosts()?;
@@ -394,6 +395,9 @@ impl HostsPage {
             None
         };
         let saved_host = self.editor.as_ref().and_then(|e| e.id);
+        if self.return_to_chain(saved_host, w, cx) {
+            return;
+        }
         self.editor = None;
         self.select(None);
         self.error = None;
@@ -488,6 +492,7 @@ impl HostsPage {
                 Box::new(HostProfile {
                     label: query,
                     agent_forwarding: false,
+                    host_chain: Vec::new(),
                     ssh_theme: None,
                     backspace: Default::default(),
                     telnet: None,

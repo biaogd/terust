@@ -17,7 +17,7 @@ pub use keys::{
     validate_private_key,
 };
 use std::sync::Arc;
-use terust_model::{KnownHosts, PrivateKeys, SshTarget};
+use terust_model::{KnownHosts, PrivateKeys, SshLogin, SshTarget};
 use terust_session::{Event, ExitReason, Session};
 use tokio::{runtime::Handle, sync::oneshot};
 use zeroize::Zeroizing;
@@ -33,6 +33,7 @@ pub struct SshClient {
     executor: Handle,
     known_hosts: Arc<dyn KnownHosts>,
     private_keys: Option<Arc<dyn PrivateKeys>>,
+    jumps: Vec<SshLogin>,
 }
 
 impl SshClient {
@@ -41,6 +42,7 @@ impl SshClient {
             executor,
             known_hosts,
             private_keys: None,
+            jumps: Vec::new(),
         }
     }
 
@@ -52,8 +54,14 @@ impl SshClient {
     pub fn for_login(&self, keys: Option<Arc<dyn PrivateKeys>>) -> Self {
         Self {
             private_keys: keys,
+            jumps: Vec::new(),
             ..self.clone()
         }
+    }
+
+    pub fn via(mut self, jumps: Vec<SshLogin>) -> Self {
+        self.jumps = jumps;
+        self
     }
 
     pub fn executor(&self) -> &Handle {
@@ -139,15 +147,15 @@ impl SshClient {
         events: &Sender<Event>,
         purpose: Purpose,
     ) -> Result<SshConnection> {
-        SshConnection::establish(
-            self.executor.clone(),
-            self.known_hosts.clone(),
-            self.private_keys.as_deref(),
+        let login = SshLogin {
             target,
             password,
-            events,
-            purpose,
-        )
-        .await
+            keys: self.private_keys.clone(),
+        };
+        tokio::select! {
+            biased;
+            _ = events.closed() => anyhow::bail!("Session closed"),
+            result = SshConnection::establish(self, login, events, purpose) => result,
+        }
     }
 }

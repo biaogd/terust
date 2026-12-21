@@ -70,6 +70,9 @@ pub(super) struct Editor {
     pub(super) ssh_theme: Option<String>,
     pub(super) gallery: Option<(ThemeProtocol, ScrollHandle)>,
     pub(super) agent_forwarding: bool,
+    pub(super) host_chain: Vec<HostId>,
+    pub(super) chain: Option<super::chain::Draft>,
+    pub(super) parent: Option<Box<Editor>>,
     pub(super) backspace: BackspaceMode,
     pub(super) forwarding_popup: Option<Entity<gpui_component::menu::PopupMenu>>,
     group: Entity<InputState>,
@@ -77,7 +80,7 @@ pub(super) struct Editor {
     pub(super) authentication: Authentication,
     pub(super) credential: Option<super::credentials::Kind>,
     pub(super) query: Entity<InputState>,
-    saving: Option<Task<()>>,
+    pub(super) saving: Option<Task<()>>,
 }
 
 impl HostsPage {
@@ -214,6 +217,11 @@ impl Editor {
             ssh_theme: host.and_then(|h| h.profile.ssh_theme.clone()),
             gallery: None,
             agent_forwarding: host.is_some_and(|h| h.profile.agent_forwarding),
+            host_chain: host
+                .map(|h| h.profile.host_chain.clone())
+                .unwrap_or_default(),
+            chain: None,
+            parent: None,
             backspace: host.map_or(BackspaceMode::Default, |h| h.profile.backspace),
             forwarding_popup: None,
             group: field(
@@ -280,6 +288,7 @@ impl Editor {
                 }
                 if matches!(event, InputEvent::Change) {
                     if let Some(editor) = &mut page.editor
+                        && editor.parent.is_none()
                         && (!page.forwarding_open || page.session_editor)
                     {
                         let timer = cx
@@ -357,6 +366,7 @@ impl Editor {
             group: value(&self.group),
             ssh_theme: self.ssh_theme.clone(),
             agent_forwarding: self.agent_forwarding,
+            host_chain: self.host_chain.clone(),
             backspace: self.backspace,
             telnet: self.telnet.profile(cx)?,
             target,
@@ -480,7 +490,7 @@ impl Editor {
         w: &Window,
         cx: &mut Context<HostsPage>,
     ) -> Stateful<Div> {
-        let picking = page.forwarding_open && !page.session_editor;
+        let picking = self.parent.is_some() || (page.forwarding_open && !page.session_editor);
         let drawer = col()
             .id("editor")
             .debug_selector(|| "editor".into())
@@ -494,6 +504,9 @@ impl Editor {
             .text_size(px(14.))
             .border_l_1()
             .border_color(rgb(palette().line));
+        if let Some(chain) = &self.chain {
+            return drawer.child(chain.render(self, page, cx));
+        }
         if let Some((protocol, scroll)) = &self.gallery {
             return drawer.child(self.theme_gallery(*protocol, scroll, cx));
         }
@@ -522,6 +535,9 @@ impl Editor {
                             action("close-editor", "")
                                 .child(crate::icons::icon("arrow-left", 18., palette().ink))
                                 .on_click(cx.listener(|s, _, w, cx| {
+                                    if s.return_to_chain(None, w, cx) {
+                                        return;
+                                    }
                                     s.editor = None;
                                     s.close_editor(w, cx)
                                 })),
@@ -696,7 +712,7 @@ impl Editor {
                                     .child("port"),
                             )
                             .child(self.credentials(&page.hosts, &page.keys, cx))
-                            .child(self.advanced_options(cx)),
+                            .child(self.advanced_options(page, cx)),
                     )
                     .child(self.telnet_section(cx))
                     .when_some(self.id, |d, id| {

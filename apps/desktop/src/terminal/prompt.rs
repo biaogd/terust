@@ -365,11 +365,15 @@ impl Terminal {
 
     pub(super) fn prompt_panel(&self, prompt: &AuthPrompt, cx: &Context<Self>) -> Div {
         let trust = matches!(prompt, AuthPrompt::Trust(..));
-        let can_save_password =
-            self.can_save_password && matches!(prompt, AuthPrompt::Secret(SecretKind::Password, _));
+        let can_save_password = self.jump_host.is_none()
+            && self.can_save_password
+            && matches!(prompt, AuthPrompt::Secret(SecretKind::Password, _));
         let panel = col()
             .w_full()
             .gap_3()
+            .when_some(self.jump_host.as_ref(), |panel, host| {
+                panel.child(div().text_sm().child(format!("Host Chaining · {host}")))
+            })
             .when(self.forwarding && trust, |s| s.pt(px(11.)).gap(px(24.)));
         let panel = match prompt {
             AuthPrompt::Username(_) => panel

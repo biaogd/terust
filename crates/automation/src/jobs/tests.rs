@@ -7,6 +7,7 @@ pub(crate) fn fixture() -> Result<(Arc<Session>, i64)> {
         label: "Test".into(),
         group: String::new(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         backspace: Default::default(),
         telnet: None,

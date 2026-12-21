@@ -7,6 +7,7 @@ fn fixture() -> Result<Vault> {
         label: "Test".into(),
         group: String::new(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         telnet: None,
         backspace: Default::default(),
@@ -95,6 +96,28 @@ fn task_metadata_is_local_and_previews_follow_transcript_lifetime() -> Result<()
                 .get::<_, i64>(0))?,
         0
     );
+    Ok(())
+}
+
+#[test]
+fn host_chaining_revokes_direct_access_without_authorizing_the_gateway() -> Result<()> {
+    let v = fixture()?;
+    let client = v.add_mcp_client("test")?;
+    let mut host = v.hosts()?.remove(0);
+    v.trust(&host.profile.target.endpoint, "pin")?;
+    let policy = Policy {
+        access: Access::Ask,
+        ..Default::default()
+    };
+    let direct = v.mcp_targets()?;
+    v.grant_mcp(client.id, &direct, &policy)?;
+    let jump = v.duplicate_host(host.id)?;
+    host.profile.host_chain.push(jump);
+    v.save(Some(host.id), &host.profile)?;
+    assert!(v.mcp_grants(client.id)?.is_empty());
+    assert!(v.grant_mcp(client.id, &direct, &policy).is_err());
+    assert_eq!(v.mcp_targets()?.len(), 1);
+    assert_eq!(v.mcp_targets()?[0].0.id, jump);
     Ok(())
 }
 

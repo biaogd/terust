@@ -290,6 +290,7 @@ fn recent_rows_show_saved_targets_and_recheck_before_connecting(cx: &mut TestApp
         label: "Loopback QA".into(),
         group: "Lab".into(),
         agent_forwarding: false,
+        host_chain: Vec::new(),
         ssh_theme: None,
         backspace: Default::default(),
         telnet: None,

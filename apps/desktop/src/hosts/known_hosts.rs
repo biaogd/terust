@@ -158,6 +158,7 @@ impl HostsPage {
                     label: entry.endpoint.address.clone(),
                     group: String::new(),
                     agent_forwarding: false,
+                    host_chain: Vec::new(),
                     ssh_theme: None,
                     backspace: Default::default(),
                     telnet: None,

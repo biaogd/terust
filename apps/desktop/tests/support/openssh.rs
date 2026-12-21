@@ -33,10 +33,17 @@ pub async fn start_openssh(dir: &Path, user: &str, session_config: &str) -> Resu
     let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?
         .local_addr()?
         .port();
+    // Keep interactive zsh sessions independent of the developer's prompt
+    // plugins and startup commands, including during multi-hop tests.
+    let zsh_env = if cfg!(target_os = "macos") {
+        "SetEnv ZDOTDIR=/var/empty\n"
+    } else {
+        ""
+    };
     fs::write(
         dir.join("sshd.conf"),
         format!(
-            "ListenAddress 127.0.0.1\nPort {port}\nHostKey \"{0}/server\"\nAuthorizedKeysFile \"{0}/identity.pub\"\nPidFile \"{0}/pid\"\nAllowUsers {user}\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nUsePAM no\nStrictModes no\n{session_config}\n",
+            "ListenAddress 127.0.0.1\nPort {port}\nHostKey \"{0}/server\"\nAuthorizedKeysFile \"{0}/identity.pub\"\nPidFile \"{0}/pid\"\nAllowUsers {user}\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nUsePAM no\nStrictModes no\n{zsh_env}{session_config}\n",
             dir.display()
         ),
     )?;

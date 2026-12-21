@@ -66,7 +66,7 @@ impl Vault {
                 // Version zero includes the original unversioned schema.
                 tx.execute_batch(include_str!("../migrations/001_initial.sql"))?;
             }
-            1..=30 => (),
+            1..=31 => (),
             _ => anyhow::bail!("Unsupported vault schema version {version}"),
         }
         // An earlier development build used version 9 for group policy and hierarchy.
@@ -236,6 +236,10 @@ impl Vault {
             tx.execute_batch(include_str!("../migrations/030_mcp_tasks.sql"))?;
             tx.pragma_update(None, "user_version", 30)?;
         }
+        if version < 31 {
+            tx.execute_batch(include_str!("../migrations/031_host_chaining.sql"))?;
+            tx.pragma_update(None, "user_version", 31)?;
+        }
         tx.commit()?;
         Ok(Self {
             connection: Arc::new(Mutex::new(db)),
@@ -352,6 +356,10 @@ impl Vault {
         )?;
         let copy = HostId(tx.last_insert_rowid());
         tx.execute(
+            "INSERT INTO host_chain SELECT ?,position,jump_id FROM host_chain WHERE host_id=?",
+            params![copy.0, id.0],
+        )?;
+        tx.execute(
             "INSERT INTO host_tags SELECT ?,tag FROM host_tags WHERE host_id=?",
             params![copy.0, id.0],
         )?;
@@ -378,6 +386,7 @@ impl Vault {
             Self::check_revision(&tx, host.id, host.revision)?;
             tx.execute("DELETE FROM hosts WHERE id=?", [host.id.0])?;
         }
+        Self::check_jump_references(&tx)?;
         Ok(tx.commit()?)
     }
 
@@ -407,6 +416,7 @@ impl Vault {
                 ensure!(delete.execute([id.0])? == 1, "This host no longer exists.");
             }
         }
+        Self::check_jump_references(&tx)?;
         tx.commit()?;
         Ok(())
     }
@@ -432,6 +442,8 @@ impl Vault {
              FROM hosts LEFT JOIN host_telnet t ON t.host_id=hosts.id
              {filter}"
         ))?;
+        let mut chain =
+            db.prepare_cached("SELECT jump_id FROM host_chain WHERE host_id=? ORDER BY position")?;
         Ok(q.query_map([id.map(|i| i.0)], |r| {
             let path: String = r.get(6)?;
             Ok(Host {
@@ -441,6 +453,9 @@ impl Vault {
                     label: r.get(1)?,
                     group: r.get(5)?,
                     agent_forwarding: r.get(7)?,
+                    host_chain: chain
+                        .query_map([r.get::<_, i64>(0)?], |row| Ok(HostId(row.get(0)?)))?
+                        .collect::<rusqlite::Result<_>>()?,
                     ssh_theme: r.get(12)?,
                     backspace: if r.get(13)? {
                         BackspaceMode::CtrlH
@@ -669,6 +684,7 @@ impl Vault {
             )?;
             HostId(db.last_insert_rowid())
         };
+        Self::set_host_chain(db, id, &profile.host_chain)?;
         if let Some(password) = password {
             self.encryption.replace(db, id, password)?;
         }

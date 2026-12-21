@@ -18,10 +18,18 @@ struct TransferPin(Vault, SshIdentity);
 impl KnownHosts for TransferPin {
     fn fingerprint(&self, endpoint: &Endpoint) -> Result<Option<String>> {
         let current = self.0.fingerprint(endpoint)?;
-        ensure!(
-            *endpoint == self.1.endpoint && current.as_ref() == Some(&self.1.fingerprint),
-            "SSH host trust changed"
-        );
+        let expected = if *endpoint == self.1.endpoint {
+            &self.1.fingerprint
+        } else {
+            &self
+                .1
+                .jumps
+                .iter()
+                .find(|(ep, _, _)| ep == endpoint)
+                .context("Unknown jump host")?
+                .2
+        };
+        ensure!(current.as_ref() == Some(expected), "SSH host trust changed");
         Ok(current)
     }
 
@@ -43,13 +51,28 @@ async fn connect(vault: &Vault, endpoint: &RemoteEndpoint) -> Result<Arc<SftpCon
         "SSH endpoint or username changed"
     );
     let pin = TransferPin(vault.clone(), endpoint.identity.clone());
+    let jumps = login.credentials.jumps;
+    ensure!(
+        jumps.len() == endpoint.identity.jumps.len(),
+        "SSH route changed"
+    );
+    for (jump, (ep, user, _)) in jumps.iter().zip(&endpoint.identity.jumps) {
+        ensure!(
+            jump.target.endpoint == *ep && jump.target.username == *user,
+            "SSH route changed"
+        );
+        pin.fingerprint(ep)?;
+    }
     pin.fingerprint(&target.endpoint)?;
     let ssh = SshClient::new(tokio::runtime::Handle::current(), Arc::new(pin))
-        .for_login(login.credentials.keys);
+        .for_login(login.credentials.keys)
+        .via(jumps);
     let (session, backend) = terust_session::channel();
     let connection = tokio::select! {
         result = ssh.connect(target, login.credentials.password, &backend.events) => result?,
-        _ = session.events().recv() => anyhow::bail!("Interactive login required"),
+        _ = async {
+            while let Ok(terust_session::Event::JumpHost(_)) = session.events().recv().await {}
+        } => anyhow::bail!("Interactive login required"),
     };
     ensure!(
         connection.identity() == &endpoint.identity,

@@ -183,6 +183,7 @@ fn disconnected_transfer(cx: &mut TestAppContext, scenario: Scenario) {
                 },
                 ssh_theme: None,
                 agent_forwarding: false,
+                host_chain: Vec::new(),
                 telnet: None,
                 backspace: Default::default(),
             },
@@ -203,6 +204,7 @@ fn disconnected_transfer(cx: &mut TestAppContext, scenario: Scenario) {
         side,
         host,
         identity: SshIdentity {
+            jumps: Vec::new(),
             endpoint: vault.login(host).unwrap().host.profile.target.endpoint,
             username: std::env::var("USER").unwrap(),
             fingerprint: pin.fingerprint,
