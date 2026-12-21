@@ -1,5 +1,15 @@
 [Terust](README.md) · [简体中文](#中文版)
 
+# Terust 0.2.2-beta.3 · Jump hosts and connection options · 2026-12-21
+
+**Back up the entire vault directory before upgrading.** Quit Terust and all MCP clients first. Keep access to your system keychain. Desktop, MCP and the CLI can each upgrade the vault to v32. To return to beta.2 or an earlier release, restore your backup.
+
+- Configure **Host Chaining** for SSH, SFTP, port forwarding and MCP. Verify each fingerprint in Hosts before granting MCP access to the destination. If a hop fails, the connection stops without a direct retry.
+- **Agents → Host access** shows every saved host, including those marked **Disabled**. Select a row to edit the grant. Agents can still see only the hosts you authorize.
+- Hosts now supports batch SSH connections, startup snippets, agent forwarding, proxies, environment variables and terminal encodings. Use **Connect** to open an interactive Telnet session on a trusted network. Telnet sends data in plain text.
+- Pair an OpenSSH user certificate with its key or register a touch-based FIDO2 credential on macOS or Linux with FIDO2-enabled OpenSSH. PIN enrollment and resident key discovery are unavailable. Physical security keys still need testing.
+- Enable **Mosh** on a direct connection with UTF-8, UDP access, a local `mosh-client` and a remote `mosh-server`. Use SSH for proxies and jump hosts.
+
 # Terust 0.2.2-beta.2 · Agents and terminal fixes · 2026-12-18
 
 **Back up your vault first.** Quit Terust and all MCP clients. Back up the complete vault directory and retain access to your system keychain. Desktop, MCP and the CLI can each migrate the vault to v30. To return to v0.2.1 or earlier, restore your pre-upgrade backup.
@@ -81,6 +91,16 @@ The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includ
 - Back up your vault before upgrading to schema v26. Keep databases, invitations, recovery codes and MCP tokens out of source control.
 
 ## 中文版
+
+**Terust 0.2.2-beta.3 跳板链与主机连接选项 · 2026-12-21**
+
+**升级前请先退出 Terust 和所有 MCP 客户端，备份整个 Vault 目录，并保留系统凭据库的访问权限。** 桌面端、MCP 和命令行都可能将 Vault 升级至 v32。回退到 beta.2 或更早版本需要恢复升级前的备份。
+
+- SSH、SFTP、端口转发和 MCP 均支持跳板链。请先在 Hosts 逐跳核对指纹，再向 MCP 授权目标主机。任一跳失败时连接停止，不会自动改用直连。
+- **Agents → Host access** 列出所有已保存的主机，包括标为 **Disabled** 的未授权主机。点击主机行可编辑权限。Agent 仍只能看到已授权的主机。
+- Hosts 支持批量 SSH 连接、启动片段、Agent 转发、代理、环境变量和终端编码。可通过 **Connect** 打开交互式 Telnet。Telnet 明文传输数据，请仅在可信网络使用。
+- 可为密钥绑定 OpenSSH 用户证书。macOS 和 Linux 可通过支持 FIDO2 的 OpenSSH 注册触摸确认型凭据。暂不支持 PIN 注册和驻留密钥发现，真实硬件仍待验证。
+- 直连主机可启用 **Mosh**，需要 UTF-8、可达的 UDP 端口、本机 `mosh-client` 和远端 `mosh-server`。使用代理或跳板时请选 SSH。
 
 **Terust 0.2.2-beta.2 Agents 预览与终端修复 · 2026-12-18**
 

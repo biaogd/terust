@@ -27,7 +27,7 @@ Terust 的本地 MCP 服务与 Desktop 共用 Vault、Keychain 和已信任主�
 
 ## 可选的本机 HTTP
 
-适合多个 Agent 共用一台可信电脑。使用带 `initialize` 和会话 ID 的 [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)。每个连接仍独立管理任务和 SSH 通道。使用 v0.2.2-beta.2 前请[备份 Vault](guide.zh-CN.md#安装与升级)，v0.2.1 及更早版本无法打开迁移后的 v30 数据库。
+适合多个 Agent 共用一台可信电脑。使用带 `initialize` 和会话 ID 的 [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports)。每个连接仍独立管理任务和 SSH 通道。使用 v0.2.2-beta.3 前请[备份 Vault](guide.zh-CN.md#安装与升级)，v0.2.2-beta.2 及更早版本无法打开迁移后的 v32 数据库。
 
 1. 在 **Settings → MCP** 启用 MCP，点 **Start HTTP**。检查 **Local HTTP · Running**。仅监听 `http://127.0.0.1:47861/mcp`。占用时停止接入，核实占用程序，再点 **Retry**。地址固定，其他本机进程也可能在 Terust 关闭后占用它，不能仅凭 URL 识别服务。不要转发端口，多用户设备建议保留 stdio。
 2. 在 **Setup transport** 选择 HTTP，通过 Agent 下拉菜单选择 Codex、Claude Code 或 Cursor。首次接入点 Connect，已有配置点 **Switch to HTTP**。确认身份和配置路径后才写入。切换保留该身份的主机权限。重启 Agent，用 `list_hosts` 验证。单独启动服务或更改下拉选项都不会写入客户端配置。
@@ -116,7 +116,7 @@ SFTP 和日志读取独立授权，默认关闭。允许脚本即允许读取内
 
 ## Agents 任务视图
 
-预览版（v0.2.2-beta.2）在 SFTP 旁新增 **Agents**。更新后重启 stdio 客户端，让它加载新的工具参数。下图使用模拟的 MCP 会话和任务。
+预览版（v0.2.2-beta.3）在 SFTP 旁新增 **Agents**。更新后重启 stdio 客户端，让它加载新的工具参数。下图使用模拟的 MCP 会话和任务。
 
 ![Agents 总览中，Codex 正在检查两台 API 主机，Claude Code 正在跑集成测试](screenshots/agents.jpg)
 

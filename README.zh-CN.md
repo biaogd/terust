@@ -4,7 +4,7 @@
 
 **适用于 macOS、Windows 和 Linux 的 SSH 与 SFTP 客户端，支持通过 MCP 授权 Agent 操作主机。**
 
-[English](README.md) · 简体中文 · [正式版 v0.2.1](#安装-terust) · [预览版 v0.2.2-beta.2](https://github.com/biaogd/terust/releases/tag/v0.2.2-beta.2) · [桌面使用指南](docs/guide.zh-CN.md) · [同步部署](docs/sync-design.md) · [MCP 接入](docs/mcp.md)
+[English](README.md) · 简体中文 · [正式版 v0.2.1](#安装-terust) · [预览版 v0.2.2-beta.3](https://github.com/biaogd/terust/releases/tag/v0.2.2-beta.3) · [桌面使用指南](docs/guide.zh-CN.md) · [同步部署](docs/sync-design.md) · [MCP 接入](docs/mcp.md)
 
 用 Terust 管理主机、打开终端、传输文件和转发端口。Vault 保存在本机，无需注册账号。加密同步和 MCP 默认关闭。
 
@@ -23,7 +23,7 @@
 | Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-Linux-amd64.deb) | 未签名 |
 | Linux · x86_64，glibc 2.39+ | [tar.gz](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-Linux-amd64.tar.gz) | 未签名，[手动安装](docs/release.md#linux-x86_64-archive) |
 
-**预览版需手动安装，升级前请备份整个 Vault 目录。** 预览版（v0.2.2-beta.2）首次打开 Vault 时会将其迁移到 v30，回退到 v0.2.1 或更早版本需恢复[升级前的备份](docs/guide.zh-CN.md#安装与升级)。
+**预览版需手动安装，升级前请备份整个 Vault 目录。** 预览版（v0.2.2-beta.3）首次打开 Vault 时会将其迁移到 v32，回退到 v0.2.2-beta.2 或更早版本需恢复[升级前的备份](docs/guide.zh-CN.md#安装与升级)。
 
 v0.1.2 至 v0.2.0 用户可在 [Settings → Version](docs/guide.zh-CN.md#应用内更新) 检查更新。v0.1.1 或更早版本请手动安装 v0.2.1。
 

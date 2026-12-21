@@ -4,7 +4,7 @@
 
 **An SSH and SFTP client for macOS, Windows and Linux with built-in MCP support.**
 
-English · [简体中文](README.zh-CN.md) · [Stable v0.2.1](#install-terust) · [Preview v0.2.2-beta.2](https://github.com/biaogd/terust/releases/tag/v0.2.2-beta.2) · [Desktop guide](docs/guide.md) · [Sync](docs/sync.md) · [MCP](docs/mcp.en.md)
+English · [简体中文](README.zh-CN.md) · [Stable v0.2.1](#install-terust) · [Preview v0.2.2-beta.3](https://github.com/biaogd/terust/releases/tag/v0.2.2-beta.3) · [Desktop guide](docs/guide.md) · [Sync](docs/sync.md) · [MCP](docs/mcp.en.md)
 
 Manage hosts, open terminals, transfer files and forward ports in one window. Your vault stays on your computer. No account is required. Encrypted sync and MCP are off by default.
 
@@ -23,7 +23,7 @@ Download your installer and [SHA256SUMS](https://github.com/biaogd/terust/releas
 | Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-Linux-amd64.deb) | Unsigned |
 | Linux · x86_64, glibc 2.39+ | [tar.gz](https://github.com/biaogd/terust/releases/download/v0.2.1/Terust-0.2.1-Linux-amd64.tar.gz) | Unsigned, [manual installation](docs/release.md#linux-x86_64-archive) |
 
-**Install the preview manually and back up your vault first.** Opening a vault with the preview (v0.2.2-beta.2) migrates it to v30. To return to v0.2.1 or earlier after using this build, restore the [pre-upgrade backup](docs/guide.md#installation-and-upgrades).
+**Install the preview manually and back up your vault first.** Opening a vault with the preview (v0.2.2-beta.3) migrates it to v32. To return to v0.2.2-beta.2 or earlier after using this build, restore the [pre-upgrade backup](docs/guide.md#installation-and-upgrades).
 
 On v0.1.2 through v0.2.0, open [Settings → Version](docs/guide.md#in-app-updates) to update. On v0.1.1 or earlier, install v0.2.1 manually.
 

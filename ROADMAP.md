@@ -4,6 +4,12 @@
 
 ## 公开源码验收
 
+- [v0.2.2-beta.3 预览版](releases/v0.2.2-beta.3.md) 支持 SSH、SFTP、端口转发和 MCP 跳板链。首次打开旧库会升级到 Vault v32，请在升级前退出应用和 MCP 客户端，备份完整 Vault。[兼容性测试](crates/vault/tests/compatibility.rs)覆盖旧库迁移及重开。
+
+- 参照 macOS Termius 10.4.1 的 Hosts、Host Chaining、SSH 高级选项、协议菜单、证书、FIDO2 和 Mosh 设置。[桌面测试](apps/desktop/src/hosts/tests.rs)覆盖保存与重开。[回环测试](apps/desktop/tests/macos_sessions.rs)覆盖 OpenSSH 用户证书、代理、编码和可选 Mosh 通信。[独立 Agent 测试](crates/ssh/src/fido.rs)使用合成凭据。真实安全密钥、串口设备和 Mosh 漫游仍待验证。
+
+- Agents 是 Terust 扩展。[MCP 跳板链测试](apps/desktop/tests/support/mcp_chain.rs)覆盖 stdio、本机 HTTP、逐跳验证和失败时禁止直连。[Host access 测试](apps/desktop/src/agents/view.rs)覆盖全部主机、筛选及撤权。
+
 - [v0.2.2-beta.2 预览版](releases/v0.2.2-beta.2.md) 包含 Agents 任务聚合、Vim 滚轮、复制时遮盖隐藏文字、未开启括号粘贴时的换行保护和 SSH 重连状态重置。沿用 Vault v30。正式版用户需在首次打开预览版前备份整个 Vault。
 
 - [终端测试](apps/desktop/src/terminal/tests.rs)覆盖复制时遮盖隐藏文字，以及关闭括号粘贴时拦截带换行的输入。macOS Termius 10.4.1 实测会直接发送两行，Terust 增加了拦截提示。[回环 SSH 测试](apps/desktop/src/workspace/tests/network.rs)验证重连后保留历史并重置显示模式。
