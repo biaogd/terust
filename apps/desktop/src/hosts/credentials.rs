@@ -107,7 +107,7 @@ impl HostsPage {
         cx.notify();
     }
 
-    fn attach_key(
+    pub(super) fn attach_key(
         &mut self,
         authentication: Authentication,
         w: &mut Window,
@@ -237,6 +237,18 @@ impl Editor {
                     .map_or("Private key", |key| key.label.as_str()),
             ),
         };
+        let attached_kind = keys
+            .iter()
+            .find(|key| Some(key.id) == self.authentication.key_id())
+            .map_or(Kind::Key, |key| {
+                if key.has_certificate {
+                    Kind::Certificate
+                } else if key.algorithm.as_deref() == Some("FIDO2") {
+                    Kind::Fido
+                } else {
+                    Kind::Key
+                }
+            });
         if let Some(label) = attached
             && self.credential != Some(Kind::Key)
         {
@@ -264,7 +276,7 @@ impl Editor {
                             .min_w_0()
                             .flex_1()
                             .gap_2()
-                            .child(icon("key", 14., palette().muted))
+                            .child(icon(attached_kind.icon(), 14., palette().muted))
                             .child(
                                 div()
                                     .min_w_0()
@@ -333,19 +345,25 @@ impl Editor {
                                 ),
                         ),
                 );
-            if kind == Kind::Key {
+            {
                 let needle = query.to_lowercase();
                 let matching_keys: Vec<_> = keys
                     .iter()
+                    .filter(|key| match kind {
+                        Kind::Certificate => key.has_certificate,
+                        Kind::Fido => key.algorithm.as_deref() == Some("FIDO2"),
+                        _ => true,
+                    })
                     .filter(|key| key.label.to_lowercase().contains(&needle))
                     .collect();
                 let mut paths: BTreeSet<String> = hosts
                     .iter()
+                    .filter(|_| kind == Kind::Key)
                     .filter_map(|h| h.profile.target.auth.key_path())
                     .filter(|p| p.to_lowercase().contains(&needle))
                     .map(str::to_owned)
                     .collect();
-                if local_path(&query) {
+                if kind == Kind::Key && local_path(&query) {
                     paths.insert(query.to_string());
                 }
                 let mut list = col()
@@ -360,7 +378,8 @@ impl Editor {
                     .p_1()
                     .gap_0p5()
                     .shadow_xs();
-                if paths.is_empty() && matching_keys.is_empty() {
+                let show_list = kind == Kind::Key || !matching_keys.is_empty();
+                if kind == Kind::Key && paths.is_empty() && matching_keys.is_empty() {
                     list = list.child(
                         div()
                             .px_2p5()
@@ -491,8 +510,11 @@ impl Editor {
                             .when(selected, |r| r.child(icon("icons/check.svg", 13., BLUE))),
                     );
                 }
-                picker = picker.child(list);
-            } else if !query.is_empty() {
+                if show_list {
+                    picker = picker.child(list);
+                }
+            }
+            if kind != Kind::Key && !query.trim().is_empty() {
                 let (prefix, suffix) = match kind {
                     Kind::Certificate => ("Create Certificate ", Some(query.to_string())),
                     Kind::Fido => ("Create FIDO2", None),
@@ -510,6 +532,11 @@ impl Editor {
                         .child(
                             row()
                                 .id("create-credential")
+                                .debug_selector(|| "create-credential".into())
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |page, _, w, cx| {
+                                    page.create_credential(kind, w, cx)
+                                }))
                                 .w_full()
                                 .h(px(34.))
                                 .px_2p5()

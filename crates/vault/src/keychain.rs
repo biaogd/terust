@@ -10,7 +10,7 @@ impl Vault {
     pub fn keys(&self) -> Result<Vec<KeyEntry>> {
         let db = self.db()?;
         let mut query = db.prepare(
-            "SELECT id, label, algorithm FROM private_keys ORDER BY label COLLATE NOCASE, id",
+            "SELECT id, label, algorithm, certificate <> '' FROM private_keys ORDER BY label COLLATE NOCASE, id",
         )?;
         Ok(query
             .query_map([], |row| {
@@ -18,6 +18,7 @@ impl Vault {
                     id: KeyId(row.get(0)?),
                     label: row.get(1)?,
                     algorithm: row.get(2)?,
+                    has_certificate: row.get(3)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?)
@@ -169,6 +170,11 @@ impl Vault {
 }
 
 impl PrivateKeys for Vault {
+    fn identity(&self, id: KeyId) -> Result<(Zeroizing<String>, String)> {
+        let details = self.key_details(id)?;
+        Ok((details.private_key, details.certificate))
+    }
+
     fn private_key(&self, id: KeyId) -> Result<Zeroizing<String>> {
         let db = self.db()?;
         let sealed = db

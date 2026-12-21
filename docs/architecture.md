@@ -97,6 +97,18 @@ Vault v28 新增仅限本机的 [mcp_runtime](../crates/vault/migrations/028_mcp
 
 [HTTP CONNECT 和 SOCKS5](../crates/ssh/src/proxy.rs)按每一跳的设置建立隧道。第一跳代理从本机连接，后续代理经前一跳的 direct-tcpip 连接。SSH 验证的始终是该跳主机的指纹。握手失败即停止。HTTP Basic 和 SOCKS5 用户名密码认证本身不加密，代理应位于可信网络。SFTP 自动恢复检查代理类型和端点。代理变化会撤销这台主机和经过它的 MCP 授权，首次验证须通过 Hosts。
 
+### 证书和 FIDO2
+
+Hosts 的 [New Key](../apps/desktop/src/hosts/keychain/enrollment.rs)绑定现有 CA 签发的 OpenSSH 用户证书。签发由外部 CA 完成。提交时核对公钥与签名，登录时再核对证书类型、签名、密钥配对和有效期。服务器决定 CA 信任及可用 principal。私钥和证书来自[同一登录快照](../crates/vault/src/login.rs)，沿用 Vault v32 现有字段。旧记录中非空的 Certificate 现在会参与登录校验。若存的是占位文本，应在 Keychain 中清除或替换。
+
+[硬件密钥](../crates/ssh/src/fido.rs)在 Unix 上使用具备 FIDO2 支持的 OpenSSH。新建凭据通过 `ssh-keygen` 请求非驻留 ECDSA-SK 凭据，支持触摸确认。需要 PIN 的注册、驻留密钥发现和 Windows 签名尚未接入。Keychain 保存加密的 OpenSSH 凭据文件，真实私钥保留在设备内。认证使用临时私有套接字和独立 `ssh-agent`，只加载这次选中的凭据。认证结束、取消或超时即释放。macOS 优先使用 Homebrew 安装的 OpenSSH。
+
+### Mosh
+
+Mosh 开关和自定义服务端命令保存在本机加密的 `host_ssh_options`。旧记录默认关闭，空命令使用 `mosh-server new -s -l LANG=en_US.UTF-8`。开启后快速连接使用 Mosh，右键 Connect → with SSH 可单次使用 SSH。Mosh 要求 UTF-8 和可直达的 UDP 路径，已配置 SSH 代理或跳板时终止并提示改用 SSH。MCP、SFTP 和端口转发继续使用 SSH。
+
+[桌面启动流程](../apps/desktop/src/workspace/mosh.rs)通过已有 SSH 连接检查指纹并完成认证，执行服务器命令。只从标准输出解析一条有长度限制的 MOSH CONNECT 记录，使用已验证连接的对端 IP。会话密钥经子进程环境传入本机 [mosh-client PTY](../crates/pty/src/lib.rs)，不进入日志或命令行。服务器需要安装 mosh-server，客户端从本机标准目录或 PATH 查找。网络漫游由 Mosh 处理。
+
 ### Hosts 链接和交互会话
 
 Copy Link 复用 `sync_ids` 中的主机标识，格式为 `terust://host/<32 位十六进制标识>`。链接不含地址和凭据。只有已持有对应主机记录的 Vault 能解析。macOS 从外部打开链接时展示详情，Hosts 搜索框粘贴链接后点 Quick Connect 可发起 SSH 连接。Copy to 在一个事务内创建独立副本并指定 Personal 下的目标分组。

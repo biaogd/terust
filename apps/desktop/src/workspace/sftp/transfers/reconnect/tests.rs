@@ -84,7 +84,13 @@ const MIB: usize = 1024 * 1024;
 
 // Count encrypted bytes in the payload direction, including SSH overhead.
 // Drop the first transport mid-file and refuse the first reconnect.
-async fn relay(listener: TcpListener, port: u16, scenario: Scenario, resumed: Arc<AtomicU64>) {
+async fn relay(
+    listener: TcpListener,
+    port: u16,
+    scenario: Scenario,
+    resumed: Arc<AtomicU64>,
+    pause_clicked: Arc<tokio::sync::Notify>,
+) {
     let upload = matches!(scenario, Scenario::Upload | Scenario::Cancel);
     let mut silent = None;
     for turn in 0..3 {
@@ -114,8 +120,10 @@ async fn relay(listener: TcpListener, port: u16, scenario: Scenario, resumed: Ar
                 output.write_all(&buf[..n]).await?;
                 bytes += n;
                 if scenario == Scenario::Manual {
-                    if bytes > MIB && bytes < 3 * MIB {
-                        tokio::time::sleep(Duration::from_millis(6)).await;
+                    // Keep data in flight until the first real UI click, even
+                    // if the initial window render is slower than loopback.
+                    if turn == 0 && bytes - n < 3 * MIB && bytes >= 3 * MIB {
+                        pause_clicked.notified().await;
                     }
                 } else if turn == 0 && bytes >= 5 * MIB {
                     break;
@@ -160,7 +168,14 @@ fn disconnected_transfer(cx: &mut TestAppContext, scenario: Scenario) {
         port: listener.local_addr().unwrap().port(),
     };
     let bytes = Arc::new(AtomicU64::new(0));
-    runtime.spawn(relay(listener, port, scenario, bytes.clone()));
+    let pause_clicked = Arc::new(tokio::sync::Notify::new());
+    runtime.spawn(relay(
+        listener,
+        port,
+        scenario,
+        bytes.clone(),
+        pause_clicked.clone(),
+    ));
     let vault = Vault::open(Path::new(":memory:")).unwrap();
     let mut direct = endpoint.clone();
     direct.port = port;
@@ -307,6 +322,7 @@ fn disconnected_transfer(cx: &mut TestAppContext, scenario: Scenario) {
                 pause_bounds = Some(pause);
                 w.simulate_click(pause.center(), Modifiers::default());
                 clicked_pause = true;
+                pause_clicked.notify_one();
             }
             JobState::Paused if scenario == Scenario::Manual && !clicked_resume => {
                 assert!(progress.bytes > 0);

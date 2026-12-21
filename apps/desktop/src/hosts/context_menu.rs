@@ -47,6 +47,7 @@ fn entry(label: &'static str, hint: &'static str, glyph: &'static str) -> PopupM
 #[derive(Clone, Copy)]
 enum Command {
     Connect,
+    Ssh,
     Launch(Destination),
     CopyLink,
     OpenFiles,
@@ -168,6 +169,7 @@ impl HostsPage {
         }
         let bulk = !self.additional_selection.is_empty();
         let selection = self.selected_hosts(cx);
+        let mosh = selection.iter().all(|(id, _)| self.mosh_hosts.contains(id));
         let telnet = selection.iter().all(|(id, _)| {
             self.hosts
                 .iter()
@@ -212,7 +214,15 @@ impl HostsPage {
                     w,
                     cx,
                     move |menu, _, _| {
-                        menu.item(submenu_item("with SSH", "", "terminal", Command::Connect))
+                        menu.item(submenu_item("with SSH", "", "terminal", Command::Ssh))
+                            .when(mosh, |menu| {
+                                menu.item(submenu_item(
+                                    "with Mosh",
+                                    "",
+                                    "bolt",
+                                    Command::Launch(Destination::Mosh),
+                                ))
+                            })
                             .when(telnet, |menu| {
                                 menu.item(submenu_item(
                                     "with Telnet",
@@ -388,6 +398,7 @@ impl HostsPage {
                 Err(e) => self.report_error(e.to_string(), cx),
             },
             Command::Connect if self.is_selected(id) => self.connect_selected(cx),
+            Command::Ssh => self.connect_selection(true, cx),
             Command::Connect => self.connect_host(host, cx),
             Command::OpenFiles => cx.emit(OpenFiles(id)),
             Command::Edit => self.edit(Some(&host), w, cx),

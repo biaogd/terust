@@ -52,6 +52,7 @@ pub(crate) enum OpenSession {
 impl EventEmitter<OpenSession> for HostsPage {}
 #[derive(Clone, Copy)]
 pub(crate) enum Destination {
+    Mosh,
     Window,
     Workspace(Option<EntityId>),
     Telnet,
@@ -76,6 +77,7 @@ pub(crate) struct HostCatalog {
 }
 
 pub(crate) struct HostsPage {
+    mosh_hosts: std::collections::HashSet<HostId>,
     pub(crate) workspace_targets: Vec<(EntityId, String)>,
     vault: Vault,
     hosts: Vec<Host>,
@@ -184,6 +186,7 @@ impl HostsPage {
         };
         Self {
             workspace_targets: Vec::new(),
+            mosh_hosts: vault.mosh_hosts().unwrap_or_default(),
             vault,
             hosts,
             groups,
@@ -370,6 +373,11 @@ impl HostsPage {
         editor.password_changed = false;
         editor.telnet.password_changed = false;
         editor.tags.changed = false;
+        if editor.options.mosh.is_some() {
+            self.mosh_hosts.insert(id);
+        } else {
+            self.mosh_hosts.remove(&id);
+        }
         if editor.id.replace(id).is_none() && !self.forwarding_open && editor.parent.is_none() {
             self.select(Some(id));
         }
@@ -379,6 +387,9 @@ impl HostsPage {
         Ok(saved)
     }
     pub(crate) fn close_editor(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.cancel_enrollment(w, cx) {
+            return;
+        }
         if let Some(editor) = &self.editor
             && let Some(id) = editor.id
             && self.vault.check_host_revision(id, editor.revision).is_err()
@@ -568,6 +579,9 @@ impl HostsPage {
         hosts.into_iter().map(|h| (h.id, h.revision)).collect()
     }
     fn connect_selected(&mut self, cx: &mut Context<Self>) {
+        self.connect_selection(false, cx);
+    }
+    fn connect_selection(&mut self, ssh_only: bool, cx: &mut Context<Self>) {
         let requests = self
             .selected_hosts(cx)
             .into_iter()
@@ -575,7 +589,10 @@ impl HostsPage {
             .collect::<anyhow::Result<Vec<_>>>();
         match requests {
             Ok(requests) => {
-                for request in requests {
+                for mut request in requests {
+                    if ssh_only && let OpenSession::Ssh(_, credentials, _) = &mut request {
+                        credentials.options.mosh = None;
+                    }
                     self.open(request, cx);
                 }
             }
@@ -760,6 +777,7 @@ impl HostsPage {
             .and_then(|hosts| Ok((hosts, self.vault.host_groups()?)))
         {
             Ok((hosts, groups)) => {
+                self.mosh_hosts = self.vault.mosh_hosts().unwrap_or_default();
                 if self.hosts != hosts && !self.additional_selection.is_empty() {
                     self.select(None);
                 }

@@ -2,6 +2,8 @@
 mod algorithms;
 mod auth;
 mod connection;
+mod fido;
+pub use fido::enroll_fido;
 pub mod forwarding;
 mod keys;
 mod proxy;
@@ -15,7 +17,7 @@ pub use auth::server_host_key;
 pub use connection::{ExecEvent, ShellProbe, SshConnection, SshIdentity};
 pub use keys::{
     PrivateKeyInfo, generate_ed25519_key, inspect_private_key, openssh_public_key,
-    validate_private_key,
+    validate_certificate, validate_private_key,
 };
 use std::sync::Arc;
 use terust_model::{KnownHosts, PrivateKeys, SshLogin, SshProxy, SshTarget};

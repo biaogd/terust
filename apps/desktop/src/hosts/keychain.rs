@@ -1,4 +1,6 @@
+mod enrollment;
 mod view;
+pub(super) use enrollment::Enrollment;
 
 use super::{HostsPage, confirmation::Confirmation, editor::field};
 use anyhow::{Context as _, Result, ensure};
@@ -23,6 +25,7 @@ pub(super) enum KeyDraft {
 }
 
 pub(super) struct KeyForm {
+    for_host: bool,
     id: Option<KeyId>,
     label: Entity<InputState>,
     passphrase: Entity<InputState>,
@@ -216,6 +219,7 @@ impl HostsPage {
         .detach();
 
         KeyForm {
+            for_host: false,
             id,
             label,
             passphrase,
@@ -434,7 +438,11 @@ impl HostsPage {
     pub(super) fn dismiss_key_drawer(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.key_draft = None;
         self.error = None;
-        self.results_focus.focus(w);
+        if let Some(editor) = &self.editor {
+            editor.focus.focus(w);
+        } else {
+            self.results_focus.focus(w);
+        }
         cx.notify();
     }
 

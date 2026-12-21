@@ -15,6 +15,34 @@ fn old_options_keep_environment_and_default_to_utf8() {
 }
 
 impl Vault {
+    /// List protocol badges without keeping any connection secrets in the
+    /// host catalog. Unlock once for the whole list, only if options exist.
+    pub fn mosh_hosts(&self) -> Result<std::collections::HashSet<HostId>> {
+        #[derive(serde::Deserialize)]
+        struct Summary {
+            mosh: Option<serde::de::IgnoredAny>,
+        }
+        let db = self.db()?;
+        let mut stmt = db.prepare("SELECT host_id,sealed FROM host_ssh_options")?;
+        let mut rows = stmt.query([])?;
+        let mut hosts = std::collections::HashSet::new();
+        let Some(mut row) = rows.next()? else {
+            return Ok(hosts);
+        };
+        let key = self.encryption.key(&db, false)?;
+        loop {
+            let id = HostId(row.get(0)?);
+            let json =
+                super::passwords::KeyStorage::decrypt(&key, row.get(1)?, domain(id).as_bytes())?;
+            if serde_json::from_str::<Summary>(&json)?.mosh.is_some() {
+                hosts.insert(id);
+            }
+            let Some(next) = rows.next()? else { break };
+            row = next;
+        }
+        Ok(hosts)
+    }
+
     pub fn ssh_options(&self, id: HostId) -> Result<SshOptions> {
         self.read_options(&*self.db()?, id)
     }

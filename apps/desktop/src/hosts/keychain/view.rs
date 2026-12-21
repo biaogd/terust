@@ -62,7 +62,7 @@ impl HostsPage {
             })
     }
 
-    fn key_form_body(&self, form: &KeyForm, w: &Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn key_form_body(&self, form: &KeyForm, w: &Window, cx: &mut Context<Self>) -> Div {
         let is_new = form.id.is_none();
         let show_certificate = is_new || form.private_key.read(cx).text().len() > 0;
         let encrypted = form.info.as_ref().is_some_and(|info| info.encrypted);
@@ -138,18 +138,20 @@ impl HostsPage {
                                 )
                             }),
                     )
-                    .child(outlined_field(
-                        "key-public-preview",
-                        "Public key",
-                        false,
-                        &form.public_key,
-                        true,
-                        false,
-                        false,
-                        if is_new { 96. } else { 90. },
-                        w,
-                        cx,
-                    ))
+                    .when(!form.for_host, |card| {
+                        card.child(outlined_field(
+                            "key-public-preview",
+                            "Public key",
+                            false,
+                            &form.public_key,
+                            true,
+                            false,
+                            false,
+                            if is_new { 96. } else { 90. },
+                            w,
+                            cx,
+                        ))
+                    })
                     .when(show_certificate, |card| {
                         card.child(outlined_field(
                             "key-certificate-input",
@@ -165,7 +167,7 @@ impl HostsPage {
                         ))
                     }),
             )
-            .when(is_new, |column| {
+            .when(is_new && !form.for_host, |column| {
                 column.child(
                     key_form_card()
                         .gap_3()

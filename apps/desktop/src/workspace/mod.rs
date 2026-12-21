@@ -1,6 +1,7 @@
 mod appearance;
 mod host_launch;
 mod launcher;
+mod mosh;
 mod settings;
 pub(crate) use settings::refresh_shortcuts;
 mod sftp;
@@ -345,7 +346,7 @@ impl Workspace {
     ) -> Option<(String, Entity<Terminal>)> {
         let (title, detail, session, probe, kind) = match request {
             OpenSession::Ssh(profile, credentials, _) => {
-                let (session, probe) = self
+                let client = self
                     .ssh
                     .for_login(credentials.keys.clone())
                     .proxy(credentials.options.proxy.clone())
@@ -354,18 +355,34 @@ impl Workspace {
                         credentials.options.environment.clone(),
                         profile.agent_forwarding,
                     )
-                    .via(credentials.jumps.clone())
-                    .open_interactive(
+                    .via(credentials.jumps.clone());
+                let term = crate::preferences::get(cx).term.name();
+                let (session, probe, kind) = if let Some(command) = &credentials.options.mosh {
+                    (
+                        mosh::open(
+                            client,
+                            profile.target.clone(),
+                            credentials,
+                            command.clone(),
+                            term,
+                        ),
+                        None,
+                        SessionKind::Mosh,
+                    )
+                } else {
+                    let (session, probe) = client.open_interactive(
                         profile.target.clone(),
                         credentials.password.clone(),
-                        crate::preferences::get(cx).term.name(),
+                        term,
                     );
+                    (session, Some(probe), SessionKind::Ssh)
+                };
                 (
                     profile.label.clone(),
                     profile.target.to_string(),
                     session,
-                    Some(probe),
-                    SessionKind::Ssh,
+                    probe,
+                    kind,
                 )
             }
             OpenSession::Local => {
@@ -477,6 +494,11 @@ impl Workspace {
                     Some(id) => self.reload_connection(*id, profile, edited_target, cx),
                     None => Ok(OpenSession::Ssh(profile.clone(), Default::default(), None)),
                 };
+                if !terminal.read(cx).uses_mosh()
+                    && let Ok(OpenSession::Ssh(_, credentials, _)) = &mut request
+                {
+                    credentials.options.mosh = None;
+                }
                 if *automatic && let Ok(OpenSession::Ssh(_, credentials, _)) = &mut request {
                     credentials.options.startup = None;
                 }

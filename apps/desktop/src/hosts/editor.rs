@@ -70,6 +70,7 @@ pub(super) struct Editor {
     pub(super) ssh_theme: Option<String>,
     pub(super) gallery: Option<(ThemeProtocol, ScrollHandle)>,
     pub(super) agent_forwarding: bool,
+    pub(super) mosh_command: Entity<InputState>,
     pub(super) host_chain: Vec<HostId>,
     pub(super) chain: Option<super::chain::Draft>,
     pub(super) options: terust_model::SshOptions,
@@ -83,6 +84,7 @@ pub(super) struct Editor {
     pub(super) tags: super::tags::TagEditor,
     pub(super) authentication: Authentication,
     pub(super) credential: Option<super::credentials::Kind>,
+    pub(super) fido: Option<super::keychain::Enrollment>,
     pub(super) query: Entity<InputState>,
     pub(super) saving: Option<Task<()>>,
 }
@@ -223,6 +225,12 @@ impl Editor {
             ssh_theme: host.and_then(|h| h.profile.ssh_theme.clone()),
             gallery: None,
             agent_forwarding: host.is_some_and(|h| h.profile.agent_forwarding),
+            mosh_command: field(
+                options.mosh.as_deref().unwrap_or(""),
+                terust_model::SshOptions::MOSH_DEFAULT,
+                w,
+                cx,
+            ),
             host_chain: host
                 .map(|h| h.profile.host_chain.clone())
                 .unwrap_or_default(),
@@ -248,6 +256,7 @@ impl Editor {
             tags: super::tags::TagEditor::new(tags, w, cx),
             authentication,
             credential: None,
+            fido: None,
             query: cx.new(|cx| InputState::new(w, cx).validate(|s, _| !s.contains(['\r', '\n']))),
             saving: None,
         };
@@ -288,12 +297,13 @@ impl Editor {
             &editor.port,
             &editor.user,
             &editor.password,
+            &editor.mosh_command,
             &editor.telnet.port,
             &editor.telnet.user,
             &editor.telnet.password,
         ] {
             let owner = editor.address.downgrade();
-            cx.subscribe_in(field, w, move |page, _, event, _, cx| {
+            cx.subscribe_in(field, w, move |page, input, event, _, cx| {
                 if page
                     .editor
                     .as_ref()
@@ -306,6 +316,10 @@ impl Editor {
                         && editor.parent.is_none()
                         && (!page.forwarding_open || page.session_editor)
                     {
+                        if editor.mosh_command == *input && editor.options.mosh.is_some() {
+                            editor.options.mosh = Some(input.read(cx).value().to_string());
+                            editor.options_changed = true;
+                        }
                         let timer = cx
                             .background_executor()
                             .timer(std::time::Duration::from_millis(500));
@@ -519,6 +533,9 @@ impl Editor {
             .text_size(px(14.))
             .border_l_1()
             .border_color(rgb(palette().line));
+        if let Some(panel) = page.enrollment_panel(self, w, cx) {
+            return drawer.tab_group().child(panel);
+        }
         if let Some(chain) = &self.chain {
             return drawer.child(chain.render(self, page, cx));
         }

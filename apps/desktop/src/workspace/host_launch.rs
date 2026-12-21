@@ -31,6 +31,12 @@ impl Workspace {
             .iter()
             .map(|&(id, revision)| {
                 let login = vault.login(id)?;
+                if matches!(launch.destination, Destination::Mosh) {
+                    ensure!(
+                        login.credentials.options.mosh.is_some(),
+                        "Mosh is no longer enabled."
+                    );
+                }
                 ensure!(
                     login.host.revision == revision,
                     "Host settings changed. Select the host again."
@@ -43,6 +49,11 @@ impl Workspace {
             })
             .collect::<Result<Vec<_>>>()?;
         match launch.destination {
+            Destination::Mosh => {
+                for request in requests {
+                    self.open(&request, w, cx);
+                }
+            }
             Destination::Window => {
                 let executor = self.ssh.executor().clone();
                 let hosts = self.hosts.clone();

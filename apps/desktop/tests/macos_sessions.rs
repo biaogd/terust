@@ -2,6 +2,9 @@
 #[path = "support/auth_server.rs"]
 mod auth_server;
 #[cfg(unix)]
+#[path = "../src/workspace/mosh.rs"]
+mod mosh;
+#[cfg(unix)]
 #[path = "support/openssh.rs"]
 mod openssh;
 #[cfg(unix)]
@@ -235,6 +238,97 @@ async fn encrypted_managed_key_authenticates_two_hosts_after_reopening_vault() -
             .windows(material.len())
             .any(|bytes| bytes == material.as_bytes())
     );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn p2_certificate_and_optional_mosh_round_trip() -> Result<()> {
+    let dir = tempdir()?;
+    let user = std::env::var("USER")?;
+    let ca = dir.path().join("ca");
+    let identity = dir.path().join("client");
+    key(&ca, "")?;
+    key(&identity, "")?;
+    ensure!(
+        Command::new("/usr/bin/ssh-keygen")
+            .arg("-q")
+            .arg("-s")
+            .arg(&ca)
+            .args(["-I", "terust-test", "-n", &user, "-V", "-1m:+5m"])
+            .arg(identity.with_extension("pub"))
+            .status()?
+            .success()
+    );
+    let private = Zeroizing::new(fs::read_to_string(&identity)?);
+    let certificate = fs::read_to_string(dir.path().join("client-cert.pub"))?;
+    terust_ssh::validate_certificate(&certificate, &private)?;
+    assert!(
+        terust_ssh::validate_certificate(&certificate, &terust_ssh::generate_ed25519_key("", 4)?)
+            .is_err()
+    );
+    assert!(terust_ssh::validate_certificate("invalid", &private).is_err());
+    // No identity.pub file exists. The server accepts only a CA-signed login.
+    let config = format!("TrustedUserCAKeys {}", ca.with_extension("pub").display());
+    let (_server, port) = start_openssh(dir.path(), &user, &config).await?;
+    let vault = Arc::new(Vault::open(Path::new(":memory:"))?);
+    let id = vault.import_key("test", &private, Some("Ed25519"), "", &certificate)?;
+    assert!(vault.keys()?[0].has_certificate);
+    let host = vault.save(
+        None,
+        &HostProfile {
+            label: "certificate".into(),
+            group: String::new(),
+            host_chain: vec![],
+            ssh_theme: None,
+            telnet: None,
+            backspace: Default::default(),
+            agent_forwarding: false,
+            target: SshTarget {
+                username: user,
+                endpoint: Endpoint {
+                    address: "127.0.0.1".into(),
+                    port,
+                },
+                auth: Authentication::ManagedKey { id },
+            },
+        },
+    )?;
+    let login = vault.login(host)?;
+    let target = login.host.profile.target;
+    let key = terust_ssh::server_host_key(&target.endpoint).await?;
+    vault.trust(&target.endpoint, &key.fingerprint)?;
+    let ssh = SshClient::new(tokio::runtime::Handle::current(), vault.clone())
+        .for_login(login.credentials.keys.clone());
+    let (_session, backend) = terust_session::channel();
+    let connection = ssh.connect(target.clone(), None, &backend.events).await?;
+    assert_eq!(connection.direct_peer().unwrap().port(), port);
+    assert_eq!(connection.exec("true".into(), |_, _| {}).await?, 0);
+    drop(connection);
+    if let Ok(command) = std::env::var("TERUST_TEST_MOSH_SERVER") {
+        let session = mosh::open(ssh, target, &login.credentials, command, "xterm-256color");
+        let mut output = Vec::new();
+        tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                match next(&session).await? {
+                    Event::Connected => session.send(SessionCommand::Write(
+                        b"printf 'ROUND_%s\\n' TRIP; exit\r".to_vec(),
+                    ))?,
+                    Event::Data(bytes) => {
+                        output.extend(bytes);
+                        if output.windows(10).any(|s| s == b"ROUND_TRIP") {
+                            return Ok::<_, anyhow::Error>(());
+                        }
+                    }
+                    Event::Finished(reason) => {
+                        anyhow::bail!("Mosh ended before the round trip: {reason:?}")
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .await??;
+    }
     Ok(())
 }
 

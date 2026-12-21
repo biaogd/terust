@@ -255,6 +255,14 @@ impl SshConnection {
         &self.transport.identity
     }
 
+    /// A UDP client must use the authenticated TCP peer, never a DNS
+    /// re-resolution, proxy address, jump host or server-supplied address.
+    pub fn direct_peer(&self) -> Option<SocketAddr> {
+        let identity = self.identity();
+        (identity.jumps.is_empty() && identity.proxies.iter().all(Option::is_none))
+            .then_some(self.transport.peer)
+    }
+
     pub fn is_closed(&self) -> bool {
         self.transport.closed.has_changed().is_err()
     }

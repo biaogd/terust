@@ -13,9 +13,10 @@ pub struct PrivateKeyInfo {
 
 fn algorithm_name(algorithm: Algorithm) -> Option<&'static str> {
     match algorithm.as_str() {
-        "ssh-ed25519" | "sk-ssh-ed25519@openssh.com" => Some("Ed25519"),
+        "ssh-ed25519" => Some("Ed25519"),
+        "sk-ssh-ed25519@openssh.com" | "sk-ecdsa-sha2-nistp256@openssh.com" => Some("FIDO2"),
         "ssh-rsa" => Some("RSA"),
-        kind if kind.starts_with("ecdsa-") || kind.starts_with("sk-ecdsa-") => Some("ECDSA"),
+        kind if kind.starts_with("ecdsa-") => Some("ECDSA"),
         "ssh-dss" => Some("DSA"),
         _ => None,
     }
@@ -60,6 +61,29 @@ pub fn validate_private_key(text: &str) -> Result<()> {
     inspect_private_key(text)
         .map(|_| ())
         .map_err(|_| anyhow!("Unable to read private key"))
+}
+
+pub(super) fn user_certificate(text: &str, public: &PublicKey) -> Result<ssh_key::Certificate> {
+    let cert = ssh_key::Certificate::from_openssh(text.trim())
+        .map_err(|_| anyhow!("Enter an OpenSSH user certificate."))?;
+    ensure!(
+        cert.cert_type().is_user(),
+        "A host certificate cannot authenticate a user."
+    );
+    ensure!(
+        cert.public_key() == public.key_data(),
+        "Certificate and private key do not match."
+    );
+    cert.verify_signature()
+        .map_err(|_| anyhow!("Invalid certificate signature."))?;
+    Ok(cert)
+}
+
+pub fn validate_certificate(text: &str, private: &str) -> Result<()> {
+    let public = openssh_public_key(private, None)?
+        .ok_or_else(|| anyhow!("Cannot read the public key. Use an OpenSSH private key."))?;
+    user_certificate(text, &PublicKey::from_openssh(&public)?)?;
+    Ok(())
 }
 
 pub fn generate_ed25519_key(passphrase: &str, rounds: u32) -> Result<Zeroizing<String>> {

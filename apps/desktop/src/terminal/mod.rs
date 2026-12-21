@@ -39,6 +39,7 @@ pub(crate) enum SessionKind {
     Serial,
     Ssh,
     Telnet,
+    Mosh,
 }
 impl SessionKind {
     fn label(self) -> &'static str {
@@ -47,6 +48,7 @@ impl SessionKind {
             Self::Serial => "Serial",
             Self::Ssh => "SSH",
             Self::Telnet => "Telnet",
+            Self::Mosh => "Mosh",
         }
     }
 }
@@ -383,7 +385,9 @@ impl Terminal {
                 self.was_active = true;
                 cx.emit(SessionAction::Connected);
                 self.record_log(
-                    if matches!(self.kind, SessionKind::Telnet) {
+                    if matches!(self.kind, SessionKind::Mosh) {
+                        "Mosh client started"
+                    } else if matches!(self.kind, SessionKind::Telnet) {
                         "Telnet session opened"
                     } else if matches!(self.kind, SessionKind::Serial) {
                         "Serial connection opened"
@@ -432,7 +436,9 @@ impl Terminal {
                     SessionKind::Ssh if retry && self.network.ready() => {
                         cx.emit(SessionAction::Restart { automatic: true });
                     }
-                    SessionKind::Ssh | SessionKind::Telnet => cx.emit(SessionAction::Ended),
+                    SessionKind::Ssh | SessionKind::Telnet | SessionKind::Mosh => {
+                        cx.emit(SessionAction::Ended)
+                    }
                 }
             }
             Event::JumpHost(host) => self.jump_host = host,
@@ -508,7 +514,10 @@ impl Terminal {
         match &self.state {
             State::Active => match self.kind {
                 SessionKind::Local => "Local shell",
-                SessionKind::Ssh | SessionKind::Telnet | SessionKind::Serial => "Connected",
+                SessionKind::Ssh
+                | SessionKind::Telnet
+                | SessionKind::Mosh
+                | SessionKind::Serial => "Connected",
             }
             .into(),
             State::Connecting => "Connecting…".into(),
@@ -526,6 +535,7 @@ impl Terminal {
                     SessionKind::Serial => "Serial connection",
                     SessionKind::Ssh => "SSH session",
                     SessionKind::Telnet => "Telnet session",
+                    SessionKind::Mosh => "Mosh session",
                 }
             ),
         }
@@ -648,9 +658,15 @@ impl Terminal {
         cx.notify();
     }
 
+    pub(crate) fn uses_mosh(&self) -> bool {
+        matches!(self.kind, SessionKind::Mosh)
+    }
+
     pub(crate) fn can_restart(&self) -> bool {
-        matches!(self.kind, SessionKind::Ssh | SessionKind::Telnet)
-            && matches!(self.state, State::Closed(_))
+        matches!(
+            self.kind,
+            SessionKind::Ssh | SessionKind::Telnet | SessionKind::Mosh
+        ) && matches!(self.state, State::Closed(_))
             && self.network.ready()
     }
 
@@ -664,7 +680,10 @@ impl Terminal {
         if self.file_destination.is_some() {
             return true;
         }
-        if !matches!(self.kind, SessionKind::Ssh | SessionKind::Telnet) {
+        if !matches!(
+            self.kind,
+            SessionKind::Ssh | SessionKind::Telnet | SessionKind::Mosh
+        ) {
             return false;
         }
         self.prompt.is_some() || (!matches!(self.state, State::Active) && !self.was_active)

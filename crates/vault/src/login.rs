@@ -203,11 +203,11 @@ mod tests {
     fn delayed_authentication_cannot_pick_up_replaced_key_or_password() -> Result<()> {
         let v = Vault::open(Path::new(":memory:"))?;
         let mut p = profile();
-        let key = v.import_private_key("key", "old key")?;
+        let key = v.import_key("key", "old key", None, "", "old cert")?;
         p.target.auth = Authentication::ManagedKey { id: key };
         let id = v.save_with_password(None, &p, Some("old password"))?;
         let before = v.login(id)?;
-        v.update_key(key, "key", "new key", None, "", "")?;
+        v.update_key(key, "key", "new key", None, "", "new cert")?;
         p.target.endpoint.address = "new.invalid".into();
         v.save_with_password(Some(id), &p, Some("new password"))?;
         let after = v.login(id)?;
@@ -215,15 +215,13 @@ mod tests {
             before.credentials.password.unwrap().as_str(),
             "old password"
         );
-        assert_eq!(
-            before.credentials.keys.unwrap().private_key(key)?.as_str(),
-            "old key"
-        );
+        let (old, cert) = before.credentials.keys.unwrap().identity(key)?;
+        assert_eq!(old.as_str(), "old key");
+        assert_eq!(cert, "old cert");
         assert_eq!(after.credentials.password.unwrap().as_str(), "new password");
-        assert_eq!(
-            after.credentials.keys.unwrap().private_key(key)?.as_str(),
-            "new key"
-        );
+        let (new, cert) = after.credentials.keys.unwrap().identity(key)?;
+        assert_eq!(new.as_str(), "new key");
+        assert_eq!(cert, "new cert");
         Ok(())
     }
 }
@@ -241,10 +239,15 @@ pub struct LoginCredentials {
 struct LoginKey {
     id: KeyId,
     sealed: Vec<u8>,
+    certificate: String,
     vault: Vault,
 }
 
 impl PrivateKeys for LoginKey {
+    fn identity(&self, id: KeyId) -> Result<(Zeroizing<String>, String)> {
+        Ok((self.private_key(id)?, self.certificate.clone()))
+    }
+
     fn private_key(&self, id: KeyId) -> Result<Zeroizing<String>> {
         ensure!(self.id == id, "Unexpected login key");
         let db = self.vault.db()?;
@@ -312,13 +315,15 @@ impl Vault {
             keys: None,
         };
         if let Some(key) = host.profile.target.auth.key_id() {
-            let sealed =
-                db.query_row("SELECT sealed FROM private_keys WHERE id=?", [key.0], |r| {
-                    r.get(0)
-                })?;
+            let (sealed, certificate) = db.query_row(
+                "SELECT sealed, certificate FROM private_keys WHERE id=?",
+                [key.0],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
             credentials.keys = Some(Arc::new(LoginKey {
                 id: key,
                 sealed,
+                certificate,
                 vault: self.clone(),
             }));
         }

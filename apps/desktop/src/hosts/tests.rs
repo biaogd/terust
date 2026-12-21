@@ -1802,6 +1802,144 @@ fn protocol_theme_actions_change_only_the_open_gallery_target(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn p2_mosh_command_and_fido_picker(cx: &mut TestAppContext) {
+    use russh::keys::ssh_key::{PrivateKey, private, public};
+    let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();
+    let public = public::SkEd25519::new(public::Ed25519PublicKey([1; 32]), "ssh:");
+    let handle = private::SkEd25519::new(public, 1, vec![7; 32]).unwrap();
+    let key = PrivateKey::new(private::KeypairData::SkEd25519(handle), "fixture")
+        .unwrap()
+        .to_openssh(Default::default())
+        .unwrap();
+    let info = terust_ssh::inspect_private_key(&key).unwrap();
+    assert_eq!(info.algorithm, Some("FIDO2"));
+    let id = vault
+        .import_key("security key", &key, info.algorithm, "", "")
+        .unwrap();
+    cx.update(gpui_component::init);
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let page = cx.new(|cx| HostsPage::new(vault.clone(), vec![], vec![], w, cx));
+        Root::new(page, w, cx)
+    });
+    w.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(1650.)));
+    click(w, "new");
+    w.simulate_input("p2.invalid");
+    w.run_until_parked();
+    assert!(w.debug_bounds("mosh-command").is_none());
+    click(w, "Mosh");
+    w.simulate_keystrokes("down enter");
+    w.run_until_parked();
+    click(w, "mosh-command");
+    w.simulate_input("mosh-server new -s");
+    w.run_until_parked();
+    click(w, "add-credential");
+    w.simulate_keystrokes("down down down down enter");
+    w.run_until_parked();
+    click(w, "managed-key-1");
+    click(w, "close-editor");
+    let saved = || vault.login(terust_model::HostId(1)).unwrap();
+    assert_eq!(
+        saved().host.profile.target.auth,
+        Authentication::ManagedKey { id }
+    );
+    assert_eq!(
+        saved().credentials.options.mosh.as_deref(),
+        Some("mosh-server new -s")
+    );
+    assert!(
+        vault
+            .mosh_hosts()
+            .unwrap()
+            .contains(&terust_model::HostId(1))
+    );
+    click(w, "host-1");
+    w.simulate_keystrokes("e");
+    w.run_until_parked();
+    assert!(w.debug_bounds("mosh-command").is_some());
+    click(w, "Mosh");
+    w.simulate_keystrokes("down down enter");
+    w.run_until_parked();
+    click(w, "close-editor");
+    assert!(saved().credentials.options.mosh.is_none());
+    assert!(vault.mosh_hosts().unwrap().is_empty());
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn p2_certificate_form_validates_and_attaches(cx: &mut TestAppContext) {
+    use std::process::Command;
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["ca", "client"] {
+        assert!(
+            Command::new("/usr/bin/ssh-keygen")
+                .current_dir(dir.path())
+                .args(["-q", "-t", "ed25519", "-N", "", "-f", name])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    assert!(
+        Command::new("/usr/bin/ssh-keygen")
+            .current_dir(dir.path())
+            .args([
+                "-q",
+                "-s",
+                "ca",
+                "-I",
+                "fixture",
+                "-n",
+                "fixture",
+                "client.pub"
+            ])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();
+    cx.update(gpui_component::init);
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let page = cx.new(|cx| HostsPage::new(vault.clone(), vec![], vec![], w, cx));
+        Root::new(page, w, cx)
+    });
+    w.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(1650.)));
+    click(w, "new");
+    w.simulate_input("cert.invalid");
+    click(w, "add-credential");
+    w.simulate_keystrokes("down down down enter");
+    w.run_until_parked();
+    w.simulate_input("test cert");
+    w.run_until_parked();
+    click(w, "create-credential");
+    let paste = |w: &mut VisualTestContext, file: &str| {
+        let value = std::fs::read_to_string(dir.path().join(file)).unwrap();
+        w.update(|_, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(value)));
+        w.simulate_keystrokes("secondary-v");
+    };
+    paste(w, "client");
+    w.run_until_parked();
+    click(w, "key-certificate-input");
+    w.simulate_input("invalid");
+    w.run_until_parked();
+    click(w, "save-certificate");
+    assert!(vault.keys().unwrap().is_empty());
+    click(w, "key-certificate-input");
+    w.simulate_keystrokes("secondary-a");
+    paste(w, "client-cert.pub");
+    w.run_until_parked();
+    click(w, "save-certificate");
+    assert!(w.debug_bounds("attached-key").is_some());
+    click(w, "close-editor");
+    let keys = vault.keys().unwrap();
+    assert_eq!(keys[0].label, "test cert");
+    assert!(keys[0].has_certificate);
+    assert_eq!(
+        vault.hosts().unwrap()[0].profile.target.auth.key_id(),
+        Some(keys[0].id)
+    );
+}
+
+#[gpui::test]
 fn p1_ssh_encoding_and_host_link(cx: &mut TestAppContext) {
     let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();
     let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));

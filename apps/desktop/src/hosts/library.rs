@@ -204,6 +204,11 @@ impl HostsPage {
                 Some(tags) => format!("{}, {}", host_subtitle(host), tags.join(", ")),
                 None => host_subtitle(host),
             };
+            let subtitle = if self.mosh_hosts.contains(&host.id) {
+                format!("mosh, {subtitle}")
+            } else {
+                subtitle
+            };
             let title = host.profile.label.clone();
             #[cfg(test)]
             let title = super::tests::observe_title(host.id, title, cx);
@@ -310,6 +315,11 @@ impl HostsPage {
             editor.telnet.enabled.then_some(telnet_user.trim()),
             &editor.tags.values,
         );
+        let subtitle = if editor.options.mosh.is_some() {
+            format!("mosh, {subtitle}")
+        } else {
+            subtitle
+        };
         self.card(
             "server",
             if title.is_empty() {

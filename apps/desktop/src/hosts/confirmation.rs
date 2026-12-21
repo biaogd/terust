@@ -121,7 +121,13 @@ impl HostsPage {
                 }
             }
             (Confirmation::DiscardKey, true) => self.dismiss_key_drawer(w, cx),
-            (Confirmation::DiscardKey, false) => self.results_focus.focus(w),
+            (Confirmation::DiscardKey, false) => {
+                if let Some(editor) = &self.editor {
+                    editor.focus.focus(w);
+                } else {
+                    self.results_focus.focus(w);
+                }
+            }
             (Confirmation::Team, _) => self.results_focus.focus(w),
             (Confirmation::Forget(entries), accept) => {
                 if accept {

@@ -197,6 +197,7 @@ pub struct KeyEntry {
     pub id: KeyId,
     pub label: String,
     pub algorithm: Option<String>,
+    pub has_certificate: bool,
 }
 
 #[derive(Clone, Eq, PartialEq)]
@@ -211,6 +212,9 @@ pub struct KeyDetails {
 
 pub trait PrivateKeys: Send + Sync {
     fn private_key(&self, id: KeyId) -> Result<Zeroizing<String>>;
+    fn identity(&self, id: KeyId) -> Result<(Zeroizing<String>, String)> {
+        Ok((self.private_key(id)?, String::new()))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -251,6 +255,7 @@ impl SshProxy {
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SshOptions {
+    pub mosh: Option<String>,
     pub encoding: Option<String>,
     pub proxy: Option<SshProxy>,
     pub environment: Vec<(String, String)>,
@@ -265,7 +270,15 @@ pub struct StartupSnippet {
 }
 
 impl SshOptions {
+    pub const MOSH_DEFAULT: &'static str = "mosh-server new -s -l LANG=en_US.UTF-8";
+
     pub fn validate(&self) -> Result<()> {
+        if let Some(command) = &self.mosh {
+            ensure!(
+                command.len() <= 4096 && !command.chars().any(char::is_control),
+                "Invalid Mosh server command"
+            );
+        }
         if let Some(proxy) = &self.proxy {
             proxy.validate()?;
         }

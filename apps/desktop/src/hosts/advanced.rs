@@ -66,6 +66,70 @@ impl Editor {
             self.advanced_expanded || self.options.encoding.is_some(),
             |p| p.child(self.ssh_encoding.render(cx)),
         );
+        let panel = panel.when(self.advanced_expanded || self.options.mosh.is_some(), |p| {
+            let enabled = self.options.mosh.is_some();
+            use gpui_component::{button::Button, input::Input, menu::DropdownMenu};
+            let page = cx.weak_entity();
+            p.child(
+                div().debug_selector(|| "Mosh".into()).child(
+                    Button::new("Mosh")
+                        .outline()
+                        .w_full()
+                        .h(px(36.))
+                        .child(
+                            row()
+                                .w_full()
+                                .gap_1()
+                                .child(icon("bolt", 14., palette().muted))
+                                .child("Mosh")
+                                .child(div().flex_1())
+                                .child(if enabled { "Enabled" } else { "Disabled" }),
+                        )
+                        .dropdown_menu(move |mut menu, _, _| {
+                            for (label, choice) in
+                                [("Mosh Enabled", true), ("Mosh Disabled", false)]
+                            {
+                                let page = page.clone();
+                                menu = menu.item(
+                                    PopupMenuItem::new(label)
+                                        .checked(enabled == choice)
+                                        .on_click(move |_, _, cx| {
+                                            let _ = page.update(cx, |page, cx| {
+                                                if let Some(editor) = &mut page.editor {
+                                                    editor.options.mosh = choice.then(|| {
+                                                        editor
+                                                            .mosh_command
+                                                            .read(cx)
+                                                            .value()
+                                                            .to_string()
+                                                    });
+                                                    editor.options_changed = true;
+                                                    if editor.id.is_some()
+                                                        && !editor.address_missing(cx)
+                                                    {
+                                                        page.error = page
+                                                            .persist(cx)
+                                                            .err()
+                                                            .map(|e| e.to_string());
+                                                    }
+                                                    cx.notify();
+                                                }
+                                            });
+                                        }),
+                                );
+                            }
+                            menu
+                        }),
+                ),
+            )
+            .when(enabled, |p| {
+                p.child(
+                    div()
+                        .debug_selector(|| "mosh-command".into())
+                        .child(Input::new(&self.mosh_command)),
+                )
+            })
+        });
         if !self.advanced_expanded {
             return panel
                 .when(self.ssh_theme.is_some(), |p| {
@@ -87,22 +151,6 @@ impl Editor {
                         })),
                 );
         }
-        let panel = panel.child(
-            row()
-                .id("Mosh")
-                .debug_selector(|| "Mosh".into())
-                .h(px(36.))
-                .px_2()
-                .gap_1()
-                .rounded_lg()
-                .border_1()
-                .border_color(rgb(palette().edge))
-                .text_color(rgb(palette().placeholder))
-                .child(icon("bolt", 14., palette().disabled))
-                .child("Mosh")
-                .child(div().flex_1())
-                .child("Disabled"),
-        );
         panel.child(self.theme_row(ThemeProtocol::Ssh, cx))
     }
 }

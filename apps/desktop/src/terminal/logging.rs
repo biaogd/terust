@@ -78,7 +78,7 @@ impl Terminal {
                 "local".into()
             }
             SessionKind::Serial => format!("serial:{}", self.activity.host),
-            SessionKind::Ssh => {
+            SessionKind::Ssh | SessionKind::Mosh => {
                 format!("ssh:{}@{}", self.activity.username, self.activity.endpoint)
             }
         };

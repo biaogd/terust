@@ -330,7 +330,7 @@ async fn private_key(
     authentication: &Authentication,
     private_keys: Option<&dyn PrivateKeys>,
     events: &Sender<Event>,
-) -> Result<PrivateKey> {
+) -> Result<(PrivateKey, String)> {
     match authentication {
         Authentication::PrivateKey { path } => {
             let path = if let Some(relative) = path.strip_prefix("~/") {
@@ -340,13 +340,19 @@ async fn private_key(
             } else {
                 PathBuf::from(path)
             };
-            unlock_key(|pass| load_secret_key(&path, pass), events).await
+            Ok((
+                unlock_key(|pass| load_secret_key(&path, pass), events).await?,
+                String::new(),
+            ))
         }
         Authentication::ManagedKey { id } => {
-            let key = private_keys
+            let (key, certificate) = private_keys
                 .context("The local Keychain is unavailable")?
-                .private_key(*id)?;
-            unlock_key(|pass| decode_secret_key(&key, pass), events).await
+                .identity(*id)?;
+            Ok((
+                unlock_key(|pass| decode_secret_key(&key, pass), events).await?,
+                certificate,
+            ))
         }
         Authentication::Password => bail!("No private key is attached"),
     }
@@ -380,14 +386,38 @@ pub(super) async fn authenticate(
         }
         key_auth => {
             method = "public key";
-            let key = private_key(key_auth, private_keys, events).await?;
+            let (key, certificate) = private_key(key_auth, private_keys, events).await?;
+            let cert = if certificate.is_empty() {
+                None
+            } else {
+                let cert = crate::keys::user_certificate(&certificate, key.public_key())?;
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)?
+                    .as_secs();
+                ensure!(
+                    now >= cert.valid_after() && now < cert.valid_before(),
+                    "SSH certificate is expired or not yet valid."
+                );
+                Some(cert)
+            };
             let hash = client.best_supported_rsa_hash().await?.flatten();
-            let result = client
-                .authenticate_publickey(
-                    &target.username,
-                    PrivateKeyWithHashAlg::new(Arc::new(key), hash),
-                )
-                .await?;
+            let result = if key.algorithm().as_str().starts_with("sk-") {
+                crate::fido::authenticate(client, &target.username, &key, cert).await?
+            } else {
+                let signing_key = PrivateKeyWithHashAlg::new(Arc::new(key), hash);
+                match cert {
+                    Some(cert) => {
+                        client
+                            .authenticate_openssh_cert(&target.username, signing_key, cert)
+                            .await?
+                    }
+                    None => {
+                        client
+                            .authenticate_publickey(&target.username, signing_key)
+                            .await?
+                    }
+                }
+            };
             if offers(&result, MethodKind::Password)
                 && let Some(password) = password
             {
