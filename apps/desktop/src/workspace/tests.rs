@@ -952,6 +952,94 @@ fn opening_sftp_keeps_the_current_terminal_open(cx: &mut TestAppContext) {
 mod auth_server;
 
 #[gpui::test]
+fn p1_new_window_workspace_and_telnet(cx: &mut TestAppContext) {
+    use crate::hosts::{Destination, HostLaunch};
+    use terust_model::{Authentication, Endpoint, HostProfile, SshTarget, TelnetConfig};
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();
+    let profile = HostProfile {
+        label: "isolated".into(),
+        group: String::new(),
+        agent_forwarding: false,
+        host_chain: Vec::new(),
+        ssh_theme: None,
+        backspace: Default::default(),
+        target: SshTarget {
+            username: "fixture".into(),
+            auth: Authentication::Password,
+            endpoint: Endpoint {
+                address: "127.0.0.1".into(),
+                port,
+            },
+        },
+        telnet: Some(TelnetConfig {
+            port,
+            username: String::new(),
+            encoding: "UTF-8".into(),
+            theme: None,
+        }),
+    };
+    let id = vault.save(None, &profile).unwrap();
+    let revision = vault.login(id).unwrap().host.revision;
+    let ssh = SshClient::new(runtime.handle().clone(), Arc::new(vault.clone()));
+    cx.update(gpui_component::init);
+    cx.update(|cx| {
+        crate::preferences::install(vault.clone(), cx);
+        crate::menus::install(cx);
+        crate::sync::install(vault.clone(), cx);
+    });
+    let mut owner = None;
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let hosts =
+            cx.new(|cx| HostsPage::new(vault.clone(), vault.hosts().unwrap(), vec![], w, cx));
+        let view = cx.new(|cx| Workspace::new(hosts, ssh, w, cx));
+        owner = Some(view.clone());
+        Root::new(view, w, cx)
+    });
+    let owner = owner.unwrap();
+    let hosts = w.update(|_, cx| owner.read(cx).hosts.clone());
+    let launch = |w: &mut gpui::VisualTestContext, destination| {
+        w.update(|_, cx| {
+            hosts.update(cx, |_, cx| {
+                cx.emit(HostLaunch {
+                    hosts: vec![(id, revision)],
+                    destination,
+                })
+            })
+        });
+        w.run_until_parked();
+    };
+    launch(w, Destination::Workspace(None));
+    let upper = w.update(|w, cx| {
+        owner.update(cx, |ws, cx| {
+            assert_eq!(ws.tabs.len(), 1);
+            let upper = ws.tabs[0].1.entity_id();
+            assert!(ws.splits[&upper].companion.is_none());
+            ws.activate(None, w, cx);
+            assert_eq!(hosts.read(cx).workspace_targets[0].0, upper);
+            upper
+        })
+    });
+    launch(w, Destination::Workspace(Some(upper)));
+    w.update(|_, cx| {
+        let ws = owner.read(cx);
+        assert_eq!(ws.splits[&upper].companion, Some(ws.tabs[1].1.entity_id()));
+    });
+    launch(w, Destination::Telnet);
+    w.update(|_, cx| assert_eq!(owner.read(cx).tabs.len(), 3));
+    launch(w, Destination::Window);
+    w.update(|_, cx| {
+        assert_eq!(cx.windows().len(), 2);
+        assert_eq!(owner.read(cx).tabs.len(), 3);
+    });
+    vault.remove_host(id).unwrap();
+    launch(w, Destination::Telnet);
+    w.update(|_, cx| assert_eq!(owner.read(cx).tabs.len(), 3));
+}
+
+#[gpui::test]
 fn snippet_target_runs_after_interactive_host_verification(cx: &mut TestAppContext) {
     verify_host_snippet(cx, false);
 }

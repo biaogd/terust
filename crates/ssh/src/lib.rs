@@ -76,10 +76,13 @@ impl SshClient {
         environment: Vec<(String, String)>,
         agent_forwarding: bool,
     ) -> Self {
-        self.shell = shell::Options {
-            environment,
-            agent_forwarding,
-        };
+        self.shell.environment = environment;
+        self.shell.agent_forwarding = agent_forwarding;
+        self
+    }
+
+    pub fn terminal_encoding(mut self, encoding: Option<String>) -> Self {
+        self.shell.encoding = encoding;
         self
     }
 

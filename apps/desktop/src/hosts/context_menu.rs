@@ -1,4 +1,4 @@
-use super::{HostsPage, OpenFiles, confirmation::Confirmation};
+use super::{Destination, HostLaunch, HostsPage, OpenFiles, confirmation::Confirmation};
 use crate::ui::row;
 use gpui::{prelude::*, *};
 use gpui_component::{
@@ -47,6 +47,8 @@ fn entry(label: &'static str, hint: &'static str, glyph: &'static str) -> PopupM
 #[derive(Clone, Copy)]
 enum Command {
     Connect,
+    Launch(Destination),
+    CopyLink,
     OpenFiles,
     Edit,
     Duplicate(usize),
@@ -165,15 +167,34 @@ impl HostsPage {
             self.select(Some(id));
         }
         let bulk = !self.additional_selection.is_empty();
+        let selection = self.selected_hosts(cx);
+        let telnet = selection.iter().all(|(id, _)| {
+            self.hosts
+                .iter()
+                .any(|h| h.id == *id && h.profile.telnet.is_some())
+        });
+        let workspaces = self.workspace_targets.clone();
         let page = cx.weak_entity();
         let item = move |label, hint, glyph, command| {
             let page = page.clone();
-            entry(label, hint, glyph).on_click(move |_, w, cx| {
+            entry(label, hint, glyph).on_click(move |event, w, cx| {
+                let command = if matches!(command, Command::Connect) && event.modifiers().alt {
+                    Command::Launch(Destination::Window)
+                } else {
+                    command
+                };
                 let _ = page.update(cx, |s, cx| s.run_host_command(id, command, w, cx));
             })
         };
         let submenu_item = item.clone();
+        let workspace_item = item.clone();
+        let workspace_page = cx.weak_entity();
         let group_choices: Vec<_> = self.groups.iter().map(|group| group.name.clone()).collect();
+        let copy_groups = std::iter::once(String::new())
+            .chain(group_choices.iter().cloned())
+            .map(|group| (self.launcher_path(&group), group))
+            .collect::<Vec<_>>();
+        let copy_page = cx.weak_entity();
         let moving: Vec<_> = self
             .hosts
             .iter()
@@ -192,14 +213,61 @@ impl HostsPage {
                     cx,
                     move |menu, _, _| {
                         menu.item(submenu_item("with SSH", "", "terminal", Command::Connect))
+                            .when(telnet, |menu| {
+                                menu.item(submenu_item(
+                                    "with Telnet",
+                                    "Plain text",
+                                    "terminal",
+                                    Command::Launch(Destination::Telnet),
+                                ))
+                            })
                             .item(
                                 submenu_item("with SFTP", "", "folder", Command::OpenFiles)
                                     .disabled(bulk),
                             )
-                            .item(PopupMenuItem::new("in a new window").disabled(true))
+                            .item(submenu_item(
+                                "in a new window",
+                                "⌥",
+                                "terminal",
+                                Command::Launch(Destination::Window),
+                            ))
                     },
                 )
-                .item(entry("Add to Workspace", "›", "grid").disabled(true))
+                .submenu_with_icon(
+                    Some(Icon::empty().path("grid")),
+                    "Add to Workspace",
+                    w,
+                    cx,
+                    move |menu, _, _| {
+                        let mut menu = menu.item(workspace_item(
+                            "New Workspace",
+                            "",
+                            "grid",
+                            Command::Launch(Destination::Workspace(None)),
+                        ));
+                        if !bulk {
+                            for (owner, title) in &workspaces {
+                                let owner = *owner;
+                                let page = workspace_page.clone();
+                                menu = menu.item(PopupMenuItem::new(title.clone()).on_click(
+                                    move |_, w, cx| {
+                                        let _ = page.update(cx, |s, cx| {
+                                            s.run_host_command(
+                                                id,
+                                                Command::Launch(Destination::Workspace(Some(
+                                                    owner,
+                                                ))),
+                                                w,
+                                                cx,
+                                            )
+                                        });
+                                    },
+                                ));
+                            }
+                        }
+                        menu
+                    },
+                )
                 .when(!bulk, |menu| {
                     menu.item(item("Edit Host Details", "E", "pencil", Command::Edit))
                 })
@@ -226,7 +294,30 @@ impl HostsPage {
                         menu
                     },
                 )
-                .item(entry("Copy to", "›", "duplicate").disabled(true))
+                .submenu_with_icon(
+                    Some(Icon::empty().path("duplicate")),
+                    "Copy to",
+                    w,
+                    cx,
+                    move |mut menu, _, _| {
+                        for (label, group) in copy_groups.iter().cloned() {
+                            let page = copy_page.clone();
+                            let ids = selection.iter().map(|(id, _)| *id).collect::<Vec<_>>();
+                            menu =
+                                menu.item(PopupMenuItem::new(label).on_click(move |_, w, cx| {
+                                    let _ = page.update(cx, |s, cx| {
+                                        s.menu = None;
+                                        s.card_focus.focus(w);
+                                        match s.vault.copy_hosts(&ids, Some(&group)) {
+                                            Ok(_) => s.refresh_library(cx),
+                                            Err(e) => s.report_error(e.to_string(), cx),
+                                        }
+                                    });
+                                }));
+                        }
+                        menu
+                    },
+                )
                 .item(item(
                     "Duplicate",
                     "",
@@ -234,7 +325,7 @@ impl HostsPage {
                     Command::Duplicate(index),
                 ))
                 .when(!bulk, |menu| {
-                    menu.item(entry("Copy Link", "", "link").disabled(true))
+                    menu.item(item("Copy Link", "", "link", Command::CopyLink))
                 })
                 .item(item("Remove", "", "remove", Command::Remove))
         });
@@ -286,6 +377,16 @@ impl HostsPage {
             return;
         };
         match command {
+            Command::Launch(destination) => {
+                let hosts = self.selected_hosts(cx);
+                if !hosts.is_empty() {
+                    cx.emit(HostLaunch { hosts, destination });
+                }
+            }
+            Command::CopyLink => match self.vault.host_link(id) {
+                Ok(link) => cx.write_to_clipboard(ClipboardItem::new_string(link)),
+                Err(e) => self.report_error(e.to_string(), cx),
+            },
             Command::Connect if self.is_selected(id) => self.connect_selected(cx),
             Command::Connect => self.connect_host(host, cx),
             Command::OpenFiles => cx.emit(OpenFiles(id)),

@@ -139,7 +139,11 @@ impl Terminal {
                                                     .truncate()
                                                     .text_color(rgb(palette().muted))
                                                     .text_size(px(12.))
-                                                    .child(format!("SSH {}", self.endpoint)),
+                                                    .child(format!(
+                                                        "{} {}",
+                                                        self.kind.label(),
+                                                        self.endpoint
+                                                    )),
                                             ),
                                     )
                                     .child(if closed && !is_files {

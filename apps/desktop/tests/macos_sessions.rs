@@ -1586,10 +1586,16 @@ async fn ssh_proxy_environment_and_agent_roundtrip() -> Result<()> {
     let user = std::env::var("USER")?;
     let identity = dir.path().join("identity");
     key(&identity, "")?;
+    // Read the bytes directly from the PTY. An interactive UTF-8 shell's
+    // line editor would replace the GBK sequence before od can inspect it.
     let (_server, port) = start_openssh(
         dir.path(),
         &user,
-        "AcceptEnv LC_TERUST\nAllowAgentForwarding yes",
+        concat!(
+            "AcceptEnv LC_TERUST\nAllowAgentForwarding yes\n",
+            "ForceCommand printf 'ENV=%s\\n' \"$LC_TERUST\"; ",
+            "printf 'GBK=\\326\\320\\n'; /usr/bin/od -An -tx1 -N 2; /usr/bin/ssh-add -l",
+        ),
     )
     .await?;
     let vault = Arc::new(Vault::open(Path::new(":memory:"))?);
@@ -1636,19 +1642,23 @@ async fn ssh_proxy_environment_and_agent_roundtrip() -> Result<()> {
     };
     let session = SshClient::new(tokio::runtime::Handle::current(), vault)
         .proxy(Some(proxy))
+        .terminal_encoding(Some("GBK".into()))
         .interactive_options(vec![("LC_TERUST".into(), "literal-$(abc)".into())], true)
         .open(target);
     let mut output = Vec::new();
     loop {
         match next(&session).await? {
-            Event::Connected => session.send(SessionCommand::Write(
-                b"printf 'ENV=%s\\n' \"$LC_TERUST\"; /usr/bin/ssh-add -l; exit\r".to_vec(),
-            ))?,
+            Event::Connected => session.send(SessionCommand::Write("中\r".as_bytes().to_vec()))?,
             Event::Data(data) => output.extend(data),
             Event::Finished(reason) => {
                 let text = String::from_utf8_lossy(&output);
                 ensure!(
-                    text.contains("ENV=literal-$(abc)") && text.contains("no identities"),
+                    text.contains("ENV=literal-$(abc)")
+                        && text.contains("no identities")
+                        && text.contains("GBK=中")
+                        && text
+                            .lines()
+                            .any(|line| line.split_whitespace().eq(["d6", "d0"])),
                     "unexpected {reason:?}: {text}"
                 );
                 break;

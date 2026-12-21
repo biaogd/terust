@@ -37,7 +37,7 @@ impl TelnetEditor {
     ) -> Self {
         Self {
             theme: config.and_then(|c| c.theme.clone()),
-            encoding: EncodingPicker::new(config, w, cx),
+            encoding: EncodingPicker::new(config.map(|c| c.encoding.as_str()), false, w, cx),
             enabled: config.is_some(),
             port: port_field(config.map_or(23, |t| t.port), 23, w, cx),
             user: field(config.map_or("", |t| &t.username), "Username", w, cx),

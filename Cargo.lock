@@ -7512,7 +7512,10 @@ dependencies = [
 name = "terust-session"
 version = "0.2.2-beta.2"
 dependencies = [
+ "anyhow",
  "async-channel 2.5.0",
+ "encoding_rs",
+ "libc",
  "tokio",
  "zeroize",
 ]

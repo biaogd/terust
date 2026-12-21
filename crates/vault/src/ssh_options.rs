@@ -6,6 +6,14 @@ fn domain(id: HostId) -> String {
     format!("terust/host/ssh-options/{}", id.0)
 }
 
+#[test]
+fn old_options_keep_environment_and_default_to_utf8() {
+    let old = r#"{"proxy":null,"environment":[["LANG","C"]],"startup":null}"#;
+    let options: SshOptions = serde_json::from_str(old).unwrap();
+    assert_eq!(options.encoding, None);
+    assert_eq!(options.environment, [("LANG".into(), "C".into())]);
+}
+
 impl Vault {
     pub fn ssh_options(&self, id: HostId) -> Result<SshOptions> {
         self.read_options(&*self.db()?, id)

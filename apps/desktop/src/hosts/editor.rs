@@ -73,6 +73,7 @@ pub(super) struct Editor {
     pub(super) host_chain: Vec<HostId>,
     pub(super) chain: Option<super::chain::Draft>,
     pub(super) options: terust_model::SshOptions,
+    pub(super) ssh_encoding: super::encoding::EncodingPicker,
     pub(super) options_changed: bool,
     pub(super) option_draft: Option<super::options::Draft>,
     pub(super) parent: Option<Box<Editor>>,
@@ -226,6 +227,12 @@ impl Editor {
                 .map(|h| h.profile.host_chain.clone())
                 .unwrap_or_default(),
             chain: None,
+            ssh_encoding: super::encoding::EncodingPicker::new(
+                options.encoding.as_deref(),
+                true,
+                w,
+                cx,
+            ),
             options,
             options_changed: false,
             option_draft: None,

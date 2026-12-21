@@ -40,6 +40,70 @@ mod tests {
     }
 
     #[test]
+    fn p1_host_links_copies_and_telnet_credentials() -> Result<()> {
+        let v = Vault::open(Path::new(":memory:"))?;
+        let mut p = profile();
+        p.group.clear();
+        p.telnet = Some(terust_model::TelnetConfig {
+            port: 2323,
+            username: "listener".into(),
+            theme: None,
+            encoding: "GBK".into(),
+        });
+        let id = v.save_with_passwords(None, &p, Some("ssh-only"), None)?;
+        let revision = v.login(id)?.host.revision;
+        assert!(v.telnet_login(id, revision)?.1.is_none());
+        let link = v.host_link(id)?;
+        assert_eq!(link.len(), "terust://host/".len() + 32);
+        assert!(!link.contains("invalid"));
+        assert!(v.resolve_host_link(&format!("{link}?run=abc")).is_err());
+        p.label = "renamed".into();
+        v.save_with_passwords(Some(id), &p, Some("ssh-only"), Some("telnet-only"))?;
+        assert!(v.telnet_login(id, revision).is_err());
+        assert_eq!(v.host_link(id)?, link);
+        assert_eq!(v.resolve_host_link(&link)?, id);
+        assert!(v.copy_hosts(&[id, HostId(999)], Some("")).is_err());
+        assert!(v.copy_hosts(&[id], Some("missing")).is_err());
+        assert_eq!(v.hosts()?.len(), 1);
+        let other = Vault::open(Path::new(":memory:"))?;
+        let seed = other.save(None, &profile())?;
+        other.remove_host(seed)?;
+        other.apply_sync(&other.snapshot(true)?, &v.snapshot(true)?, true, "state")?;
+        assert_eq!(
+            other
+                .login(other.resolve_host_link(&link)?)?
+                .host
+                .profile
+                .label,
+            "renamed"
+        );
+        let copy = v.copy_hosts(&[id], Some(""))?[0];
+        let revision = v.login(copy)?.host.revision;
+        assert_eq!(
+            v.telnet_login(copy, revision)?.1.unwrap().as_str(),
+            "telnet-only"
+        );
+        assert_ne!(v.host_link(copy)?, link);
+        v.save_host_group(
+            &HostGroup {
+                name: "lab".into(),
+                parent: None,
+                ssh_port: None,
+            },
+            false,
+        )?;
+        let grouped = v.copy_hosts(&[id, copy], Some("lab"))?;
+        assert_eq!(grouped.len(), 2);
+        for host in grouped {
+            assert_eq!(v.login(host)?.host.profile.group, "lab");
+        }
+        assert!(v.login(id)?.host.profile.group.is_empty());
+        v.remove_host(id)?;
+        assert!(v.resolve_host_link(&link).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn host_chaining_is_ordered_atomic_and_portable() -> Result<()> {
         let v = Vault::open(Path::new(":memory:"))?;
         let mut p = profile();

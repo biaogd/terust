@@ -1,4 +1,6 @@
-//! Messages exchanged between a session owner and one PTY or SSH backend.
+//! Messages exchanged between a session owner and one terminal backend.
+pub mod codec;
+pub mod telnet;
 use async_channel::{Receiver, Sender};
 use tokio::sync::oneshot;
 use zeroize::Zeroizing;

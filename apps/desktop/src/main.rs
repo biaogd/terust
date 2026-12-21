@@ -55,7 +55,17 @@ fn main() -> Result<()> {
     let vault = Vault::open(&database)?;
     let runtime = tokio::runtime::Runtime::new()?;
     let executor = runtime.handle().clone();
-    Application::new().with_assets(icons::Icons).run(move |cx| {
+    let app = Application::new().with_assets(icons::Icons);
+    let (links, mut incoming) = tokio::sync::mpsc::channel(1);
+    app.on_open_urls(move |urls| {
+        if let Some(link) = urls
+            .into_iter()
+            .find(|s| s.starts_with("terust://host/") && s.len() <= 64)
+        {
+            let _ = links.try_send(link);
+        }
+    });
+    app.run(move |cx| {
         gpui_component::init(cx);
         hosts::init(cx);
         sync::install(vault.clone(), cx);
@@ -73,7 +83,12 @@ fn main() -> Result<()> {
             let vault = vault.clone();
             let executor = executor.clone();
             move |_: &NewWindow, cx| {
-                if let Err(error) = open_window(vault.clone(), executor.clone(), false, cx) {
+                if let Err(error) = open_window(
+                    vault.clone(),
+                    executor.clone(),
+                    WindowStart::Sessions(Vec::new()),
+                    cx,
+                ) {
                     eprintln!("Could not open Terust window: {error:#}");
                 }
             }
@@ -87,16 +102,47 @@ fn main() -> Result<()> {
             }
         })
         .detach();
-        open_window(vault, executor, true, cx).expect("Opening Terust window");
+        let start = incoming
+            .try_recv()
+            .map(WindowStart::Review)
+            .unwrap_or(WindowStart::Restore);
+        open_window(vault.clone(), executor.clone(), start, cx).expect("Opening Terust window");
+        // An external URL may display a host for review, never start a login.
+        cx.spawn(async move |cx| {
+            while let Some(link) = incoming.recv().await {
+                if cx
+                    .update(|cx| {
+                        if let Err(e) = open_window(
+                            vault.clone(),
+                            executor.clone(),
+                            WindowStart::Review(link),
+                            cx,
+                        ) {
+                            eprintln!("Could not open host link: {e:#}");
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
         cx.activate(true);
     });
     Ok(())
 }
 
+enum WindowStart {
+    Restore,
+    Sessions(Vec<hosts::OpenSession>),
+    Review(String),
+}
+
 fn open_window(
     vault: Vault,
     executor: tokio::runtime::Handle,
-    restore_layout: bool,
+    start: WindowStart,
     cx: &mut App,
 ) -> Result<()> {
     let vault_access = Arc::new(vault.clone());
@@ -124,10 +170,20 @@ fn open_window(
         move |w, cx| {
             let page = cx.new(|cx| HostsPage::new(vault.clone(), hosts, groups, w, cx));
             sync::register(&page, cx);
-            let workspace = cx.new(|cx| Workspace::new(page, ssh, w, cx));
+            let workspace = cx.new(|cx| Workspace::new(page.clone(), ssh, w, cx));
             menus::register(&workspace, w, cx);
-            if restore_layout {
-                workspace.update(cx, |workspace, cx| workspace.restore_layout(vault, w, cx));
+            match start {
+                WindowStart::Restore => {
+                    workspace.update(cx, |workspace, cx| workspace.restore_layout(vault, w, cx))
+                }
+                WindowStart::Sessions(requests) => {
+                    for request in requests {
+                        workspace.update(cx, |ws, cx| ws.open(&request, w, cx));
+                    }
+                }
+                WindowStart::Review(link) => {
+                    page.update(cx, |page, cx| page.review_link(&link, w, cx))
+                }
             }
             cx.new(|cx| Root::new(workspace, w, cx))
         },

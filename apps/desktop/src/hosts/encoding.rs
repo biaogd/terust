@@ -85,7 +85,25 @@ const ENCODINGS: &[&str] = &[
     "windows-874",
 ];
 
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    #[test]
+    fn p1_macos_terminal_encodings() {
+        for name in super::ENCODINGS {
+            let codec = terust_session::codec::Charset::new(name).unwrap();
+            let bytes = b"\x1b[0mHello\r\n";
+            assert_eq!(codec.encode(bytes.to_vec()).unwrap(), bytes, "{name}");
+            assert_eq!(
+                codec.decoder().decode(bytes, true).unwrap(),
+                bytes,
+                "{name}"
+            );
+        }
+    }
+}
+
 pub(super) struct EncodingPicker {
+    ssh: bool,
     pub value: String,
     query: Entity<InputState>,
     open: bool,
@@ -94,13 +112,18 @@ pub(super) struct EncodingPicker {
 }
 
 impl EncodingPicker {
-    pub fn new(config: Option<&TelnetConfig>, w: &mut Window, cx: &mut Context<HostsPage>) -> Self {
+    pub fn new(
+        value: Option<&str>,
+        ssh: bool,
+        w: &mut Window,
+        cx: &mut Context<HostsPage>,
+    ) -> Self {
         let query = field("", DEFAULT, w, cx);
-        cx.subscribe_in(&query, w, |page, input, event, _, cx| {
+        cx.subscribe_in(&query, w, move |page, input, event, _, cx| {
             let Some(editor) = &mut page.editor else {
                 return;
             };
-            let picker = &mut editor.telnet.encoding;
+            let picker = editor.encoding(ssh);
             if picker.query != *input {
                 return;
             }
@@ -116,7 +139,8 @@ impl EncodingPicker {
         })
         .detach();
         Self {
-            value: config.map_or(DEFAULT, |c| &c.encoding).to_owned(),
+            ssh,
+            value: value.unwrap_or(DEFAULT).to_owned(),
             query,
             open: false,
             highlighted: 0,
@@ -139,9 +163,20 @@ impl EncodingPicker {
     }
 
     pub fn render(&self, cx: &mut Context<HostsPage>) -> Stateful<Div> {
+        let ssh = self.ssh;
         let field = row()
-            .id("telnet-encoding")
-            .debug_selector(|| "telnet-encoding".into())
+            .id(if ssh {
+                "ssh-encoding"
+            } else {
+                "telnet-encoding"
+            })
+            .debug_selector(move || {
+                if ssh {
+                    "UTF-8".into()
+                } else {
+                    "telnet-encoding".into()
+                }
+            })
             .relative()
             .w_full()
             .h(px(36.))
@@ -162,11 +197,11 @@ impl EncodingPicker {
                 .child(self.value.clone())
                 .focusable()
                 .tab_stop(true)
-                .on_click(cx.listener(|page, _, w, cx| page.open_encoding(w, cx)))
-                .on_key_down(cx.listener(|page, event: &KeyDownEvent, w, cx| {
+                .on_click(cx.listener(move |page, _, w, cx| page.open_encoding(ssh, w, cx)))
+                .on_key_down(cx.listener(move |page, event: &KeyDownEvent, w, cx| {
                     if matches!(event.keystroke.key.as_str(), "enter" | "space" | "down") {
                         cx.stop_propagation();
-                        page.open_encoding(w, cx);
+                        page.open_encoding(ssh, w, cx);
                     }
                 }));
         }
@@ -201,7 +236,7 @@ impl EncodingPicker {
                         cx.listener(move |page, _, w, cx| {
                             w.prevent_default();
                             cx.stop_propagation();
-                            page.select_encoding(name, w, cx);
+                            page.select_encoding(ssh, name, w, cx);
                         }),
                     )
             }));
@@ -210,10 +245,10 @@ impl EncodingPicker {
             .when(self.value != DEFAULT, |s| {
                 s.child(action("clear-encoding", "×").on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(|page, _, w, cx| {
+                    cx.listener(move |page, _, w, cx| {
                         w.prevent_default();
                         cx.stop_propagation();
-                        page.select_encoding(DEFAULT, w, cx);
+                        page.select_encoding(ssh, DEFAULT, w, cx);
                     }),
                 ))
             })
@@ -227,11 +262,12 @@ impl EncodingPicker {
                         .child(deferred(menu).with_priority(1)),
                 )
             })
-            .capture_key_down(cx.listener(|page, event: &KeyDownEvent, w, cx| {
+            .capture_key_down(cx.listener(move |page, event: &KeyDownEvent, w, cx| {
                 let Some(editor) = &mut page.editor else {
                     return;
                 };
-                let picker = &mut editor.telnet.encoding;
+                let focus = editor.focus.clone();
+                let picker = editor.encoding(ssh);
                 let options = picker.choices(cx);
                 match event.keystroke.key.as_str() {
                     "up" => picker.highlighted = picker.highlighted.saturating_sub(1),
@@ -241,11 +277,11 @@ impl EncodingPicker {
                     }
                     "escape" => {
                         picker.open = false;
-                        editor.focus.focus(w);
+                        focus.focus(w);
                     }
                     "enter" => {
                         if let Some(&name) = options.get(picker.highlighted) {
-                            page.select_encoding(name, w, cx);
+                            page.select_encoding(ssh, name, w, cx);
                             cx.stop_propagation();
                             return;
                         }
@@ -259,12 +295,22 @@ impl EncodingPicker {
     }
 }
 
+impl super::Editor {
+    fn encoding(&mut self, ssh: bool) -> &mut EncodingPicker {
+        if ssh {
+            &mut self.ssh_encoding
+        } else {
+            &mut self.telnet.encoding
+        }
+    }
+}
+
 impl HostsPage {
-    fn open_encoding(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    fn open_encoding(&mut self, ssh: bool, w: &mut Window, cx: &mut Context<Self>) {
         let Some(editor) = &mut self.editor else {
             return;
         };
-        let picker = &mut editor.telnet.encoding;
+        let picker = editor.encoding(ssh);
         picker.open = true;
         let custom = picker.value != DEFAULT;
         picker.query.update(cx, |input, cx| {
@@ -293,12 +339,20 @@ impl HostsPage {
         cx.notify();
     }
 
-    fn select_encoding(&mut self, name: &str, w: &mut Window, cx: &mut Context<Self>) {
+    fn select_encoding(&mut self, ssh: bool, name: &str, w: &mut Window, cx: &mut Context<Self>) {
+        if let Err(e) = terust_session::codec::Charset::new(name) {
+            return self.report_error(e.to_string(), cx);
+        }
         let Some(editor) = &mut self.editor else {
             return;
         };
-        editor.telnet.encoding.value = name.into();
-        editor.telnet.encoding.open = false;
+        let picker = editor.encoding(ssh);
+        picker.value = name.into();
+        picker.open = false;
+        if ssh {
+            editor.options.encoding = (name != DEFAULT).then(|| name.to_string());
+            editor.options_changed = true;
+        }
         editor.focus.focus(w);
         if editor.id.is_some() && !editor.address_missing(cx) {
             self.error = self.persist(cx).err().map(|e| e.to_string());

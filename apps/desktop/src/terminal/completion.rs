@@ -8,7 +8,7 @@ impl Terminal {
             || !self.focus.is_focused(w)
             || !self.marked.is_empty()
             || !preferences::get(cx).autocomplete
-            || matches!(self.kind, SessionKind::Serial)
+            || matches!(self.kind, SessionKind::Serial | SessionKind::Telnet)
         {
             return None;
         }

@@ -168,6 +168,41 @@ impl Vault {
         Ok(())
     }
 
+    pub fn host_link(&self, id: terust_model::HostId) -> Result<String> {
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT OR IGNORE INTO sync_ids(kind,local,uid)
+            SELECT 'host',id,'host:'||lower(hex(randomblob(16))) FROM hosts WHERE id=?",
+            [id.0],
+        )?;
+        let uid: String = tx.query_row(
+            "SELECT uid FROM sync_ids WHERE kind='host' AND local=?",
+            [id.0],
+            |r| r.get(0),
+        )?;
+        tx.commit()?;
+        let token = uid
+            .strip_prefix("host:")
+            .context("Invalid host identifier")?;
+        ensure!(
+            token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit()),
+            "Invalid host identifier"
+        );
+        Ok(format!("terust://host/{token}"))
+    }
+
+    pub fn resolve_host_link(&self, link: &str) -> Result<terust_model::HostId> {
+        let token = link
+            .strip_prefix("terust://host/")
+            .filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .context("Invalid Terust host link.")?;
+        let db = self.db()?;
+        let id = local(&db, &format!("host:{token}"), "host")?
+            .context("This host is unavailable in this vault.")?;
+        Ok(terust_model::HostId(id))
+    }
+
     pub fn snapshot(&self, credentials: bool) -> Result<Snapshot> {
         self.snapshot_with_revision(credentials)
             .map(|(records, _)| records)

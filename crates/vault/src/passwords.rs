@@ -153,6 +153,30 @@ fn missing_key_reference_never_rekeys_existing_ciphertext() -> Result<()> {
 }
 
 impl Vault {
+    pub fn telnet_login(
+        &self,
+        id: HostId,
+        revision: i64,
+    ) -> Result<(terust_model::Host, Option<Zeroizing<String>>)> {
+        let mut db = self.db()?;
+        let tx = db.transaction()?;
+        Self::check_revision(&tx, id, revision)?;
+        let host = Self::query_hosts(&tx, Some(id))?
+            .pop()
+            .ok_or_else(|| anyhow!("Host no longer exists."))?;
+        ensure!(
+            host.profile.telnet.is_some(),
+            "Telnet is not configured for this host."
+        );
+        let password = self.read_password(
+            &tx,
+            id,
+            "SELECT sealed FROM host_telnet WHERE host_id=? AND sealed IS NOT NULL",
+        )?;
+        tx.commit()?;
+        Ok((host, password))
+    }
+
     pub fn password(&self, id: HostId) -> Result<Option<Zeroizing<String>>> {
         self.ssh_password(&*self.db()?, id)
     }

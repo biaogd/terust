@@ -66,6 +66,9 @@ impl Terminal {
         let kind = self.kind.label();
         let mut detail = vec![kind.to_ascii_lowercase()];
         let scope = match self.kind {
+            // A Telnet server can echo the login password before the terminal
+            // has any reliable indication that input is private.
+            SessionKind::Telnet => return,
             SessionKind::Local => {
                 if let Some(shell) = std::env::var_os("SHELL")
                     && let Some(name) = std::path::Path::new(&shell).file_name()

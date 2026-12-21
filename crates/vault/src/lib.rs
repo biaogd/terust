@@ -353,12 +353,33 @@ impl Vault {
     }
 
     pub fn duplicate_hosts(&self, ids: &[HostId]) -> Result<Vec<HostId>> {
+        self.copy_hosts(ids, None)
+    }
+
+    /// Duplicate preserves each source group. Copy to Personal supplies the
+    /// destination group explicitly (empty for the root of the vault).
+    pub fn copy_hosts(&self, ids: &[HostId], destination: Option<&str>) -> Result<Vec<HostId>> {
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(group) = destination.filter(|g| !g.is_empty()) {
+            ensure!(
+                tx.prepare("SELECT 1 FROM host_groups WHERE name=?")?
+                    .exists([group])?,
+                "This group no longer exists."
+            );
+        }
         let copies = ids
             .iter()
             .map(|&id| self.copy_host(&tx, id))
             .collect::<Result<Vec<_>>>()?;
+        if let Some(group) = destination {
+            for id in &copies {
+                tx.execute(
+                    "UPDATE hosts SET group_name=? WHERE id=?",
+                    params![group, id.0],
+                )?;
+            }
+        }
         tx.commit()?;
         Ok(copies)
     }

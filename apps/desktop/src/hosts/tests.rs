@@ -1802,6 +1802,68 @@ fn protocol_theme_actions_change_only_the_open_gallery_target(cx: &mut TestAppCo
 }
 
 #[gpui::test]
+fn p1_ssh_encoding_and_host_link(cx: &mut TestAppContext) {
+    let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();
+    let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    cx.update(gpui_component::init);
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let page = cx.new(|cx| HostsPage::new(vault.clone(), vec![], vec![], w, cx));
+        let opened = opened.clone();
+        cx.subscribe(&page, move |_, _, action, _| {
+            if let OpenSession::Ssh(_, _, Some(id)) = action {
+                opened.borrow_mut().push(id.0);
+            }
+        })
+        .detach();
+        Root::new(page, w, cx)
+    });
+    w.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(2200.)));
+    click(w, "new");
+    w.simulate_input("p1.invalid");
+    click(w, "add-telnet");
+    click(w, "UTF-8");
+    w.simulate_input("gb");
+    w.run_until_parked();
+    click(w, "encoding-GBK");
+    click(w, "close-editor");
+    let saved = || {
+        vault
+            .login(terust_model::HostId(1))
+            .unwrap()
+            .credentials
+            .options
+            .encoding
+    };
+    assert_eq!(saved().as_deref(), Some("GBK"));
+    assert_eq!(
+        vault.hosts().unwrap()[0]
+            .profile
+            .telnet
+            .as_ref()
+            .unwrap()
+            .encoding,
+        "UTF-8"
+    );
+    click(w, "host-1");
+    w.simulate_keystrokes("e");
+    w.run_until_parked();
+    click(w, "UTF-8");
+    click(w, "clear-encoding");
+    click(w, "close-editor");
+    assert_eq!(saved(), None);
+    right_click(w, "host-1");
+    click(w, "host-menu-Copy Link");
+    let link = w.update(|_, cx| cx.read_from_clipboard().unwrap().text().unwrap());
+    assert!(link.starts_with("terust://host/"));
+    assert!(opened.borrow().is_empty());
+    click(w, "search");
+    w.simulate_input(&link);
+    w.run_until_parked();
+    click(w, "quick-connect");
+    assert_eq!(*opened.borrow(), [1]);
+}
+
+#[gpui::test]
 fn telnet_encoding_filters_and_restores_its_collapsed_row(cx: &mut TestAppContext) {
     let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();
     cx.update(gpui_component::init);

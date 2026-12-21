@@ -38,6 +38,7 @@ pub(crate) enum SessionKind {
     Local,
     Serial,
     Ssh,
+    Telnet,
 }
 impl SessionKind {
     fn label(self) -> &'static str {
@@ -45,6 +46,7 @@ impl SessionKind {
             Self::Local => "Local",
             Self::Serial => "Serial",
             Self::Ssh => "SSH",
+            Self::Telnet => "Telnet",
         }
     }
 }
@@ -381,7 +383,9 @@ impl Terminal {
                 self.was_active = true;
                 cx.emit(SessionAction::Connected);
                 self.record_log(
-                    if matches!(self.kind, SessionKind::Serial) {
+                    if matches!(self.kind, SessionKind::Telnet) {
+                        "Telnet session opened"
+                    } else if matches!(self.kind, SessionKind::Serial) {
                         "Serial connection opened"
                     } else {
                         "SSH session opened"
@@ -413,7 +417,9 @@ impl Terminal {
                 if self.focus.contains_focused(window, cx) {
                     self.focus.focus(window);
                 }
-                let retry = interrupted && preferences::get(cx).reconnect;
+                let retry = interrupted
+                    && matches!(self.kind, SessionKind::Ssh)
+                    && preferences::get(cx).reconnect;
                 self.network.finished(retry, cx);
                 match self.kind {
                     SessionKind::Local => cx.emit(SessionAction::Close),
@@ -426,7 +432,7 @@ impl Terminal {
                     SessionKind::Ssh if retry && self.network.ready() => {
                         cx.emit(SessionAction::Restart { automatic: true });
                     }
-                    SessionKind::Ssh => cx.emit(SessionAction::Ended),
+                    SessionKind::Ssh | SessionKind::Telnet => cx.emit(SessionAction::Ended),
                 }
             }
             Event::JumpHost(host) => self.jump_host = host,
@@ -502,11 +508,13 @@ impl Terminal {
         match &self.state {
             State::Active => match self.kind {
                 SessionKind::Local => "Local shell",
-                SessionKind::Ssh | SessionKind::Serial => "Connected",
+                SessionKind::Ssh | SessionKind::Telnet | SessionKind::Serial => "Connected",
             }
             .into(),
             State::Connecting => "Connecting…".into(),
-            State::Closed(ExitReason::Disconnected) => "SSH session closed".into(),
+            State::Closed(ExitReason::Disconnected) => {
+                format!("{} session closed", self.kind.label())
+            }
             State::Closed(ExitReason::TimedOut) => {
                 "SSH connection timed out. The server stopped responding.".into()
             }
@@ -517,6 +525,7 @@ impl Terminal {
                     SessionKind::Local => "Shell",
                     SessionKind::Serial => "Serial connection",
                     SessionKind::Ssh => "SSH session",
+                    SessionKind::Telnet => "Telnet session",
                 }
             ),
         }
@@ -640,7 +649,7 @@ impl Terminal {
     }
 
     pub(crate) fn can_restart(&self) -> bool {
-        matches!(self.kind, SessionKind::Ssh)
+        matches!(self.kind, SessionKind::Ssh | SessionKind::Telnet)
             && matches!(self.state, State::Closed(_))
             && self.network.ready()
     }
@@ -655,7 +664,7 @@ impl Terminal {
         if self.file_destination.is_some() {
             return true;
         }
-        if !matches!(self.kind, SessionKind::Ssh) {
+        if !matches!(self.kind, SessionKind::Ssh | SessionKind::Telnet) {
             return false;
         }
         self.prompt.is_some() || (!matches!(self.state, State::Active) && !self.was_active)

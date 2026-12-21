@@ -251,6 +251,7 @@ impl SshProxy {
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SshOptions {
+    pub encoding: Option<String>,
     pub proxy: Option<SshProxy>,
     pub environment: Vec<(String, String)>,
     // Snapshot the explicitly chosen content so a sync cannot change what runs.

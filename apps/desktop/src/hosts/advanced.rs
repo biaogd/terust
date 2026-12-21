@@ -62,6 +62,10 @@ impl Editor {
             panel.child(self.forwarding_menu(cx))
         });
         let panel = self.ssh_fields(panel, page, cx);
+        let panel = panel.when(
+            self.advanced_expanded || self.options.encoding.is_some(),
+            |p| p.child(self.ssh_encoding.render(cx)),
+        );
         if !self.advanced_expanded {
             return panel
                 .when(self.ssh_theme.is_some(), |p| {
@@ -83,27 +87,22 @@ impl Editor {
                         })),
                 );
         }
-        let mut panel = panel;
-        for (label, icon_name, value) in [
-            ("UTF-8", "encoding", None),
-            ("Mosh", "bolt", Some("Disabled")),
-        ] {
-            panel = panel.child(
-                row()
-                    .id(label)
-                    .debug_selector(move || label.into())
-                    .h(px(36.))
-                    .px_2()
-                    .gap_1()
-                    .rounded_lg()
-                    .border_1()
-                    .border_color(rgb(palette().edge))
-                    .text_color(rgb(palette().placeholder))
-                    .child(icon(icon_name, 14., palette().disabled))
-                    .child(label)
-                    .when_some(value, |s, value| s.child(div().flex_1()).child(value)),
-            );
-        }
+        let panel = panel.child(
+            row()
+                .id("Mosh")
+                .debug_selector(|| "Mosh".into())
+                .h(px(36.))
+                .px_2()
+                .gap_1()
+                .rounded_lg()
+                .border_1()
+                .border_color(rgb(palette().edge))
+                .text_color(rgb(palette().placeholder))
+                .child(icon("bolt", 14., palette().disabled))
+                .child("Mosh")
+                .child(div().flex_1())
+                .child("Disabled"),
+        );
         panel.child(self.theme_row(ThemeProtocol::Ssh, cx))
     }
 }

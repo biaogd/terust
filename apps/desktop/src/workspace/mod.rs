@@ -1,4 +1,5 @@
 mod appearance;
+mod host_launch;
 mod launcher;
 mod settings;
 pub(crate) use settings::refresh_shortcuts;
@@ -229,6 +230,17 @@ impl Workspace {
             }
         })
         .detach();
+        cx.subscribe_in(
+            &hosts,
+            w,
+            |ws, _, request: &crate::hosts::HostLaunch, w, cx| {
+                if let Err(e) = ws.launch_hosts(request, w, cx) {
+                    ws.hosts
+                        .update(cx, |h, cx| h.report_error(e.to_string(), cx));
+                }
+            },
+        )
+        .detach();
         cx.subscribe(&hosts, |this, _, request: &crate::hosts::OpenMcp, cx| {
             let host = request.0;
             let workspace = cx.entity();
@@ -319,7 +331,7 @@ impl Workspace {
         .detach();
     }
 
-    fn open(&mut self, request: &OpenSession, w: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn open(&mut self, request: &OpenSession, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(tab) = self.start_session(request, w, cx) {
             self.open_tab(tab, w, cx);
         }
@@ -337,6 +349,7 @@ impl Workspace {
                     .ssh
                     .for_login(credentials.keys.clone())
                     .proxy(credentials.options.proxy.clone())
+                    .terminal_encoding(credentials.options.encoding.clone())
                     .interactive_options(
                         credentials.options.environment.clone(),
                         profile.agent_forwarding,
@@ -611,8 +624,21 @@ impl Workspace {
         if let Some(terminal) = &view {
             terminal.read(cx).take_focus(window, cx);
         } else {
-            self.hosts
-                .update(cx, |page, cx| page.focus_navigation(window, cx));
+            let targets = self
+                .tabs
+                .iter()
+                .filter_map(|(label, t)| {
+                    let id = t.entity_id();
+                    self.splits
+                        .get(&id)
+                        .filter(|s| s.companion.is_none())
+                        .map(|_| (id, label.clone()))
+                })
+                .collect();
+            self.hosts.update(cx, |page, cx| {
+                page.workspace_targets = targets;
+                page.focus_navigation(window, cx);
+            });
         }
         self.active = view;
         if self.active.is_none() {

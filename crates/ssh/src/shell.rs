@@ -1,11 +1,13 @@
 use anyhow::{Context, Result, bail};
 use russh::{Channel, ChannelMsg, client};
 use std::path::PathBuf;
+use terust_session::codec::{Charset, Decoder};
 use terust_session::{Backend, Command, Event, ExitReason, INITIAL_SIZE};
 use tokio::sync::watch;
 
 #[derive(Clone, Default)]
 pub(super) struct Options {
+    pub encoding: Option<String>,
     pub environment: Vec<(String, String)>,
     pub agent_forwarding: bool,
 }
@@ -19,6 +21,7 @@ pub(super) async fn run(
 ) -> Result<ExitReason> {
     let (reader, writer) = channel.split();
     let exchange = async {
+        let encoding = Charset::new(options.encoding.as_deref().unwrap_or("UTF-8"))?;
         let path = if options.agent_forwarding {
             let path = std::env::var_os("SSH_AUTH_SOCK")
                 .filter(|s| !s.is_empty())
@@ -51,8 +54,8 @@ pub(super) async fn run(
         // A paste may wait for the SSH send window. Continue draining output in
         // parallel so an echoing program can make progress on both windows.
         tokio::select! {
-            result = read_output(reader, backend, path, agent) => result,
-            result = write_input(&writer, backend) => result.map(|()| ExitReason::Disconnected),
+            result = read_output(reader, backend, path, agent,encoding.decoder()) => result,
+            result = write_input(&writer, backend,&encoding) => result.map(|()| ExitReason::Disconnected),
         }
     };
     let result = tokio::select! {
@@ -70,6 +73,7 @@ async fn read_output(
     backend: &Backend,
     mut path: Option<PathBuf>,
     agent: &watch::Sender<Option<PathBuf>>,
+    mut decoder: Decoder,
 ) -> Result<ExitReason> {
     let expected = if path.is_some() { 3 } else { 2 };
     let mut accepted = 0;
@@ -90,12 +94,19 @@ async fn read_output(
             }
             ChannelMsg::Failure => bail!("The server refused the PTY or interactive shell."),
             ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
-                backend.events.send(Event::Data(data.to_vec())).await?;
+                let output = decoder.decode(&data, false)?;
+                if !output.is_empty() {
+                    backend.events.send(Event::Data(output)).await?;
+                }
             }
             ChannelMsg::ExitStatus { exit_status } => exit = ExitReason::Exited(exit_status),
             ChannelMsg::Close => break,
             _ => {}
         }
+    }
+    let tail = decoder.decode(&[], true)?;
+    if !tail.is_empty() {
+        backend.events.send(Event::Data(tail)).await?;
     }
     Ok(exit)
 }
@@ -103,10 +114,11 @@ async fn read_output(
 async fn write_input(
     writer: &russh::ChannelWriteHalf<client::Msg>,
     backend: &Backend,
+    encoding: &Charset,
 ) -> Result<()> {
     while let Ok(command) = backend.commands.recv().await {
         match command {
-            Command::Write(bytes) => writer.data_bytes(bytes).await?,
+            Command::Write(bytes) => writer.data_bytes(encoding.encode(bytes)?).await?,
             Command::Resize { columns, rows } => {
                 writer
                     .window_change(columns.into(), rows.into(), 0, 0)

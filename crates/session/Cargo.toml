@@ -7,5 +7,10 @@ license.workspace = true
 
 [dependencies]
 async-channel.workspace = true
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["sync", "net", "rt", "time", "io-util", "macros"] }
+anyhow.workspace = true
+encoding_rs = "0.8"
 zeroize.workspace = true
+
+[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+libc = "0.2"

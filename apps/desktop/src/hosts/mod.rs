@@ -50,6 +50,17 @@ pub(crate) enum OpenSession {
     ),
 }
 impl EventEmitter<OpenSession> for HostsPage {}
+#[derive(Clone, Copy)]
+pub(crate) enum Destination {
+    Window,
+    Workspace(Option<EntityId>),
+    Telnet,
+}
+pub(crate) struct HostLaunch {
+    pub hosts: Vec<(HostId, i64)>,
+    pub destination: Destination,
+}
+impl EventEmitter<HostLaunch> for HostsPage {}
 pub(crate) struct OpenFiles(pub(crate) HostId);
 pub(crate) struct OpenMcp(pub(crate) HostId);
 impl EventEmitter<OpenMcp> for HostsPage {}
@@ -65,6 +76,7 @@ pub(crate) struct HostCatalog {
 }
 
 pub(crate) struct HostsPage {
+    pub(crate) workspace_targets: Vec<(EntityId, String)>,
     vault: Vault,
     hosts: Vec<Host>,
     groups: Vec<HostGroup>,
@@ -171,6 +183,7 @@ impl HostsPage {
             Err(error) => (Vec::new(), Some(error.to_string())),
         };
         Self {
+            workspace_targets: Vec::new(),
             vault,
             hosts,
             groups,
@@ -453,6 +466,20 @@ impl HostsPage {
     ) -> anyhow::Result<()> {
         self.vault.save_prompted_password(id, target, password)
     }
+    pub(crate) fn review_link(&mut self, link: &str, w: &mut Window, cx: &mut Context<Self>) {
+        match self.vault.resolve_host_link(link) {
+            Ok(id) => {
+                if let Some(host) = self.hosts.iter().find(|h| h.id == id).cloned() {
+                    self.select(Some(id));
+                    self.edit(Some(&host), w, cx);
+                } else {
+                    self.report_error("This host is no longer available.".into(), cx);
+                }
+            }
+            Err(e) => self.report_error(e.to_string(), cx),
+        }
+    }
+
     fn quick_connect(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.editor.is_some() {
             self.close_editor(w, cx);
@@ -461,6 +488,17 @@ impl HostsPage {
             }
         }
         let query = self.search.read(cx).value().trim().to_owned();
+        if query.starts_with("terust:") {
+            match self
+                .vault
+                .resolve_host_link(&query)
+                .and_then(|id| self.saved_connection(id))
+            {
+                Ok(request) => self.open(request, cx),
+                Err(e) => self.report_error(e.to_string(), cx),
+            }
+            return;
+        }
         if query.is_empty() {
             return;
         }
@@ -520,16 +558,20 @@ impl HostsPage {
         self.error = Some(message);
         cx.notify();
     }
-    fn connect_selected(&mut self, cx: &mut Context<Self>) {
+    fn selected_hosts(&self, cx: &App) -> Vec<(HostId, i64)> {
         let query = self.search.read(cx).value().to_lowercase();
         let mut hosts: Vec<_> = self
             .visible_hosts(query.trim())
             .filter(|h| self.is_selected(h.id))
             .collect();
         self.sort.order(&mut hosts);
-        let requests = hosts
+        hosts.into_iter().map(|h| (h.id, h.revision)).collect()
+    }
+    fn connect_selected(&mut self, cx: &mut Context<Self>) {
+        let requests = self
+            .selected_hosts(cx)
             .into_iter()
-            .map(|h| self.saved_connection(h.id))
+            .map(|(id, _)| self.saved_connection(id))
             .collect::<anyhow::Result<Vec<_>>>();
         match requests {
             Ok(requests) => {
