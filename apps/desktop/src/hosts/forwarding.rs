@@ -358,6 +358,7 @@ impl ForwardingPage {
         let ssh = self
             .ssh
             .for_login(login.credentials.keys)
+            .proxy(login.credentials.options.proxy)
             .via(login.credentials.jumps);
         let (session, backend) = terust_session::channel();
         let login = cx.new(|cx| {

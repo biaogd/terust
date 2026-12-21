@@ -303,7 +303,7 @@ impl Workspace {
             view,
             w,
             move |ws, terminal, action: &SessionAction, _, cx| match action {
-                SessionAction::SavePassword(_) => (),
+                SessionAction::SavePassword(_) | SessionAction::UbuntuGreeting => (),
                 SessionAction::Connected => {
                     if let Some(script) = pending.take()
                         && let Err(e) =
@@ -336,6 +336,11 @@ impl Workspace {
                 let (session, probe) = self
                     .ssh
                     .for_login(credentials.keys.clone())
+                    .proxy(credentials.options.proxy.clone())
+                    .interactive_options(
+                        credentials.options.environment.clone(),
+                        profile.agent_forwarding,
+                    )
                     .via(credentials.jumps.clone())
                     .open_interactive(
                         profile.target.clone(),
@@ -378,7 +383,10 @@ impl Workspace {
             terminal.apply_settings(&settings, cx);
             terminal
         });
-        if let OpenSession::Ssh(profile, _, host_id) = request {
+        if let OpenSession::Ssh(profile, credentials, host_id) = request {
+            if let Some(startup) = &credentials.options.startup {
+                self.run_when_connected(&view, startup.script.clone(), w, cx);
+            }
             let tags = host_id
                 .map(|id| self.hosts.read(cx).log_tags(id))
                 .unwrap_or_default();
@@ -452,10 +460,13 @@ impl Workspace {
                 } else {
                     terminal.read(cx).edited_target()
                 };
-                let request = match host_id {
+                let mut request = match host_id {
                     Some(id) => self.reload_connection(*id, profile, edited_target, cx),
                     None => Ok(OpenSession::Ssh(profile.clone(), Default::default(), None)),
                 };
+                if *automatic && let Ok(OpenSession::Ssh(_, credentials, _)) = &mut request {
+                    credentials.options.startup = None;
+                }
                 let keep_password = !automatic
                     && matches!(
                         &request, Ok(OpenSession::Ssh(edited, credentials, _)) if credentials.password.is_none() && edited.target == profile.target && edited.host_chain == profile.host_chain

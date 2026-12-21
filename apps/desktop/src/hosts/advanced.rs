@@ -61,11 +61,9 @@ impl Editor {
         let panel = panel.when(self.advanced_expanded || self.agent_forwarding, |panel| {
             panel.child(self.forwarding_menu(cx))
         });
+        let panel = self.ssh_fields(panel, page, cx);
         if !self.advanced_expanded {
             return panel
-                .when(!self.host_chain.is_empty(), |p| {
-                    p.child(self.chain_field(page, cx))
-                })
                 .when(self.ssh_theme.is_some(), |p| {
                     p.child(self.theme_row(ThemeProtocol::Ssh, cx))
                 })
@@ -87,17 +85,9 @@ impl Editor {
         }
         let mut panel = panel;
         for (label, icon_name, value) in [
-            ("Startup snippet", "braces", None),
-            ("Host Chaining", "groups", None),
-            ("Proxy", "proxy", None),
-            ("Environment Variable", "terminal", None),
             ("UTF-8", "encoding", None),
             ("Mosh", "bolt", Some("Disabled")),
         ] {
-            if label == "Host Chaining" {
-                panel = panel.child(self.chain_field(page, cx));
-                continue;
-            }
             panel = panel.child(
                 row()
                     .id(label)

@@ -274,6 +274,7 @@ impl Session {
         self.verify(grant)?;
         let ssh = SshClient::new(tokio::runtime::Handle::current(), Arc::new(Pinned(pins)))
             .for_login(login.credentials.keys)
+            .proxy(login.credentials.options.proxy)
             .via(login.credentials.jumps);
         let (send, receive) = async_channel::bounded(2);
         let dial = ssh.connect(target, password, &send);

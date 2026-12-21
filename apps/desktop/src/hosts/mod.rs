@@ -14,6 +14,7 @@ mod known_hosts;
 mod layout;
 mod library;
 mod logs;
+mod options;
 mod quick_connect;
 mod style;
 mod tags;
@@ -44,7 +45,7 @@ pub(crate) enum OpenSession {
     Local,
     Ssh(
         Box<HostProfile>,
-        terust_vault::LoginCredentials,
+        Box<terust_vault::LoginCredentials>,
         Option<HostId>,
     ),
 }
@@ -289,11 +290,16 @@ impl HostsPage {
             }
             _ => None,
         };
+        let options = host
+            .map(|h| self.vault.ssh_options(h.id))
+            .transpose()?
+            .unwrap_or_default();
         if let Some(host) = host {
             self.vault.check_host_revision(host.id, host.revision)?;
         }
         let editor = Editor::new(
             editor::EditorSeed {
+                options,
                 host,
                 group: self.group.as_deref(),
                 password: &password,
@@ -317,6 +323,7 @@ impl HostsPage {
         let profile = editor.profile(cx)?;
         let inherits = editor.inherits_ssh_port(cx);
         if !editor.password_changed
+            && !editor.options_changed
             && !editor.telnet.password_changed
             && let Some(existing) = self.hosts.iter().find(|h| {
                 Some(h.id) == editor.id && h.revision == editor.revision && h.profile == profile
@@ -330,17 +337,21 @@ impl HostsPage {
         }
         let password = editor.password.read(cx).value();
         let telnet_password = editor.telnet.password.read(cx).value();
-        let saved = self.vault.save_reviewed_host(
+        let saved = self.vault.save_reviewed_edit(
             editor.id.map(|id| (id, editor.revision)),
             &profile,
-            inherits,
-            editor.password_changed.then_some(password.as_ref()),
-            editor
-                .telnet
-                .password_changed
-                .then_some(telnet_password.as_ref()),
-            editor.tags.changed.then_some(editor.tags.values.as_slice()),
+            terust_vault::HostEdits {
+                inherit_ssh_port: inherits,
+                options: editor.options_changed.then_some(&editor.options),
+                password: editor.password_changed.then_some(password.as_ref()),
+                telnet_password: editor
+                    .telnet
+                    .password_changed
+                    .then_some(telnet_password.as_ref()),
+                tags: editor.tags.changed.then_some(editor.tags.values.as_slice()),
+            },
         )?;
+        editor.options_changed = false;
         let id = saved.id;
         editor.revision = saved.revision;
         editor.password_changed = false;
@@ -509,6 +520,26 @@ impl HostsPage {
         self.error = Some(message);
         cx.notify();
     }
+    fn connect_selected(&mut self, cx: &mut Context<Self>) {
+        let query = self.search.read(cx).value().to_lowercase();
+        let mut hosts: Vec<_> = self
+            .visible_hosts(query.trim())
+            .filter(|h| self.is_selected(h.id))
+            .collect();
+        self.sort.order(&mut hosts);
+        let requests = hosts
+            .into_iter()
+            .map(|h| self.saved_connection(h.id))
+            .collect::<anyhow::Result<Vec<_>>>();
+        match requests {
+            Ok(requests) => {
+                for request in requests {
+                    self.open(request, cx);
+                }
+            }
+            Err(error) => self.report_error(error.to_string(), cx),
+        }
+    }
     fn connect_host(&mut self, host: Host, cx: &mut Context<Self>) {
         match self.saved_connection(host.id) {
             Ok(request) => {
@@ -522,7 +553,7 @@ impl HostsPage {
         let login = self.vault.login(id)?;
         Ok(OpenSession::Ssh(
             Box::new(login.host.profile),
-            login.credentials,
+            Box::new(login.credentials),
             Some(id),
         ))
     }

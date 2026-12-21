@@ -7473,6 +7473,7 @@ name = "terust-model"
 version = "0.2.2-beta.2"
 dependencies = [
  "anyhow",
+ "serde",
  "zeroize",
 ]
 
@@ -7522,6 +7523,7 @@ version = "0.2.2-beta.2"
 dependencies = [
  "anyhow",
  "async-channel 2.5.0",
+ "base64 0.23.1",
  "rand 0.10.4",
  "ring",
  "russh",
@@ -9646,6 +9648,7 @@ version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 dependencies = [
+ "serde",
  "zeroize_derive",
 ]
 

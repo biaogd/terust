@@ -89,6 +89,14 @@ Vault v27 在本机 `mcp_audit` 增加可空的 `exit_code` 和 `error`。新命
 
 Vault v28 新增仅限本机的 [mcp_runtime](../crates/vault/migrations/028_mcp_runtime.sql)。关闭 MCP 会递增服务代次。任务编号从 2⁴⁰ 开始，每次在事务中预留 1024 个，未用的编号随会话结束而废弃。编号不超过 2⁵³−1，耗尽时拒绝分配。在同一份持续使用的 Vault 中重启进程不会复用编号。还原备份可能回退计数，客户端始终应丢弃上一个会话的编号。会话、任务及计数均不参与同步。
 
+### Hosts 的 SSH 高级选项
+
+[本机设置](../crates/vault/src/ssh_options.rs)使用可选的 `host_ssh_options` 表。在旧 v32 上按需建表，保持 `user_version=32`。启动片段快照、环境变量和代理配置按主机 ID 分别加密，与主机编辑在同一事务中提交。复制时重新加密，删除时级联清理。三项内容不参与同步，旧版应用和其他设备不会使用这些代理设置。Agent Forwarding 沿用原有的主机开关和同步行为。
+
+[交互终端](../crates/ssh/src/shell.rs)在目标主机的 shell 请求前发送 SSH env 请求，具体允许哪些名称由服务器的 AcceptEnv 决定。仅在启用 Agent Forwarding 且服务器确认后，将该连接的 Agent 通道转给本机 SSH Agent。会话结束时关闭转发。跳板、SFTP、端口转发和 MCP 不申请 Agent 转发。桌面在终端收到 Connected 后发送一次已选片段，自动重连不重放。修改或删除片段库里的原件后，需在主机详情中重新选择或清除已保存的快照。
+
+[HTTP CONNECT 和 SOCKS5](../crates/ssh/src/proxy.rs)按每一跳的设置建立隧道。第一跳代理从本机连接，后续代理经前一跳的 direct-tcpip 连接。SSH 验证的始终是该跳主机的指纹。握手失败即停止。HTTP Basic 和 SOCKS5 用户名密码认证本身不加密，代理应位于可信网络。SFTP 自动恢复检查代理类型和端点。代理变化会撤销这台主机和经过它的 MCP 授权，首次验证须通过 Hosts。
+
 ### SSH 主机链
 
 Vault v31 的 [host_chain](../crates/vault/migrations/031_host_chaining.sql) 按目标主机和位置保存跳板 ID。旧主机没有关联行，继续直连。复制主机保留路径，删除仍被引用的跳板会回滚。同步使用主机的稳定 ID，在所有主机写入后恢复顺序。目标不能出现在自己的路径中，同一跳板不能重复添加。

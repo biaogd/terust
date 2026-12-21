@@ -166,6 +166,7 @@ mod tests {
 
 #[derive(Clone, Default)]
 pub struct LoginCredentials {
+    pub options: terust_model::SshOptions,
     pub jumps: Vec<SshLogin>,
     pub password: Option<Zeroizing<String>>,
     pub keys: Option<Arc<dyn PrivateKeys>>,
@@ -226,6 +227,7 @@ impl Vault {
         for &via in &login.host.profile.host_chain {
             let hop = self.read_single_login(db, via)?;
             login.credentials.jumps.push(SshLogin {
+                proxy: hop.credentials.options.proxy,
                 target: hop.host.profile.target,
                 password: hop.credentials.password,
                 keys: hop.credentials.keys,
@@ -240,6 +242,7 @@ impl Vault {
             .context("This host no longer exists.")?;
         host.profile.target.endpoint.port = groups::effective_ssh_port(db, id)?;
         let mut credentials = LoginCredentials {
+            options: self.read_options(db, id)?,
             jumps: Vec::new(),
             password: self.ssh_password(db, id)?,
             keys: None,

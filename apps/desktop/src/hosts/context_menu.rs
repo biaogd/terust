@@ -184,22 +184,19 @@ impl HostsPage {
         let view = PopupMenu::build(w, cx, move |menu, w, cx| {
             menu.min_w(WIDTH)
                 .max_w(WIDTH)
-                .item(item("Quick Connect", "↵", "terminal", Command::Connect).disabled(bulk))
+                .item(item("Quick Connect", "↵", "terminal", Command::Connect))
                 .submenu_with_icon(
                     Some(Icon::empty().path("terminal")),
                     "Connect",
                     w,
                     cx,
                     move |menu, _, _| {
-                        menu.item(
-                            submenu_item("with SSH", "", "terminal", Command::Connect)
-                                .disabled(bulk),
-                        )
-                        .item(
-                            submenu_item("with SFTP", "", "folder", Command::OpenFiles)
-                                .disabled(bulk),
-                        )
-                        .item(PopupMenuItem::new("in a new window").disabled(true))
+                        menu.item(submenu_item("with SSH", "", "terminal", Command::Connect))
+                            .item(
+                                submenu_item("with SFTP", "", "folder", Command::OpenFiles)
+                                    .disabled(bulk),
+                            )
+                            .item(PopupMenuItem::new("in a new window").disabled(true))
                     },
                 )
                 .item(entry("Add to Workspace", "›", "grid").disabled(true))
@@ -251,11 +248,11 @@ impl HostsPage {
         let page = cx.weak_entity();
         let mut navigated = false;
         let shortcuts = cx.intercept_keystrokes(move |event, w, cx| {
-            if bulk || !focus.is_focused(w) || event.keystroke.modifiers != Modifiers::default() {
+            if !focus.is_focused(w) || event.keystroke.modifiers != Modifiers::default() {
                 return;
             }
             let command = match event.keystroke.key.as_str() {
-                "e" => Command::Edit,
+                "e" if !bulk => Command::Edit,
                 "enter" if !navigated && w.mouse_position() == position => Command::Connect,
                 "up" | "down" | "left" | "right" => {
                     navigated = true;
@@ -289,6 +286,7 @@ impl HostsPage {
             return;
         };
         match command {
+            Command::Connect if self.is_selected(id) => self.connect_selected(cx),
             Command::Connect => self.connect_host(host, cx),
             Command::OpenFiles => cx.emit(OpenFiles(id)),
             Command::Edit => self.edit(Some(&host), w, cx),

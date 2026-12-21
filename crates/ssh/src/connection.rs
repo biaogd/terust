@@ -43,6 +43,7 @@ pub struct SshConnection {
 }
 
 struct Transport {
+    agent: watch::Sender<Option<std::path::PathBuf>>,
     // Keep the direct-tcpip channel's parent alive until its last consumer exits.
     _parent: Option<SshConnection>,
     peer: SocketAddr,
@@ -76,6 +77,7 @@ impl ShellProbe {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SshIdentity {
+    pub proxies: Vec<Option<(terust_model::ProxyKind, Endpoint)>>,
     pub jumps: Vec<(Endpoint, String, String)>,
     pub endpoint: Endpoint,
     pub username: String,
@@ -124,6 +126,7 @@ impl SshConnection {
         purpose: Purpose,
     ) -> Result<Self> {
         let SshLogin {
+            proxy,
             mut target,
             password,
             keys,
@@ -148,9 +151,17 @@ impl SshConnection {
             ..Default::default()
         };
         let limit = Duration::from_secs(15);
-        let endpoint = &target.endpoint;
+        if let Some(proxy) = &proxy {
+            proxy.validate()?;
+        }
+        let endpoint = proxy.as_ref().map_or(&target.endpoint, |p| &p.endpoint);
+        let mut proxies = parent
+            .as_ref()
+            .map(|p| p.identity().proxies.clone())
+            .unwrap_or_default();
+        proxies.push(proxy.as_ref().map(|p| (p.kind, p.endpoint.clone())));
         let mut jumps = Vec::new();
-        let (socket, peer, timed_out): (Box<dyn Stream>, _, _) = if let Some(via) = &parent {
+        let (mut socket, peer, timed_out): (Box<dyn Stream>, _, _) = if let Some(via) = &parent {
             let hop = via.identity();
             jumps.clone_from(&hop.jumps);
             jumps.push((
@@ -185,10 +196,21 @@ impl SshConnection {
             let peer = socket.peer_addr()?;
             (Box::new(socket), peer, Arc::new(AtomicBool::new(false)))
         };
+        if let Some(proxy) = proxy {
+            tokio::time::timeout(
+                limit,
+                super::proxy::tunnel(&mut socket, &proxy, &target.endpoint),
+            )
+            .await
+            .context("Proxy handshake timed out")?
+            .context("Cannot open SSH proxy tunnel")?;
+        }
         // Dropping the dial future also wakes the host-key check running in russh's task.
         let (_handshake, cancelled) = async_channel::bounded::<()>(1);
         let (transport_alive, closed) = watch::channel(());
+        let (agent, agent_rx) = watch::channel(None);
         let verifier = auth::Verifier::new(
+            agent_rx,
             target.endpoint.clone(),
             ssh.known_hosts.clone(),
             events.clone(),
@@ -210,6 +232,7 @@ impl SshConnection {
             .clone();
         Ok(Self {
             transport: Arc::new(Transport {
+                agent,
                 peer,
                 routes,
                 executor: ssh.executor.clone(),
@@ -218,6 +241,7 @@ impl SshConnection {
                 timed_out,
                 closed,
                 identity: SshIdentity {
+                    proxies,
                     jumps,
                     endpoint: target.endpoint,
                     username: target.username,
@@ -335,9 +359,12 @@ impl SshConnection {
     /// Open a separate shell channel on this connection without reauthenticating.
     pub fn open_shell(&self) -> Session {
         let (session, backend) = terust_session::channel();
-        self.transport
-            .executor
-            .spawn(self.clone().run_shell(backend, "xterm-256color", None));
+        self.transport.executor.spawn(self.clone().run_shell(
+            backend,
+            "xterm-256color",
+            None,
+            Default::default(),
+        ));
         session
     }
 
@@ -414,6 +441,7 @@ impl SshConnection {
         backend: Backend,
         term: &'static str,
         probe: Option<oneshot::Sender<ShellProbe>>,
+        options: shell::Options,
     ) {
         if backend.events.is_closed() {
             return;
@@ -445,7 +473,7 @@ impl SshConnection {
                 }
                 tokio::select! {
                     biased;
-                    result = shell::run(channel, &backend, term) => result,
+                    result = shell::run(channel, &backend, term, options, &self.transport.agent) => result,
                     Ok(()) = expired => Ok(ExitReason::TimedOut),
                 }
             }

@@ -1,9 +1,10 @@
 //! Saved connection profiles and the host-key trust contract shared by SSH and the vault.
 use anyhow::{Result, ensure};
+use serde::{Deserialize, Serialize};
 use std::{fmt, net::SocketAddr};
 use zeroize::Zeroizing;
 
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 pub struct Endpoint {
     pub address: String,
     pub port: u16,
@@ -212,9 +213,81 @@ pub trait PrivateKeys: Send + Sync {
     fn private_key(&self, id: KeyId) -> Result<Zeroizing<String>>;
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProxyKind {
+    Http,
+    Socks5,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SshProxy {
+    pub kind: ProxyKind,
+    pub endpoint: Endpoint,
+    pub username: String,
+    pub password: Zeroizing<String>,
+}
+
+impl SshProxy {
+    pub fn validate(&self) -> Result<()> {
+        validate_destination(&self.endpoint)?;
+        ensure!(
+            !self.username.is_empty() || self.password.is_empty(),
+            "Enter a proxy username."
+        );
+        match self.kind {
+            ProxyKind::Http => ensure!(
+                !self.username.contains(':'),
+                "HTTP usernames cannot contain a colon."
+            ),
+            ProxyKind::Socks5 => ensure!(
+                self.username.len() <= 255 && self.password.len() <= 255,
+                "SOCKS5 credentials must be at most 255 bytes each."
+            ),
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SshOptions {
+    pub proxy: Option<SshProxy>,
+    pub environment: Vec<(String, String)>,
+    // Snapshot the explicitly chosen content so a sync cannot change what runs.
+    pub startup: Option<StartupSnippet>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartupSnippet {
+    pub label: String,
+    pub script: String,
+}
+
+impl SshOptions {
+    pub fn validate(&self) -> Result<()> {
+        if let Some(proxy) = &self.proxy {
+            proxy.validate()?;
+        }
+        let mut names = std::collections::HashSet::new();
+        for (name, value) in &self.environment {
+            ensure!(
+                !name.is_empty()
+                    && name.bytes().enumerate().all(|(i, b)| b == b'_'
+                        || b.is_ascii_alphabetic()
+                        || (i > 0 && b.is_ascii_digit())),
+                "Enter a valid variable name."
+            );
+            ensure!(names.insert(name), "Duplicate variable name.");
+            ensure!(!value.contains('\0'), "Invalid variable value.");
+        }
+        Ok(())
+    }
+}
+
 /// A single SSH login resolved from a consistent Vault snapshot.
 #[derive(Clone)]
 pub struct SshLogin {
+    pub proxy: Option<SshProxy>,
     pub target: SshTarget,
     pub password: Option<Zeroizing<String>>,
     pub keys: Option<std::sync::Arc<dyn PrivateKeys>>,

@@ -953,6 +953,15 @@ mod auth_server;
 
 #[gpui::test]
 fn snippet_target_runs_after_interactive_host_verification(cx: &mut TestAppContext) {
+    verify_host_snippet(cx, false);
+}
+
+#[gpui::test]
+fn hosts_serial_and_startup_after_interactive_verification(cx: &mut TestAppContext) {
+    verify_host_snippet(cx, true);
+}
+
+fn verify_host_snippet(cx: &mut TestAppContext, startup: bool) {
     use auth_server::{AuthServer, PASSWORD, USER};
     use std::time::{Duration, Instant};
     use terust_model::{Authentication, Endpoint, HostProfile, SshTarget};
@@ -1017,12 +1026,30 @@ fn snippet_target_runs_after_interactive_host_verification(cx: &mut TestAppConte
             std::thread::sleep(Duration::from_millis(10));
         }
     };
-    click(w, "vault-snippets");
-    click(w, "snippet-1");
-    w.simulate_keystrokes("enter");
-    click(w, "snippet-target-1");
-    click(w, "remember-targets");
-    click(w, "accept-targets");
+    if startup {
+        click(w, "hosts-serial");
+        w.update(|_, cx| assert_eq!(owner.read(cx).tabs[0].0, "Serial"));
+        w.update(|w, cx| {
+            owner.update(cx, |ws, cx| {
+                let serial = ws.tabs[0].1.entity_id();
+                ws.close(serial, w, cx);
+            })
+        });
+        w.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(1650.)));
+        click(w, "host-1");
+        w.simulate_keystrokes("e");
+        click(w, "show-more");
+        click(w, "Startup snippet");
+        click(w, "startup-0");
+        click(w, "editor-connect");
+    } else {
+        click(w, "vault-snippets");
+        click(w, "snippet-1");
+        w.simulate_keystrokes("enter");
+        click(w, "snippet-target-1");
+        click(w, "remember-targets");
+        click(w, "accept-targets");
+    }
     assert!(vault.snippets().unwrap()[0].targets.is_empty());
     let active = w.update(|_, cx| {
         let ws = owner.read(cx);
@@ -1066,7 +1093,7 @@ fn snippet_target_runs_after_interactive_host_verification(cx: &mut TestAppConte
     assert_eq!(logs[0].info.host, "Isolated SSH");
     assert_eq!(logs[0].info.detail, format!("ssh, {USER}"));
     let transcript = vault.session_output(logs[0].id).unwrap().unwrap();
-    assert!(transcript.contains("echo snippet-probe"));
+    assert_eq!(transcript.matches("echo snippet-probe").count(), 1);
     assert!(!transcript.contains(PASSWORD));
     assert_eq!(vault.recent_connections().unwrap(), [(host, false)]);
     click(w, "new-tab");

@@ -100,6 +100,77 @@ fn task_metadata_is_local_and_previews_follow_transcript_lifetime() -> Result<()
 }
 
 #[test]
+fn local_ssh_options_are_sealed_and_proxy_edits_revoke_routes() -> Result<()> {
+    use terust_model::{ProxyKind, SshOptions, SshProxy};
+    let v = fixture()?;
+    let client = v.add_mcp_client("test")?;
+    let host = v.hosts()?.remove(0);
+    v.trust(&host.profile.target.endpoint, "pin")?;
+    let mut dest = host.profile.clone();
+    dest.host_chain.push(host.id);
+    let dest = v.save(None, &dest)?;
+    let policy = Policy {
+        access: Access::Ask,
+        ..Default::default()
+    };
+    v.grant_mcp(client.id, &v.mcp_targets()?, &policy)?;
+    assert_eq!(v.mcp_grants(client.id)?.len(), 2);
+    let mut options = SshOptions {
+        environment: vec![("LC_TEST".into(), "private-value".into())],
+        ..Default::default()
+    };
+    let save = |opts: &SshOptions| {
+        let current = v.login(host.id)?.host;
+        v.save_reviewed_edit(
+            Some((host.id, current.revision)),
+            &host.profile,
+            crate::HostEdits {
+                options: Some(opts),
+                ..Default::default()
+            },
+        )
+    };
+    save(&options)?;
+    assert_eq!(v.mcp_grants(client.id)?.len(), 2);
+    let mut reviewed = v.mcp_targets()?;
+    reviewed.retain(|(h, _)| h.id == dest);
+    options.proxy = Some(SshProxy {
+        kind: ProxyKind::Socks5,
+        endpoint: Endpoint {
+            address: "proxy.invalid".into(),
+            port: 1080,
+        },
+        username: "user".into(),
+        password: String::from("private-password").into(),
+    });
+    save(&options)?;
+    assert!(v.mcp_grants(client.id)?.is_empty());
+    assert!(v.grant_mcp(client.id, &reviewed, &policy).is_err());
+    assert!(v.login(dest)?.credentials.jumps[0].proxy == options.proxy);
+    let copy = v.duplicate_host(host.id)?;
+    assert!(v.ssh_options(copy)? == options);
+    let sealed: Vec<u8> = v.db()?.query_row(
+        "SELECT sealed FROM host_ssh_options WHERE host_id=?",
+        [host.id.0],
+        |r| r.get(0),
+    )?;
+    assert!(!String::from_utf8_lossy(&sealed).contains("private-"));
+    v.db()?.execute(
+        "UPDATE host_ssh_options SET sealed=? WHERE host_id=?",
+        params![sealed, copy.0],
+    )?;
+    assert!(v.login(copy).is_err());
+    v.remove_host(copy)?;
+    assert!(v.ssh_options(copy)? == SshOptions::default());
+    options
+        .environment
+        .push(("LC_TEST".into(), "second".into()));
+    assert!(save(&options).is_err());
+    assert_eq!(v.ssh_options(host.id)?.environment.len(), 1);
+    Ok(())
+}
+
+#[test]
 fn host_chaining_revokes_direct_access_without_authorizing_the_gateway() -> Result<()> {
     let v = fixture()?;
     let client = v.add_mcp_client("test")?;

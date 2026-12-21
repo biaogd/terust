@@ -1,14 +1,34 @@
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use russh::{Channel, ChannelMsg, client};
+use std::path::PathBuf;
 use terust_session::{Backend, Command, Event, ExitReason, INITIAL_SIZE};
+use tokio::sync::watch;
+
+#[derive(Clone, Default)]
+pub(super) struct Options {
+    pub environment: Vec<(String, String)>,
+    pub agent_forwarding: bool,
+}
 
 pub(super) async fn run(
     channel: Channel<client::Msg>,
     backend: &Backend,
     term: &str,
+    options: Options,
+    agent: &watch::Sender<Option<PathBuf>>,
 ) -> Result<ExitReason> {
     let (reader, writer) = channel.split();
     let exchange = async {
+        let path = if options.agent_forwarding {
+            let path = std::env::var_os("SSH_AUTH_SOCK")
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from);
+            #[cfg(windows)]
+            let path = path.or_else(|| Some(PathBuf::from(r"\\.\pipe\openssh-ssh-agent")));
+            Some(path.context("Agent forwarding requires SSH_AUTH_SOCK. Start an SSH agent or disable forwarding.")?)
+        } else {
+            None
+        };
         writer
             .request_pty(
                 true,
@@ -20,11 +40,18 @@ pub(super) async fn run(
                 &[],
             )
             .await?;
+        for (name, value) in options.environment {
+            // OpenSSH may silently ignore names outside AcceptEnv.
+            writer.set_env(false, name, value).await?;
+        }
+        if path.is_some() {
+            writer.agent_forward(true).await?;
+        }
         writer.request_shell(true).await?;
         // A paste may wait for the SSH send window. Continue draining output in
         // parallel so an echoing program can make progress on both windows.
         tokio::select! {
-            result = read_output(reader, backend) => result,
+            result = read_output(reader, backend, path, agent) => result,
             result = write_input(&writer, backend) => result.map(|()| ExitReason::Disconnected),
         }
     };
@@ -33,21 +60,33 @@ pub(super) async fn run(
         _ = backend.events.closed() => Ok(ExitReason::Disconnected),
         result = exchange => result,
     };
+    let _ = agent.send(None);
     let _ = writer.close().await;
     result
 }
 
-async fn read_output(mut reader: russh::ChannelReadHalf, backend: &Backend) -> Result<ExitReason> {
+async fn read_output(
+    mut reader: russh::ChannelReadHalf,
+    backend: &Backend,
+    mut path: Option<PathBuf>,
+    agent: &watch::Sender<Option<PathBuf>>,
+) -> Result<ExitReason> {
+    let expected = if path.is_some() { 3 } else { 2 };
     let mut accepted = 0;
     let mut exit = ExitReason::Disconnected;
     while let Some(message) = reader.wait().await {
         match message {
             ChannelMsg::Success => {
                 accepted += 1;
-                // Both the PTY and shell requests asked for acknowledgement.
-                if accepted == 2 {
+                if accepted == 2 && path.is_some() {
+                    agent.send(path.take())?;
+                }
+                if accepted == expected {
                     backend.events.send(Event::Connected).await?;
                 }
+            }
+            ChannelMsg::Failure if accepted == 1 && path.is_some() => {
+                bail!("The server refused SSH agent forwarding.")
             }
             ChannelMsg::Failure => bail!("The server refused the PTY or interactive shell."),
             ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {

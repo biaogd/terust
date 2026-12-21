@@ -1228,6 +1228,37 @@ fn mcp_v31_upgrade_keeps_direct_grants_and_never_infers_chain_access() -> Result
 }
 
 #[test]
+fn existing_v32_can_open_without_local_ssh_options() -> Result<()> {
+    let dir = tempdir()?;
+    let path = dir.path().join("v32.sqlite");
+    drop(Vault::open(&path)?);
+    Connection::open(&path)?.execute_batch(
+        "DROP TABLE host_ssh_options;
+         INSERT INTO hosts(id,label,address,port,username,group_name,key_path)
+         VALUES(7,'Old','legacy.test',2222,'qa','','');
+         INSERT INTO known_hosts VALUES('legacy.test',2222,'pin');
+         PRAGMA user_version=32;",
+    )?;
+    for _ in 0..2 {
+        let vault = Vault::open(&path)?;
+        let login = vault.login(HostId(7))?;
+        assert!(login.credentials.options == Default::default());
+        assert_eq!(
+            vault
+                .fingerprint(&login.host.profile.target.endpoint)?
+                .as_deref(),
+            Some("pin")
+        );
+        assert_eq!(
+            Connection::open(&path)?
+                .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))?,
+            32
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn host_chaining_upgrades_v30_without_changing_existing_hosts() -> Result<()> {
     let dir = tempdir()?;
     let path = dir.path().join("v30.sqlite");

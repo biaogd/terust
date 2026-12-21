@@ -53,7 +53,7 @@ pub enum Record {
         port: Option<u16>,
     },
     Tag,
-    Host(Profile),
+    Host(Box<Profile>),
     Key {
         label: String,
         private: Secret,
@@ -283,7 +283,7 @@ impl Vault {
             };
             out.insert(
                 r.get(0)?,
-                Record::Host(Profile {
+                Record::Host(Box::new(Profile {
                     label: r.get(1)?,
                     address: r.get(2)?,
                     port: r.get(3)?,
@@ -300,7 +300,7 @@ impl Vault {
                     password: secret(11)?,
                     telnet,
                     tags,
-                }),
+                })),
             );
         }
         if credentials {

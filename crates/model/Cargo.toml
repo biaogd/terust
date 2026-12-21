@@ -7,4 +7,5 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-zeroize.workspace = true
+zeroize = { workspace = true, features = ["serde"] }
+serde.workspace = true

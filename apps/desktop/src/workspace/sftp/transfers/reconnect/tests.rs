@@ -204,6 +204,7 @@ fn disconnected_transfer(cx: &mut TestAppContext, scenario: Scenario) {
         side,
         host,
         identity: SshIdentity {
+            proxies: vec![None],
             jumps: Vec::new(),
             endpoint: vault.login(host).unwrap().host.profile.target.endpoint,
             username: std::env::var("USER").unwrap(),

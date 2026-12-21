@@ -52,6 +52,15 @@ async fn connect(vault: &Vault, endpoint: &RemoteEndpoint) -> Result<Arc<SftpCon
     );
     let pin = TransferPin(vault.clone(), endpoint.identity.clone());
     let jumps = login.credentials.jumps;
+    let proxies = jumps
+        .iter()
+        .map(|j| j.proxy.as_ref())
+        .chain([login.credentials.options.proxy.as_ref()])
+        .map(|p| p.map(|p| (p.kind, p.endpoint.clone())));
+    ensure!(
+        proxies.eq(endpoint.identity.proxies.iter().cloned()),
+        "SSH proxy route changed"
+    );
     ensure!(
         jumps.len() == endpoint.identity.jumps.len(),
         "SSH route changed"
@@ -66,6 +75,7 @@ async fn connect(vault: &Vault, endpoint: &RemoteEndpoint) -> Result<Arc<SftpCon
     pin.fingerprint(&target.endpoint)?;
     let ssh = SshClient::new(tokio::runtime::Handle::current(), Arc::new(pin))
         .for_login(login.credentials.keys)
+        .proxy(login.credentials.options.proxy)
         .via(jumps);
     let (session, backend) = terust_session::channel();
     let connection = tokio::select! {

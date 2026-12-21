@@ -267,6 +267,110 @@ fn new_host_preview_autosaves_and_keeps_the_original_in_the_drawer(cx: &mut Test
 }
 
 #[gpui::test]
+fn bulk_ssh_uses_selection_in_display_order(cx: &mut TestAppContext) {
+    let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();
+    let opened = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    cx.update(gpui_component::init);
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let page = cx.new(|cx| HostsPage::new(vault.clone(), vec![], vec![], w, cx));
+        let opened = opened.clone();
+        cx.subscribe(&page, move |_, _, action, _| {
+            if let OpenSession::Ssh(_, _, Some(id)) = action {
+                opened.borrow_mut().push(id.0);
+            }
+        })
+        .detach();
+        Root::new(page, w, cx)
+    });
+    w.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(900.)));
+    for address in ["a.invalid", "b.invalid", "c.invalid"] {
+        click(w, "new");
+        w.simulate_input(address);
+        click(w, "close-editor");
+    }
+    click(w, "host-3");
+    w.simulate_keystrokes("shift-right enter");
+    assert_eq!(*opened.borrow(), [3, 2]);
+    right_click(w, "host-2");
+    click(w, "host-menu-Quick Connect");
+    assert_eq!(*opened.borrow(), [3, 2, 3, 2]);
+}
+
+#[gpui::test]
+fn ssh_host_options_save_cancel_reopen_and_clear(cx: &mut TestAppContext) {
+    use terust_model::{HostId, ProxyKind};
+    let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();
+    vault.save_snippet(None, "Welcome", "echo hello").unwrap();
+    cx.update(gpui_component::init);
+    let mut owner = None;
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let page = cx.new(|cx| HostsPage::new(vault.clone(), vec![], vec![], w, cx));
+        owner = Some(page.clone());
+        Root::new(page, w, cx)
+    });
+    let owner = owner.unwrap();
+    w.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(1650.)));
+    click(w, "new");
+    w.simulate_input("ssh.invalid");
+    w.run_until_parked();
+    click(w, "Startup snippet");
+    w.update(|w, cx| {
+        let editor = owner.read(cx).editor.as_ref().unwrap();
+        let Some(super::options::Draft::Startup(query, _)) = &editor.option_draft else {
+            panic!("missing startup selector")
+        };
+        assert!(query.focus_handle(cx).is_focused(w));
+    });
+    w.simulate_input("none");
+    w.run_until_parked();
+    assert!(w.debug_bounds("startup-empty").is_some());
+    w.simulate_keystrokes("escape");
+    w.run_until_parked();
+    click(w, "Startup snippet");
+    w.simulate_input("wel");
+    w.run_until_parked();
+    click(w, "startup-0");
+    click(w, "Proxy");
+    click(w, "option-save");
+    click(w, "proxy-host");
+    w.simulate_input("proxy.invalid");
+    w.run_until_parked();
+    click(w, "option-save");
+    click(w, "Environment Variable");
+    click(w, "add-variable");
+    click(w, "var-name-0");
+    w.simulate_input("LC_TEST");
+    click(w, "var-value-0");
+    w.simulate_input("value");
+    w.run_until_parked();
+    click(w, "option-save");
+    click(w, "close-editor");
+    let saved = || vault.login(HostId(1)).unwrap().credentials.options;
+    let options = saved();
+    assert_eq!(options.startup.as_ref().unwrap().script, "echo hello");
+    let proxy = options.proxy.as_ref().unwrap();
+    assert_eq!(proxy.kind, ProxyKind::Http);
+    assert_eq!(proxy.endpoint.to_string(), "proxy.invalid:3128");
+    assert_eq!(options.environment, [("LC_TEST".into(), "value".into())]);
+    click(w, "host-1");
+    w.simulate_keystrokes("e");
+    w.run_until_parked();
+    click(w, "Environment Variable");
+    click(w, "remove-var-0");
+    click(w, "option-back");
+    assert!(saved() == options);
+    click(w, "Environment Variable");
+    click(w, "remove-var-0");
+    click(w, "option-save");
+    click(w, "Proxy");
+    click(w, "proxy-clear");
+    click(w, "Startup snippet");
+    click(w, "startup-clear");
+    click(w, "close-editor");
+    assert!(saved() == Default::default());
+}
+
+#[gpui::test]
 fn bulk_duplicate_copies_the_selection_atomically(cx: &mut TestAppContext) {
     use terust_model::HostId;
     let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();

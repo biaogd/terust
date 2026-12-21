@@ -493,13 +493,18 @@ impl HostsPage {
                             })),
                     )
                     .child(
-                        row()
+                        action("hosts-serial", "")
                             .gap_2()
-                            .px_2()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(icon("serial", 16., palette().muted))
-                            .text_color(rgb(palette().muted))
-                            .child("Serial"),
+                            .child(icon("serial", 16., palette().ink))
+                            .child("Serial")
+                            .on_click(cx.listener(|s, _, w, cx| {
+                                if s.editor.is_some() {
+                                    s.close_editor(w, cx);
+                                }
+                                if s.editor.is_none() {
+                                    w.dispatch_action(Box::new(crate::menus::NewSerial), cx);
+                                }
+                            })),
                     )
                     .child(div().flex_1())
                     .child(self.layout_menu(cx))
@@ -694,10 +699,8 @@ impl HostsPage {
                     cx.stop_propagation();
                     return;
                 }
-                "enter" if current.is_some() && s.additional_selection.is_empty() => {
-                    if let Some(h) = s.hosts.iter().find(|h| Some(h.id) == s.selected).cloned() {
-                        s.connect_host(h, cx);
-                    }
+                "enter" if current.is_some() => {
+                    s.connect_selected(cx);
                     cx.stop_propagation();
                     return;
                 }

@@ -404,7 +404,7 @@ impl Workspace {
             );
             Ok(OpenSession::Ssh(
                 Box::new(login.host.profile),
-                login.credentials,
+                Box::new(login.credentials),
                 Some(id),
             ))
         });

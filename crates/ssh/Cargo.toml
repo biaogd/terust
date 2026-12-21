@@ -12,6 +12,7 @@ russh.workspace = true
 russh-sftp.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "rt", "net", "macros", "time", "sync"] }
 anyhow.workspace = true
+base64.workspace = true
 zeroize.workspace = true
 async-channel.workspace = true
 rand = "0.10"

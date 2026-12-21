@@ -77,6 +77,7 @@ pub async fn server_host_key(endpoint: &Endpoint) -> Result<HostKey> {
 }
 
 pub(super) struct Verifier {
+    agent: watch::Receiver<Option<PathBuf>>,
     pub(super) routes: crate::forwarding::RemoteRoutes,
     pub(super) fingerprint: Arc<OnceLock<String>>,
     endpoint: Endpoint,
@@ -89,6 +90,7 @@ pub(super) struct Verifier {
 
 impl Verifier {
     pub fn new(
+        agent: watch::Receiver<Option<PathBuf>>,
         endpoint: Endpoint,
         known_hosts: Arc<dyn KnownHosts>,
         events: Sender<Event>,
@@ -97,6 +99,7 @@ impl Verifier {
         transport_alive: watch::Sender<()>,
     ) -> Self {
         Self {
+            agent,
             routes: Default::default(),
             fingerprint: Arc::new(OnceLock::new()),
             endpoint,
@@ -111,6 +114,38 @@ impl Verifier {
 
 impl client::Handler for Verifier {
     type Error = anyhow::Error;
+
+    async fn server_channel_open_agent_forward(
+        &mut self,
+        channel: russh::Channel<client::Msg>,
+        reply: client::ChannelOpenHandle,
+        _: &mut client::Session,
+    ) -> Result<()> {
+        // Dropping the reply rejects unsolicited channels, including jumps
+        // and connections opened by MCP, SFTP and port forwarding.
+        let mut lifetime = self.agent.clone();
+        let Some(path) = lifetime.borrow_and_update().clone() else {
+            return Ok(());
+        };
+        tokio::spawn(async move {
+            let bridge = async move {
+                #[cfg(unix)]
+                let socket = tokio::net::UnixStream::connect(path).await;
+                #[cfg(windows)]
+                let socket = tokio::net::windows::named_pipe::ClientOptions::new().open(path);
+                let Ok(mut socket) = socket else { return };
+                reply.accept().await;
+                let mut stream = channel.into_stream();
+                let _ = tokio::io::copy_bidirectional(&mut socket, &mut stream).await;
+            };
+            tokio::select! {
+                biased;
+                _ = lifetime.changed() => (),
+                _ = bridge => (),
+            }
+        });
+        Ok(())
+    }
 
     async fn server_channel_open_forwarded_tcpip(
         &mut self,

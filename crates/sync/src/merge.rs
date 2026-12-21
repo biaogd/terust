@@ -235,7 +235,7 @@ pub fn merge(
             if let (Some(Record::Host(b)), Some(Record::Host(l)), Some(Record::Host(r))) = (b, l, r)
                 && let Some(host) = merge_host(b, l, r)
             {
-                result.insert(id.clone(), Record::Host(host));
+                result.insert(id.clone(), Record::Host(Box::new(host)));
                 continue;
             }
             match choice {

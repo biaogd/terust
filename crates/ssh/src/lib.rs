@@ -4,6 +4,7 @@ mod auth;
 mod connection;
 pub mod forwarding;
 mod keys;
+mod proxy;
 pub mod sftp;
 mod shell;
 mod transport;
@@ -17,7 +18,7 @@ pub use keys::{
     validate_private_key,
 };
 use std::sync::Arc;
-use terust_model::{KnownHosts, PrivateKeys, SshLogin, SshTarget};
+use terust_model::{KnownHosts, PrivateKeys, SshLogin, SshProxy, SshTarget};
 use terust_session::{Event, ExitReason, Session};
 use tokio::{runtime::Handle, sync::oneshot};
 use zeroize::Zeroizing;
@@ -34,6 +35,8 @@ pub struct SshClient {
     known_hosts: Arc<dyn KnownHosts>,
     private_keys: Option<Arc<dyn PrivateKeys>>,
     jumps: Vec<SshLogin>,
+    proxy: Option<SshProxy>,
+    shell: shell::Options,
 }
 
 impl SshClient {
@@ -43,6 +46,8 @@ impl SshClient {
             known_hosts,
             private_keys: None,
             jumps: Vec::new(),
+            proxy: None,
+            shell: Default::default(),
         }
     }
 
@@ -55,8 +60,27 @@ impl SshClient {
         Self {
             private_keys: keys,
             jumps: Vec::new(),
+            proxy: None,
+            shell: Default::default(),
             ..self.clone()
         }
+    }
+
+    pub fn proxy(mut self, proxy: Option<SshProxy>) -> Self {
+        self.proxy = proxy;
+        self
+    }
+
+    pub fn interactive_options(
+        mut self,
+        environment: Vec<(String, String)>,
+        agent_forwarding: bool,
+    ) -> Self {
+        self.shell = shell::Options {
+            environment,
+            agent_forwarding,
+        };
+        self
     }
 
     pub fn via(mut self, jumps: Vec<SshLogin>) -> Self {
@@ -99,14 +123,19 @@ impl SshClient {
     ) -> (Session, oneshot::Receiver<ShellProbe>) {
         let (session, backend) = terust_session::channel();
         let (probe, receiver) = oneshot::channel();
-        let client = self.clone();
+        let mut client = self.clone();
         self.executor.spawn(async move {
             let result = client
                 .dial(target, password, &backend.events, Purpose::Interactive)
                 .await;
+            let options = std::mem::take(&mut client.shell);
             drop(client);
             match result {
-                Ok(connection) => connection.run_shell(backend, term, Some(probe)).await,
+                Ok(connection) => {
+                    connection
+                        .run_shell(backend, term, Some(probe), options)
+                        .await
+                }
                 Err(error) => {
                     let exit = ExitReason::Failed(format!("{error:#}"));
                     let _ = backend.events.send(Event::Finished(exit)).await;
@@ -148,6 +177,7 @@ impl SshClient {
         purpose: Purpose,
     ) -> Result<SshConnection> {
         let login = SshLogin {
+            proxy: self.proxy.clone(),
             target,
             password,
             keys: self.private_keys.clone(),

@@ -219,7 +219,15 @@ fn matches_saved_route(db: &Connection, grant: i64, jumps: &[Jump]) -> Result<bo
     Ok(rows.next()?.is_none())
 }
 
-fn verification_candidate(db: &Connection, reviewed: &Host) -> Result<Option<String>> {
+fn verification_candidate(
+    vault: &Vault,
+    db: &Connection,
+    reviewed: &Host,
+) -> Result<Option<String>> {
+    ensure!(
+        vault.read_options(db, reviewed.id)?.proxy.is_none(),
+        "Connect through the proxy in Hosts to verify the SSH key."
+    );
     ensure!(
         reviewed.profile.host_chain.is_empty(),
         "Connect through the chain in Hosts to verify each SSH key."
@@ -457,7 +465,7 @@ impl Vault {
     pub fn mcp_verification_candidate(&self, host: &Host) -> Result<Option<String>> {
         let mut db = self.db()?;
         let tx = db.transaction()?;
-        verification_candidate(&tx, host)
+        verification_candidate(self, &tx, host)
     }
 
     /// First trust only, independent of any client's grants. Check the profile,
@@ -471,7 +479,7 @@ impl Vault {
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         ensure!(
-            verification_candidate(&tx, reviewed)?.as_deref() == synced,
+            verification_candidate(self, &tx, reviewed)?.as_deref() == synced,
             "Synced fingerprint changed. Verify the host again."
         );
         ensure!(

@@ -10,6 +10,7 @@ pub mod mcp;
 pub use logs::{LogInfo, SessionLog};
 mod passwords;
 mod snippets;
+mod ssh_options;
 pub mod sync;
 mod tags;
 mod terminal_settings;
@@ -33,11 +34,12 @@ pub struct Vault {
 }
 
 #[derive(Default)]
-struct HostEdits<'a> {
-    inherit_ssh_port: bool,
-    password: Option<&'a str>,
-    telnet_password: Option<&'a str>,
-    tags: Option<&'a [String]>,
+pub struct HostEdits<'a> {
+    pub inherit_ssh_port: bool,
+    pub password: Option<&'a str>,
+    pub telnet_password: Option<&'a str>,
+    pub tags: Option<&'a [String]>,
+    pub options: Option<&'a terust_model::SshOptions>,
 }
 
 fn copy_suffix(label: &str) -> (&str, u64) {
@@ -268,6 +270,13 @@ impl Vault {
             }
             tx.pragma_update(None, "user_version", 32)?;
         }
+        // Optional device-local settings, also available on existing v32 vaults.
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS host_ssh_options (
+            host_id INTEGER PRIMARY KEY REFERENCES hosts(id) ON DELETE CASCADE,
+            sealed BLOB NOT NULL
+        )",
+        )?;
         tx.commit()?;
         Ok(Self {
             connection: Arc::new(Mutex::new(db)),
@@ -348,13 +357,13 @@ impl Vault {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let copies = ids
             .iter()
-            .map(|&id| Self::copy_host(&tx, id))
+            .map(|&id| self.copy_host(&tx, id))
             .collect::<Result<Vec<_>>>()?;
         tx.commit()?;
         Ok(copies)
     }
 
-    fn copy_host(tx: &rusqlite::Transaction<'_>, id: HostId) -> Result<HostId> {
+    fn copy_host(&self, tx: &rusqlite::Transaction<'_>, id: HostId) -> Result<HostId> {
         let source: String =
             tx.query_row("SELECT label FROM hosts WHERE id=?", [id.0], |r| r.get(0))?;
         let (base, _) = copy_suffix(&source);
@@ -400,6 +409,7 @@ impl Vault {
              SELECT ?,port,username,sealed,encoding,theme FROM host_telnet WHERE host_id=?",
             params![copy.0, id.0],
         )?;
+        self.write_options(tx, copy, &self.read_options(tx, id)?)?;
         Ok(copy)
     }
 
@@ -609,6 +619,7 @@ impl Vault {
         let mut connection = self.db()?;
         let db = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let edits = HostEdits {
+            options: None,
             inherit_ssh_port,
             password,
             telnet_password,
@@ -630,22 +641,31 @@ impl Vault {
         telnet_password: Option<&str>,
         tags: Option<&[String]>,
     ) -> Result<Host> {
-        let mut db = self.db()?;
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some((id, revision)) = expected {
-            Self::check_revision(&tx, id, revision)?;
-        }
-        let id = self.store_host(
-            &tx,
-            expected.map(|(id, _)| id),
+        self.save_reviewed_edit(
+            expected,
             profile,
             HostEdits {
                 inherit_ssh_port,
                 password,
                 telnet_password,
                 tags,
+                options: None,
             },
-        )?;
+        )
+    }
+
+    pub fn save_reviewed_edit(
+        &self,
+        expected: Option<(HostId, i64)>,
+        profile: &HostProfile,
+        edits: HostEdits<'_>,
+    ) -> Result<Host> {
+        let mut db = self.db()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some((id, revision)) = expected {
+            Self::check_revision(&tx, id, revision)?;
+        }
+        let id = self.store_host(&tx, expected.map(|(id, _)| id), profile, edits)?;
         let host = Self::query_hosts(&tx, Some(id))?
             .pop()
             .ok_or_else(|| anyhow!("Host disappeared"))?;
@@ -661,6 +681,7 @@ impl Vault {
         edits: HostEdits<'_>,
     ) -> Result<HostId> {
         let HostEdits {
+            options,
             inherit_ssh_port,
             password,
             telnet_password,
@@ -713,6 +734,9 @@ impl Vault {
             HostId(db.last_insert_rowid())
         };
         Self::set_host_chain(db, id, &profile.host_chain)?;
+        if let Some(options) = options {
+            self.write_options(db, id, options)?;
+        }
         if let Some(password) = password {
             self.encryption.replace(db, id, password)?;
         }

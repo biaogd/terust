@@ -72,6 +72,9 @@ pub(super) struct Editor {
     pub(super) agent_forwarding: bool,
     pub(super) host_chain: Vec<HostId>,
     pub(super) chain: Option<super::chain::Draft>,
+    pub(super) options: terust_model::SshOptions,
+    pub(super) options_changed: bool,
+    pub(super) option_draft: Option<super::options::Draft>,
     pub(super) parent: Option<Box<Editor>>,
     pub(super) backspace: BackspaceMode,
     pub(super) forwarding_popup: Option<Entity<gpui_component::menu::PopupMenu>>,
@@ -163,6 +166,7 @@ pub(super) fn password_field(
 }
 
 pub(super) struct EditorSeed<'a> {
+    pub options: terust_model::SshOptions,
     pub host: Option<&'a Host>,
     pub group: Option<&'a str>,
     pub password: &'a str,
@@ -174,6 +178,7 @@ pub(super) struct EditorSeed<'a> {
 impl Editor {
     pub(super) fn new(seed: EditorSeed<'_>, w: &mut Window, cx: &mut Context<HostsPage>) -> Self {
         let EditorSeed {
+            options,
             host,
             group,
             password,
@@ -221,6 +226,9 @@ impl Editor {
                 .map(|h| h.profile.host_chain.clone())
                 .unwrap_or_default(),
             chain: None,
+            options,
+            options_changed: false,
+            option_draft: None,
             parent: None,
             backspace: host.map_or(BackspaceMode::Default, |h| h.profile.backspace),
             forwarding_popup: None,
@@ -506,6 +514,11 @@ impl Editor {
             .border_color(rgb(palette().line));
         if let Some(chain) = &self.chain {
             return drawer.child(chain.render(self, page, cx));
+        }
+        if let Some(draft) = &self.option_draft
+            && !draft.is_picker()
+        {
+            return drawer.tab_group().child(draft.render(self, w, cx));
         }
         if let Some((protocol, scroll)) = &self.gallery {
             return drawer.child(self.theme_gallery(*protocol, scroll, cx));

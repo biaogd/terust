@@ -490,7 +490,11 @@ impl FileBrowser {
         }
         self.error = None;
         self.transfers.dismiss_request();
-        let ssh = self.ssh.for_login(credentials.keys).via(credentials.jumps);
+        let ssh = self
+            .ssh
+            .for_login(credentials.keys)
+            .proxy(credentials.options.proxy)
+            .via(credentials.jumps);
         let password = credentials.password;
         let task = self.ssh.executor().spawn(async move {
             tokio::select! {

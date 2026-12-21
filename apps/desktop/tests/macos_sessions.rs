@@ -1551,6 +1551,119 @@ async fn remote_and_dynamic_forwards_relay_independently_and_stop() -> Result<()
 
 #[cfg(unix)]
 #[tokio::test]
+async fn ssh_proxy_environment_and_agent_roundtrip() -> Result<()> {
+    use terust_model::{ProxyKind, SshProxy};
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::{TcpListener, TcpStream, UnixListener},
+    };
+    // Set SSH_AUTH_SOCK only in a dedicated test process. Never contact the
+    // developer's ssh-agent or mutate the environment of concurrent tests.
+    if std::env::var_os("TERUST_TEST_AGENT_CHILD").is_none() {
+        let temp = tempdir()?;
+        let status = Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                "ssh_proxy_environment_and_agent_roundtrip",
+                "--nocapture",
+            ])
+            .env("TERUST_TEST_AGENT_CHILD", "1")
+            .env("SSH_AUTH_SOCK", temp.path().join("agent.sock"))
+            .status()?;
+        ensure!(status.success(), "isolated agent test failed");
+        return Ok(());
+    }
+    let agent = UnixListener::bind(std::env::var_os("SSH_AUTH_SOCK").unwrap())?;
+    let fake = tokio::spawn(async move {
+        let (mut sock, _) = agent.accept().await?;
+        let mut request = [0; 5];
+        sock.read_exact(&mut request).await?;
+        assert_eq!(request, [0, 0, 0, 1, 11]);
+        sock.write_all(&[0, 0, 0, 5, 12, 0, 0, 0, 0]).await?;
+        Ok::<_, anyhow::Error>(())
+    });
+    let dir = tempdir()?;
+    let user = std::env::var("USER")?;
+    let identity = dir.path().join("identity");
+    key(&identity, "")?;
+    let (_server, port) = start_openssh(
+        dir.path(),
+        &user,
+        "AcceptEnv LC_TERUST\nAllowAgentForwarding yes",
+    )
+    .await?;
+    let vault = Arc::new(Vault::open(Path::new(":memory:"))?);
+    let pin = terust_ssh::server_host_key(&Endpoint {
+        address: "127.0.0.1".into(),
+        port,
+    })
+    .await?;
+    let endpoint = Endpoint {
+        address: "private.invalid".into(),
+        port,
+    };
+    vault.trust(&endpoint, &pin.fingerprint)?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+    let proxy = SshProxy {
+        kind: ProxyKind::Http,
+        endpoint: Endpoint {
+            address: "127.0.0.1".into(),
+            port: listener.local_addr()?.port(),
+        },
+        username: "user".into(),
+        password: String::from("pass").into(),
+    };
+    let relay = tokio::spawn(async move {
+        let (mut client, _) = listener.accept().await?;
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            request.push(client.read_u8().await?);
+        }
+        let request = String::from_utf8(request)?;
+        assert!(request.starts_with(&format!("CONNECT private.invalid:{port} HTTP/1.1\r\n")));
+        assert!(request.contains("Proxy-Authorization: Basic dXNlcjpwYXNz\r\n"));
+        let mut ssh = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await?;
+        client.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await?;
+        tokio::io::copy_bidirectional(&mut client, &mut ssh).await?;
+        Ok::<_, anyhow::Error>(())
+    });
+    let target = SshTarget {
+        endpoint,
+        username: user,
+        auth: Authentication::PrivateKey {
+            path: identity.display().to_string(),
+        },
+    };
+    let session = SshClient::new(tokio::runtime::Handle::current(), vault)
+        .proxy(Some(proxy))
+        .interactive_options(vec![("LC_TERUST".into(), "literal-$(abc)".into())], true)
+        .open(target);
+    let mut output = Vec::new();
+    loop {
+        match next(&session).await? {
+            Event::Connected => session.send(SessionCommand::Write(
+                b"printf 'ENV=%s\\n' \"$LC_TERUST\"; /usr/bin/ssh-add -l; exit\r".to_vec(),
+            ))?,
+            Event::Data(data) => output.extend(data),
+            Event::Finished(reason) => {
+                let text = String::from_utf8_lossy(&output);
+                ensure!(
+                    text.contains("ENV=literal-$(abc)") && text.contains("no identities"),
+                    "unexpected {reason:?}: {text}"
+                );
+                break;
+            }
+            Event::Prompt(_) => anyhow::bail!("unexpected login prompt"),
+            _ => (),
+        }
+    }
+    tokio::time::timeout(Duration::from_secs(3), fake).await???;
+    relay.abort();
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn host_chaining_two_gateways_keep_sftp_alive() -> Result<()> {
     let vault = Arc::new(Vault::open(Path::new(":memory:"))?);
     let user = std::env::var("USER")?;
@@ -1572,6 +1685,7 @@ async fn host_chaining_two_gateways_keep_sftp_alive() -> Result<()> {
         let pin = terust_ssh::server_host_key(&endpoint).await?;
         vault.trust(&endpoint, &pin.fingerprint)?;
         route.push(terust_model::SshLogin {
+            proxy: None,
             target: SshTarget {
                 endpoint,
                 username: user.clone(),
