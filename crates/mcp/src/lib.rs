@@ -121,8 +121,8 @@ const TOOLS: &[(&str, &str, &str)] = &[
     ),
     (
         "upload_file",
-        "Upload inline base64 data via SFTP, up to 512 KiB. Existing files require overwrite=true.",
-        "host_id path base64 overwrite? task_group_id? task_name?",
+        "Upload one complete file via SFTP in ONE call. Prefer local_path for a file on the Terust computer, including large files. Terust asks once in Desktop and streams it. For inline data only, use base64 (up to 512 KiB decoded). Supply exactly one source. Never split files across calls or concatenate chunks with exec. path is the absolute remote filename. Existing files require overwrite=true. For long uploads use background=true and poll get_task with the returned task_id. Do not resubmit a pending or completed upload.",
+        "host_id path local_path? base64? overwrite? background? timeout? task_group_id? task_name?",
     ),
     (
         "rename_file",
@@ -178,13 +178,29 @@ fn schema(fields: &str) -> Value {
             properties[key]["maximum"] = json!(86400);
         }
     }
-    json!({"type":"object","properties":properties,"required":required,"additionalProperties":false})
+    let mut spec = json!({"type":"object","properties":properties,"required":required,"additionalProperties":false});
+    if spec["properties"].get("local_path").is_some() {
+        spec["properties"]["local_path"] = json!({
+            "type":"string", "minLength":1, "maxLength":8192,
+            "description":"Absolute path to one regular file on the Terust computer. Requires one Desktop approval, even with Full Access."
+        });
+        spec["properties"]["base64"]["description"] =
+            json!("Complete inline file only, up to 512 KiB decoded. Omit when using local_path.");
+        spec["oneOf"] = json!([{"required":["base64"]},{"required":["local_path"]}]);
+    }
+    spec
 }
 fn valid(fields: &str, args: &Value) -> bool {
     let Some(map) = args.as_object() else {
         return false;
     };
     let spec = schema(fields);
+    if spec["properties"].get("local_path").is_some()
+        && (map.contains_key("base64") == map.contains_key("local_path")
+            || map.get("local_path").is_some_and(|v| v == ""))
+    {
+        return false;
+    }
     fields
         .split_whitespace()
         .all(|f| f.ends_with('?') || map.contains_key(f))
@@ -365,6 +381,24 @@ pub async fn run(path: &Path, args: Vec<String>) -> Result<()> {
         .await
         .context("MCP session shutdown timed out")?;
     result
+}
+
+#[test]
+fn upload_accepts_exactly_one_source() {
+    let fields = TOOLS.iter().find(|x| x.0 == "upload_file").unwrap().2;
+    let spec = schema(fields);
+    assert_eq!(spec["required"], json!(["host_id", "path"]));
+    assert_eq!(spec["oneOf"].as_array().unwrap().len(), 2);
+    let mut args = json!({"host_id":1,"path":"/remote"});
+    assert!(!valid(fields, &args));
+    args["local_path"] = json!("");
+    assert!(!valid(fields, &args));
+    args["local_path"] = json!("/local");
+    assert!(valid(fields, &args));
+    args["base64"] = json!("AAEC");
+    assert!(!valid(fields, &args));
+    args.as_object_mut().unwrap().remove("local_path");
+    assert!(valid(fields, &args));
 }
 
 #[test]

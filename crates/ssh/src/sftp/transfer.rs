@@ -12,7 +12,7 @@ use russh_sftp::{
     client::SftpSession,
     protocol::{FileAttributes, OpenFlags},
 };
-pub use staged::write_atomic;
+pub use staged::{upload_atomic, write_atomic};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use tokio::{

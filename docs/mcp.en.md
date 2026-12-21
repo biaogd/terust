@@ -122,11 +122,23 @@ Activity stores exit codes and error identifiers even with logging disabled. The
 | Files | `list_directory`, `file_stat`, `read_file`, `download_file`, `write_file`, `upload_file`, `rename_file` |
 | Logs | `list_logs`, `get_log`, `bookmark_log`, `comment_log` |
 
-Use the integer IDs returned by the list tools. Set `background: true` for a long task and use `task_id` to poll it. Normal commands default to 30 seconds, interactive sessions to one hour, and approvals to 90 seconds. Output is capped at 256 KiB per stream. Use the byte cursor for interactive reads. Files use absolute remote paths, with 512 KiB per read or write. Directory listings return at most 500 entries. Check `truncated`.
+Use the integer IDs returned by the list tools. Set `background: true` for a long task and use `task_id` to poll it. Normal commands default to 30 seconds, interactive sessions to one hour, and approvals to 90 seconds. Output is capped at 256 KiB per stream. Use the byte cursor for interactive reads. Files use absolute remote paths. Inline reads and writes are limited to 512 KiB. Directory listings return at most 500 entries. Check `truncated`.
 
 **Agents → Activity** shows live calls and the last 100 summaries. Expand a task and select an operation to inspect the target, operation, result and duration. **Settings → Logs → Personal** enables encrypted local command and output retention for future tasks. The latest 100 content records are retained across clients, plus older bookmarks. Missing output cannot be recovered. File bodies are excluded. A log grant covers only that client's current grant on that host.
 
 Tool results are returned to the calling app and can reach its model provider. Treat remote output as untrusted data. Revoking a client invalidates its token. Remove the stale entry from the corresponding private configuration.
+
+### Upload a local file in one call
+
+Grant SFTP write access to the destination and keep Terust Desktop open. Call `upload_file` once per file. Use the ID from `list_hosts`, an absolute path on the computer running Terust and the complete remote filename under the granted root.
+
+```json
+{"host_id":3,"local_path":"/Users/example/build/app.zip","path":"/srv/releases/app.zip","background":true}
+```
+
+Review the local file, host, remote path and overwrite option in Terust. Select **Allow Once** within 90 seconds. Each file requires approval even with Full Access. Choose a regular file without symlinks. Replacing a destination requires `overwrite: true`.
+
+Terust streams the file internally. The transfer timeout defaults to one hour and accepts `timeout` in seconds. For background transfers, poll `get_task` with the returned `task_id` until `finished: true`. On success, `written` reports the total bytes. Avoid splitting files or repeating the upload. If disconnected, check the task and remote file first. For inline data, supply `base64` alone instead of `local_path` (512 KiB decoded maximum). Reconnect the MCP client after upgrading to refresh the tool schema.
 
 ## Grouping calls in Agents
 

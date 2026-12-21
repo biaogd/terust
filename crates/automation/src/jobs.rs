@@ -8,7 +8,7 @@ const CAP: usize = 256 * 1024;
 pub(super) enum Operation {
     Command(String),
     Snippet(i64, String),
-    Files,
+    Files(Option<files::LocalUpload>),
     Shell,
 }
 impl Operation {
@@ -43,11 +43,16 @@ impl Operation {
             }
             "list_directory" | "read_file" | "file_stat" | "download_file" => {
                 ensure!(p.files != Files::Disabled, "files_not_authorized");
-                Ok(Self::Files)
+                Ok(Self::Files(None))
             }
             "write_file" | "upload_file" | "rename_file" => {
                 ensure!(p.files == Files::Write, "files_not_authorized");
-                Ok(Self::Files)
+                let local = if op == "upload_file" {
+                    files::LocalUpload::parse(args, &p.root)?
+                } else {
+                    None
+                };
+                Ok(Self::Files(local))
             }
             _ => bail!("unknown_tool"),
         }
@@ -349,10 +354,15 @@ impl Job {
         operation: Operation,
         args: &Value,
     ) -> Result<Value> {
-        if self.grant.policy.access == Access::Ask
-            && let Operation::Command(command) = &operation
-        {
-            self.approve(owner, command).await?;
+        match &operation {
+            Operation::Command(command) if self.grant.policy.access == Access::Ask => {
+                self.approve(owner, command).await?;
+            }
+            Operation::Files(Some(upload)) => {
+                self.approve(owner, &upload.request(args)?).await?;
+                owner.verify(&self.grant)?;
+            }
+            _ => {}
         }
         self.state.lock().unwrap().status = "connecting";
         let work =
@@ -385,7 +395,9 @@ impl Job {
                             })?;
                         Ok(json!({"exit_code":exit}))
                     }
-                    Operation::Files => files::run(conn, &self.grant.policy, &self.op, args).await,
+                    Operation::Files(local) => {
+                        files::run(conn, &self.grant.policy, &self.op, args, local).await
+                    }
                     Operation::Shell => {
                         let session = conn.open_shell();
                         self.state.lock().unwrap().status = "opening";
@@ -408,9 +420,15 @@ impl Job {
                     }
                 }
             };
-        let seconds = args["timeout"]
-            .as_u64()
-            .unwrap_or(if self.op == "open_session" { 3600 } else { 30 });
+        let seconds = args["timeout"].as_u64().unwrap_or(
+            if self.op == "open_session"
+                || self.op == "upload_file" && args.get("local_path").is_some()
+            {
+                3600
+            } else {
+                30
+            },
+        );
         ensure!((1..=86400).contains(&seconds), "invalid_timeout");
         tokio::time::timeout(Duration::from_secs(seconds), work)
             .await
@@ -455,6 +473,8 @@ impl Job {
                     | "invalid_timeout"
                     | "snippet_changed"
                     | "file_too_large"
+                    | "local_file_unavailable"
+                    | "source_changed"
                     | "symlink_denied"
                     | "outside_directory"
                     | "invalid_root"

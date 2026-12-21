@@ -1,0 +1,114 @@
+use super::*;
+
+async fn review(monitor: &Monitor, after: u64, allow: bool) -> Result<u64> {
+    timeout(Duration::from_secs(8), async {
+        loop {
+            for (peer, report) in monitor.reports() {
+                for job in report.jobs {
+                    if job.operation != "upload_file" || job.id <= after {
+                        continue;
+                    }
+                    if let Some(request) = job.approval {
+                        assert!(request.contains("Local file") && request.contains("large.bin"));
+                        assert!(
+                            request.contains("Remote file") && request.contains("received.bin")
+                        );
+                        assert!(request.contains("Allow overwrite  Yes"));
+                        assert!(job.command.is_none() && job.preview.is_empty());
+                        monitor.send(
+                            peer,
+                            if allow {
+                                Action::Allow(job.id)
+                            } else {
+                                Action::Deny(job.id)
+                            },
+                        );
+                        return job.id;
+                    }
+                }
+            }
+            sleep(Duration::from_millis(30)).await;
+        }
+    })
+    .await
+    .context("missing upload approval")
+}
+
+pub(super) async fn local_upload(
+    agent: &mut TestClient,
+    monitor: &Monitor,
+    vault: &Vault,
+    id: i64,
+    root: &Path,
+    token: &str,
+) -> Result<()> {
+    let source = root.parent().unwrap().join("large.bin");
+    let target = root.join("received.bin");
+    let args = json!({"host_id":id,"path":target,"local_path":source,"overwrite":true});
+    std::fs::write(&target, b"original")?;
+    // Even Full Access needs approval. A denied request must not probe the missing source.
+    let (denied, reviewed) = tokio::join!(
+        agent.tool("upload_file", args.clone()),
+        review(monitor, 0, false)
+    );
+    let denied_id = reviewed?;
+    assert_eq!(denied?["error"], "approval_denied");
+    assert_eq!(std::fs::read(&target)?, b"original");
+
+    let bytes: Vec<u8> = (0..2 * 1024 * 1024 + 17).map(|i| i as u8).collect();
+    std::fs::write(&source, &bytes)?;
+    let (result, reviewed) = tokio::join!(
+        agent.tool("upload_file", args.clone()),
+        review(monitor, denied_id, true)
+    );
+    let approved_id = reviewed?;
+    let result = result?;
+    assert_eq!(result["task_id"], approved_id);
+    assert_eq!(result["written"], bytes.len(), "{result}");
+    assert_eq!(result["finished"], true);
+    assert_eq!(std::fs::read(&target)?, bytes);
+    assert!(!result.to_string().contains("large.bin"));
+
+    // The same upload is larger than the HTTP request limit. Only the path crosses MCP.
+    vault.enable_mcp_http(true)?;
+    let listener = terust_mcp::http::Listener::start(
+        vault.clone(),
+        monitor.local_control(),
+        0,
+        &tokio::runtime::Handle::current(),
+    )?;
+    let mut http = http::Http::new(listener.port(), token)?;
+    http.init().await?;
+    let mut background = args;
+    background["background"] = json!(true);
+    std::fs::remove_file(&target)?;
+    let started = http.tool("upload_file", background).await?;
+    let task = review(monitor, approved_id, true).await?;
+    assert_eq!(started["task_id"], task);
+    let result = timeout(Duration::from_secs(10), async {
+        loop {
+            let result = http.tool("get_task", json!({"task_id":task})).await?;
+            if result["finished"] == true {
+                return Ok::<_, anyhow::Error>(result);
+            }
+            sleep(Duration::from_millis(30)).await;
+        }
+    })
+    .await??;
+    assert_eq!(result["written"], bytes.len(), "{result}");
+    assert_eq!(std::fs::read(&target)?, bytes);
+    let audits: Vec<_> = vault
+        .recent_activity()?
+        .into_iter()
+        .filter(|row| row.operation == "upload_file")
+        .collect();
+    assert_eq!(audits.len(), 3);
+    for (row, job) in audits.iter().zip([task, approved_id, denied_id]) {
+        assert_eq!(row.task.as_ref().unwrap().job, job);
+        assert!(row.log.is_none() && row.command.is_none());
+    }
+    listener.shutdown().await;
+    vault.enable_mcp_http(false)?;
+    std::fs::remove_file(target)?;
+    Ok(())
+}

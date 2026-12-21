@@ -12,6 +12,9 @@ mod openssh;
 #[cfg(unix)]
 #[path = "support/mcp_recovery.rs"]
 mod recovery;
+#[cfg(unix)]
+#[path = "support/mcp_upload.rs"]
+mod upload;
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::{path::Path, process::Stdio, time::Duration};
@@ -399,12 +402,13 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
     policy.root = root.to_string_lossy().into();
     policy.logs = true;
     vault.grant_mcp(client.id, &targets, &policy)?;
-    // Desktop can leave in the middle of a task and reattach later.
     let monitor = Monitor::start(
         ipc::socket_path(&path),
         vault.mcp_control_key()?,
         &tokio::runtime::Handle::current(),
     )?;
+    upload::local_upload(&mut agent, &monitor, &vault, id, &root, &token).await?;
+    // Desktop can leave in the middle of a task and reattach later.
     let pending = agent
         .tool(
             "exec",

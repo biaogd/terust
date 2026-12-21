@@ -7489,6 +7489,7 @@ dependencies = [
  "futures-lite 2.7.0",
  "libc",
  "oo7",
+ "rustix 1.1.6",
  "security-framework",
  "tempfile",
  "tokio",

@@ -143,10 +143,22 @@ SFTP 和日志读取独立授权，默认关闭。允许脚本即允许读取内
 | 文件 | `list_directory`、`file_stat`、`read_file`、`download_file`、`write_file`、`upload_file`、`rename_file` |
 | 日志 | `list_logs`、`get_log`、`bookmark_log`、`comment_log` |
 
-`list_hosts` 支持 query、group、tag 筛选。普通命令和脚本可以设置 `background: true`，通过 `task_id` 查询结果。普通执行分开返回 stdout、stderr 和退出码，每个输出流最多保留 256 KiB，超出时标注 truncated。持久会话返回最近 256 KiB，读取时传上次返回的字节 cursor。文件使用绝对远程路径。单次读写上限 512 KiB，二进制数据采用内联 Base64。写入已有文件需显式传 overwrite，目录最多列出 500 项。
+`list_hosts` 支持 query、group、tag 筛选。普通命令和脚本可以设置 `background: true`，通过 `task_id` 查询结果。普通执行分开返回 stdout、stderr 和退出码，每个输出流最多保留 256 KiB，超出时标注 truncated。持久会话返回最近 256 KiB，读取时传上次返回的字节 cursor。文件使用绝对远程路径。内联读写上限 512 KiB，目录最多列出 500 项。
 
 - `list_directory` 按 SFTP 服务端的批次读取，跳过 `.` 和 `..`。收到包含第 501 项的批次后关闭目录，返回前 500 项和 `truncated: true`。恰好 500 项时返回 `truncated: false`。
 - `list_logs` 按任务结束时写入日志的顺序从新到旧返回，每页最多 100 条。第一次只传 `host_id`，后续将返回的 `next_cursor` 作为同一主机的 `cursor`，直到 `next_cursor` 为 `null`。仍在当前授权下保留的书签可以翻页查找，也可以用 `log_id` 直接读取或编辑。撤销主机授权后再授权，旧授权下的日志不会转给新授权。
+
+### 一次上传一个本机文件
+
+给目标主机授予 SFTP 写权限，在运行 Terust 的电脑上打开桌面端。每个文件只调用一次 `upload_file`。以下示例中的 `host_id` 来自 `list_hosts`，`path` 是授权目录内的完整远程文件名。
+
+```json
+{"host_id":3,"local_path":"/Users/example/build/app.zip","path":"/srv/releases/app.zip","background":true}
+```
+
+在 Terust 核对本机路径、目标主机、远程路径和覆盖选项，点击 **Allow Once**。即使是 Full Access 也要逐文件确认。90 秒内未确认则请求失效。仅支持本机普通文件，不能通过符号链接读取。覆盖已有文件需明确传入 `overwrite: true`。
+
+Terust 内部流式上传，默认传输超时一小时，可用 `timeout` 指定秒数。后台调用返回 `task_id`，用 `get_task` 查询到 `finished: true`，成功时 `written` 为总字节数。不要重复调用上传或自行拆分文件。连接中断时先检查任务和远程文件。已有内联数据时可改传 `base64`，与 `local_path` 二选一，解码后最多 512 KiB。升级后重连 MCP 客户端以刷新工具参数。
 
 ### 判断命令结果
 

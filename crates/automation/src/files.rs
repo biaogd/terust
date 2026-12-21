@@ -2,12 +2,73 @@ use super::*;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use terust_ssh::sftp::{
     FileAttributes, RawSftpSession, RemotePath, SftpError, SftpSession, StatusCode,
-    transfer::write_atomic,
+    transfer::{upload_atomic, write_atomic},
 };
 use tokio::io::AsyncReadExt;
 
 const LIMIT: usize = 512 * 1024;
 const DIRECTORY_LIMIT: usize = 500;
+
+pub(super) struct LocalUpload(String);
+
+impl LocalUpload {
+    // Do not probe the local filesystem until Desktop has approved this request.
+    pub(super) fn parse(args: &Value, root: &str) -> Result<Option<Self>> {
+        ensure!(
+            args.get("local_path").is_some() != args.get("base64").is_some(),
+            "invalid_arguments"
+        );
+        if args.get("local_path").is_none() {
+            return Ok(None);
+        }
+        let source = string(args, "local_path")?;
+        let dest = string(args, "path")?;
+        let path = std::path::Path::new(source);
+        ensure!(
+            path.is_absolute()
+                && path.file_name().is_some()
+                && !path
+                    .components()
+                    .any(|c| c == std::path::Component::ParentDir)
+                && [source, dest].iter().all(|s| {
+                    s.len() <= 8192
+                        && !s
+                            .chars()
+                            .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+                }),
+            "invalid_arguments"
+        );
+        let destination = components(dest)?;
+        let base = components(root)?;
+        ensure!(
+            destination.starts_with(&base) && destination.len() > base.len(),
+            "outside_directory"
+        );
+        Ok(Some(Self(source.to_owned())))
+    }
+
+    pub(super) fn request(&self, args: &Value) -> Result<String> {
+        let dest = string(args, "path")?;
+        let replace = if args["overwrite"] == true {
+            "Yes"
+        } else {
+            "No"
+        };
+        Ok(format!(
+            "Upload one local file via SFTP\nLocal file  {:?}\nRemote file  {dest:?}\nAllow overwrite  {replace}",
+            self.0
+        ))
+    }
+
+    async fn open(self) -> Result<tokio::fs::File> {
+        let file = tokio::task::spawn_blocking(move || {
+            terust_platform::open_upload_source(self.0.as_ref())
+        })
+        .await?
+        .context("local_file_unavailable")?;
+        Ok(tokio::fs::File::from_std(file))
+    }
+}
 
 // Validate each path on the same channel used for the subsequent operation.
 #[derive(Clone, Copy)]
@@ -104,11 +165,12 @@ async fn checked(fs: Lookup<'_>, root: &str, input: &str, create: bool) -> Resul
     ensure!(components(real.to_str()?)? == path, "outside_directory");
     Ok((input.into(), true))
 }
-pub async fn run(
+pub(super) async fn run(
     connection: SshConnection,
     policy: &Policy,
     op: &str,
     args: &Value,
+    local: Option<LocalUpload>,
 ) -> Result<Value> {
     let input = string(args, "path")?;
     if op == "list_directory" {
@@ -176,6 +238,17 @@ pub async fn run(
             }
         }
         "write_file" | "upload_file" => {
+            if exists {
+                ensure!(
+                    meta.as_ref().is_some_and(|m| m.file_type().is_file())
+                        && args["overwrite"] == true,
+                    "overwrite_required"
+                );
+            }
+            if let Some(upload) = local {
+                let written = upload_atomic(sftp, path.into(), upload.open().await?, meta).await?;
+                return Ok(json!({"written":written}));
+            }
             let data = if op == "upload_file" {
                 STANDARD
                     .decode(string(args, "base64")?)
@@ -184,13 +257,6 @@ pub async fn run(
                 string(args, "text")?.as_bytes().to_vec()
             };
             ensure!(data.len() <= LIMIT, "file_too_large");
-            if exists {
-                ensure!(
-                    meta.as_ref().is_some_and(|m| m.file_type().is_file())
-                        && args["overwrite"] == true,
-                    "overwrite_required"
-                );
-            }
             let written = data.len();
             write_atomic(sftp, path.into(), data, meta).await?;
             Ok(json!({"written":written}))

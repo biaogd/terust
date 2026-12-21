@@ -35,6 +35,45 @@ pub(crate) fn fixture() -> Result<(Arc<Session>, i64)> {
 }
 
 #[tokio::test(start_paused = true)]
+async fn local_upload_checks_grants_and_cannot_skip_or_outlive_approval() -> Result<()> {
+    let (owner, id) = fixture()?;
+    let source = std::env::temp_dir().join("upload.bin");
+    let args = json!({"host_id":id,"local_path":source,"path":"/share/target"});
+    let upload = |args| owner.call("upload_file", args, CancellationToken::new());
+    assert_eq!(
+        upload(args.clone()).await.unwrap_err().to_string(),
+        "files_not_authorized"
+    );
+    owner.vault.grant_mcp(
+        owner.client.id,
+        &owner.vault.mcp_targets()?,
+        &Policy {
+            access: Access::Full,
+            files: Files::Write,
+            root: "/share".into(),
+            ..Default::default()
+        },
+    )?;
+    for (key, bad, error) in [
+        ("path", "/shared/target", "outside_directory"),
+        ("path", "/share/../target", "outside_directory"),
+        ("local_path", "relative", "invalid_arguments"),
+        ("local_path", "/tmp/file\nextra", "invalid_arguments"),
+        ("base64", "AAEC", "invalid_arguments"),
+    ] {
+        let mut invalid = args.clone();
+        invalid[key] = json!(bad);
+        assert_eq!(upload(invalid).await.unwrap_err().to_string(), error);
+    }
+    owner.online.store(false, Ordering::Release);
+    assert_eq!(upload(args.clone()).await?["error"], "approval_required");
+    owner.online.store(true, Ordering::Release);
+    assert_eq!(upload(args).await?["error"], "approval_expired");
+    assert!(owner.slots.lock().unwrap().is_empty());
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
 async fn approval_expiry_never_dispatches_or_records_an_exit_code() -> Result<()> {
     let (owner, id) = fixture()?;
     let result = owner
