@@ -44,6 +44,16 @@ Terust 的本地 MCP 服务与 Desktop 共用 Vault、Keychain 和已信任主�
 
 切回设置窗口、重新进入 MCP 或点击 **Check again** 都会重新读取主机信任状态。取消、连接失败或验证期间主机信息变化时不会写入本次信任。
 
+## 通过跳板机访问目标
+
+支持 Host Chaining 的 MCP 预览构建首次启动时会升级到 Vault v32。请先备份整个 Vault，旧版本无法打开升级后的库。
+
+1. 在 Hosts 给目标配置跳板链，保存每一跳的 SSH 用户名和可免交互使用的凭据。先从 Hosts 连接目标，逐跳核对并保存指纹。链式目标不会从 MCP 设置页直接探测。
+2. 在 **Settings → MCP → Host access** 选择目标机，核对目标和按顺序列出的跳板，选择权限并确认 **Save Access**。如刚建立信任，点 **Check again** 刷新。
+3. 在 **Agents → Host access** 查看已授权的目标。只授权目标即可通过跳板连接。单独在跳板执行命令需要另行授权。若使用 **Apply to Group**，同组中的跳板也会作为独立目标获得权限。
+
+stdio 和本机 HTTP 共用这套授权。更改路径或跳板身份后需要重新授权。跳板不可达、禁止转发或指纹不符时连接停止，不尝试直连。
+
 ## 其他 Agent 手动接入
 
 1. 打开 **Settings → MCP → Manage clients**。在 **Manual setup** 点 **Copy Instructions**，把说明交给 Agent。即使 MCP 尚未启用，也可以复制。以下以 stdio 为例。说明含本机路径、stdio 配置模板和验证方法，令牌位置是占位符。
@@ -110,7 +120,8 @@ SFTP 和日志读取独立授权，默认关闭。允许脚本即允许读取内
 
 ![Agents 总览中，Codex 正在检查两台 API 主机，Claude Code 正在跑集成测试](screenshots/agents.jpg)
 
-- **Overview** 的 **Running now** 显示当前执行或待审批的调用。极短调用可能在两次刷新间完成，可在 **Activity** 查看。**Needs attention** 展示最近三组异常，点 **Review** 查看其余记录。**Host access** 可查看授权、断开连接或撤销客户端。
+- **Overview** 的 **Running now** 显示当前执行或待审批的调用。极短调用可能在两次刷新间完成，可在 **Activity** 查看。**Needs attention** 展示最近三组异常，点 **Review** 查看其余记录。
+- **Host access** 按客户端列出本机保存的全部主机，**All hosts** 也包含标为 **Disabled** 的未授权主机。点击主机行可在 MCP 设置中编辑该客户端对这台主机的权限。点击已授权主机旁的 **Activity** 查看历史。这里还可以断开连接或撤销客户端。Agent 调用 `list_hosts` 仍只能看到自己已获授权的主机。
 - 同一 MCP 会话内，给相关操作传相同的 `task_group_id`，如 `release-84`。用 `task_name` 指定简短标题，如“发布订单服务”。两个字段均可选，最多各 128 个字符。标题随本机审计加密保存，即使 Logs 关闭也会保留。不要填写密码、命令或输出。
 - 支持这些参数的工具包括 `list_hosts`、`exec`、`run_snippet`、`open_session` 和 SFTP 文件工具。可以在 `list_hosts` 时命名，在后续操作中复用分组 ID。缺少显式 ID 时，若收到 Codex 对话和轮次标识，则按该轮分组。仅同名、同主机或同一会话的操作保持独立。
 - 所有已知调用结束后，该组退出 **Running now**。**Calls complete** 只说明当前记录里的调用已完成，无法确认整个业务目标已实现。相同标识的新调用会重新进入该组。查询和取消单次执行仍用原来的数字 `task_id`。批量取消只请求取消确认时列出的操作，无法阻止后续调用或保证远端进程已退出。

@@ -106,6 +106,7 @@ struct Settings {
     sync_panel: Option<Entity<sync::Panel>>,
     has_logs: bool,
     mcp: Option<Entity<mcp::Panel>>,
+    mcp_scroll: ScrollHandle,
 }
 
 struct SettingsWindow {
@@ -119,7 +120,7 @@ enum Destination {
     Mcp,
     Current,
     Synchronization,
-    Host(HostId),
+    Host(HostId, Option<i64>),
 }
 
 impl Workspace {
@@ -131,9 +132,14 @@ impl Workspace {
     }
     pub(super) fn mcp_settings_window(
         owner: Entity<Self>,
+        request: crate::agents::Manage,
         cx: &mut App,
     ) -> anyhow::Result<AnyWindowHandle> {
-        Self::open_settings(owner, Destination::Mcp, cx)
+        let target = match request {
+            crate::agents::Manage::Settings => Destination::Mcp,
+            crate::agents::Manage::Access { client, host } => Destination::Host(host, Some(client)),
+        };
+        Self::open_settings(owner, target, cx)
     }
     pub(crate) fn sync_settings_window(
         owner: Entity<Self>,
@@ -146,7 +152,7 @@ impl Workspace {
         host: HostId,
         cx: &mut App,
     ) -> anyhow::Result<AnyWindowHandle> {
-        Self::open_settings(owner, Destination::Host(host), cx)
+        Self::open_settings(owner, Destination::Host(host, None), cx)
     }
     fn open_settings(
         owner: Entity<Self>,
@@ -287,6 +293,7 @@ impl Settings {
             sync_panel: None,
             has_logs: false,
             mcp: None,
+            mcp_scroll: ScrollHandle::new(),
         }
     }
 
@@ -303,9 +310,14 @@ impl Settings {
                 self.navigate(Page::Synchronization, w, cx)
             }
             Destination::Synchronization => {}
-            Destination::Host(host) => {
-                self.mcp =
-                    Some(cx.new(|cx| mcp::Panel::new(Some(host), self.executor.clone(), w, cx)));
+            Destination::Host(host, client) => {
+                self.mcp = Some(cx.new(|cx| {
+                    let mut panel = mcp::Panel::new(Some(host), self.executor.clone(), w, cx);
+                    if let Some(client) = client {
+                        panel.open_access(client, host, &self.mcp_scroll, w, cx);
+                    }
+                    panel
+                }));
                 self.navigate(Page::Mcp, w, cx);
             }
         }
@@ -549,6 +561,9 @@ impl Render for Settings {
                                     .id(("settings-scroll", self.page as usize))
                                     .size_full()
                                     .overflow_y_scroll()
+                                    .when(self.page == Page::Mcp, |d| {
+                                        d.track_scroll(&self.mcp_scroll)
+                                    })
                                     .items_center()
                                     .child(body),
                             ),

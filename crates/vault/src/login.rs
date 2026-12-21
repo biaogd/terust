@@ -200,6 +200,13 @@ impl Vault {
     }
 
     pub(super) fn set_host_chain(db: &Connection, id: HostId, jumps: &[HostId]) -> Result<()> {
+        let current = db
+            .prepare_cached("SELECT jump_id FROM host_chain WHERE host_id=? ORDER BY position")?
+            .query_map([id.0], |r| Ok(HostId(r.get(0)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if current == jumps {
+            return Ok(());
+        }
         db.execute("DELETE FROM host_chain WHERE host_id=?", [id.0])?;
         let mut seen = std::collections::HashSet::from([id]);
         for (position, &hop) in jumps.iter().enumerate() {

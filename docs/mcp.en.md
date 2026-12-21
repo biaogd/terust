@@ -53,6 +53,16 @@ SFTP tools and log reading have separate permissions, both off initially. Restri
 
 The agent does not use an interactive Desktop login. Preapproved tasks can run with Desktop closed when credentials are available without a prompt. Keep Desktop open for approvals. Changes to the endpoint, effective port, authentication method or trusted fingerprint can require another grant.
 
+## Access through jump hosts
+
+Back up your Vault before starting the MCP Host Chaining preview. It upgrades the database to v32. Earlier builds cannot open the upgraded Vault.
+
+1. Configure Host Chaining on the destination in Hosts. Save a username and credentials that work without prompts for every hop. Connect to the destination in Hosts to verify and save each SSH fingerprint. MCP Settings skips direct probes for chained destinations.
+2. Select the destination in **Settings → MCP → Host access**. Use **Check again** to refresh trust. Review the destination and ordered jump hosts, choose an access level and confirm **Save Access**.
+3. Check **Agents → Host access** for the granted destination. The agent needs only this grant to connect through the gateways. Running commands on a gateway requires a separate grant. **Apply to Group** grants individual access to every member, including gateways in the same group.
+
+Both stdio and local HTTP use these grants. Changes to the route or gateway identity require a new grant. Failed forwarding, an unreachable gateway or a fingerprint mismatch stops the connection without a direct retry.
+
 ## Other agents
 
 Open **Settings → MCP → Manage clients** and create a separate client with **Add Client**. Use **Install…** for a supported client, or configure another application manually. The example below uses stdio.
@@ -124,7 +134,9 @@ The preview (v0.2.2-beta.2) adds **Agents** beside SFTP. Restart stdio clients a
 
 ![Agents overview with Codex checking two API hosts while Claude Code runs integration tests](screenshots/agents.jpg)
 
-**Running now** shows active calls, including approvals. Calls shorter than a refresh interval may only appear in **Activity**. **Needs attention** lists the three latest groups with issues. Select **Review** for more. **Host access** lists grants and lets you disconnect or revoke a client.
+**Running now** shows active calls, including approvals. Calls shorter than a refresh interval may only appear in **Activity**. **Needs attention** lists the three latest groups with issues. Select **Review** for more.
+
+**Host access** and its **All hosts** filter include every saved host for each client. Hosts without a grant show **Disabled**. Select a row to edit that client's permissions for the host in MCP Settings. Use **Activity** on a granted host to see its history. You can also disconnect a session or revoke a client here. Each agent's `list_hosts` response still includes only its authorized hosts.
 
 Within a single MCP session, reuse a unique `task_group_id` across related calls. Add a short `task_name` such as “Deploy orders API” to label them. Both strings are optional and limited to 128 characters each. Keep secrets out of titles. Titles are encrypted with local audit metadata even when Logs is off.
 

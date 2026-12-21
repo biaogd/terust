@@ -19,7 +19,14 @@ use gpui_component::input::{InputEvent, InputState};
 use groups::{Key, Status};
 use std::collections::BTreeSet;
 
-pub(crate) struct Manage;
+#[derive(Clone, Copy)]
+pub(crate) enum Manage {
+    Settings,
+    Access {
+        client: i64,
+        host: terust_model::HostId,
+    },
+}
 impl EventEmitter<Manage> for ActivityPage {}
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -43,8 +50,6 @@ enum ResultFilter {
     Status(Status),
 }
 struct Permission {
-    id: i64,
-    label: String,
     access: &'static str,
     files: &'static str,
 }
@@ -213,7 +218,8 @@ fn visible(text: &str) -> String {
 pub(crate) struct ActivityPage {
     vault: Vault,
     history: Vec<Audit>,
-    grants: BTreeMap<i64, Vec<Permission>>,
+    hosts: BTreeMap<i64, String>,
+    grants: BTreeMap<i64, BTreeMap<i64, Permission>>,
     page: Page,
     filters: Filters,
     input: Entity<InputState>,
@@ -253,6 +259,7 @@ impl ActivityPage {
         let mut page = Self {
             vault,
             history: vec![],
+            hosts: Default::default(),
             grants: Default::default(),
             page: Page::Overview,
             filters: Default::default(),
@@ -285,6 +292,25 @@ impl ActivityPage {
     }
     fn load_clients(&mut self) {
         use terust_vault::mcp::{Access, Files};
+        // The local directory includes hosts that no client may access.
+        // Keep the grant maps sparse so Overview still counts actual grants.
+        self.hosts = self
+            .vault
+            .hosts()
+            .unwrap_or_else(|e| {
+                self.error = Some(e.to_string());
+                Vec::new()
+            })
+            .into_iter()
+            .map(|h| {
+                let label = if h.profile.label.is_empty() {
+                    h.profile.target.endpoint.address
+                } else {
+                    h.profile.label
+                };
+                (h.id.0, visible(&label))
+            })
+            .collect();
         self.clients = self
             .vault
             .mcp_clients()
@@ -304,14 +330,7 @@ impl ActivityPage {
                         grants
                             .into_iter()
                             .map(|g| {
-                                let profile = g.host.profile;
-                                Permission {
-                                    id: g.host.id.0,
-                                    label: if profile.label.is_empty() {
-                                        profile.target.endpoint.address
-                                    } else {
-                                        profile.label
-                                    },
+                                let permission = Permission {
                                     access: match g.policy.access {
                                         Access::Full => "Full access",
                                         Access::Ask => "Ask before execution",
@@ -323,7 +342,8 @@ impl ActivityPage {
                                         Files::Read => "SFTP read",
                                         Files::Write => "SFTP write",
                                     },
-                                }
+                                };
+                                (g.host.id.0, permission)
                             })
                             .collect(),
                     );
@@ -331,17 +351,13 @@ impl ActivityPage {
                 Err(e) => self.error = Some(e.to_string()),
             }
         }
-        // Access only lists current permissions. Activity can still show
-        // records for a revoked client or a host with no remaining grants.
+        // Activity can still show records for a revoked client or deleted host.
         if self.page == Page::Access {
             self.filters.agent = self
                 .filters
                 .agent
                 .filter(|id| self.clients.contains_key(id));
-            self.filters.host = self
-                .filters
-                .host
-                .filter(|id| self.grants.values().flatten().any(|grant| grant.id == *id));
+            self.filters.host = self.filters.host.filter(|id| self.hosts.contains_key(id));
         }
     }
     pub(crate) fn refresh_data(&mut self, cx: &mut Context<Self>) {

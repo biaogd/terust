@@ -8,7 +8,7 @@ use ring::{
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use terust_model::{Host, HostId, SavedSnippet};
+use terust_model::{Host, HostId, SavedSnippet, SshTarget};
 use zeroize::Zeroizing;
 
 mod logs;
@@ -62,18 +62,34 @@ impl Policy {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Jump {
+    pub id: HostId,
+    pub target: SshTarget,
+    pub fingerprint: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerifiedRoute {
+    pub fingerprint: String,
+    pub jumps: Vec<Jump>,
+}
+
+pub type McpTarget = (Host, Option<VerifiedRoute>);
+
 #[derive(Clone, Debug)]
 pub struct Grant {
     pub id: i64,
     pub host: Host,
     pub fingerprint: String,
+    pub jumps: Vec<Jump>,
     pub policy: Policy,
     credential_epoch: i64,
 }
 impl Grant {
     pub fn matches_host(&self, host: &Host) -> bool {
         self.host.id == host.id
-            && host.profile.host_chain.is_empty()
+            && self.host.profile.host_chain == host.profile.host_chain
             && self.host.profile.target == host.profile.target
             && self.host.profile.group == host.profile.group
     }
@@ -83,6 +99,7 @@ impl PartialEq for Grant {
         self.id == other.id
             && self.matches_host(&other.host)
             && self.fingerprint == other.fingerprint
+            && self.jumps == other.jumps
             && self.policy == other.policy
             && self.credential_epoch == other.credential_epoch
     }
@@ -157,7 +174,56 @@ fn pin(db: &Connection, h: &Host) -> Result<Option<String>> {
         .optional()?)
 }
 
+fn verified_route(db: &Connection, host: &Host) -> Result<Option<VerifiedRoute>> {
+    let Some(fingerprint) = pin(db, host)? else {
+        return Ok(None);
+    };
+    let mut jumps = Vec::new();
+    for &id in &host.profile.host_chain {
+        let Some(hop) = Vault::query_hosts(db, Some(id))?.pop() else {
+            return Ok(None);
+        };
+        let hop = profile(db, hop)?;
+        let Some(fingerprint) = pin(db, &hop)? else {
+            return Ok(None);
+        };
+        jumps.push(Jump {
+            id,
+            target: hop.profile.target,
+            fingerprint,
+        });
+    }
+    Ok(Some(VerifiedRoute { fingerprint, jumps }))
+}
+
+fn matches_saved_route(db: &Connection, grant: i64, jumps: &[Jump]) -> Result<bool> {
+    let mut stmt = db.prepare_cached(
+        "SELECT jump_id,address,port,username,fingerprint FROM mcp_grant_hops
+         WHERE grant_id=? ORDER BY position",
+    )?;
+    let mut rows = stmt.query([grant])?;
+    for jump in jumps {
+        let Some(row) = rows.next()? else {
+            return Ok(false);
+        };
+        let ep = &jump.target.endpoint;
+        if jump.id.0 != row.get::<_, i64>(0)?
+            || ep.address != row.get::<_, String>(1)?
+            || ep.port != row.get::<_, u16>(2)?
+            || jump.target.username != row.get::<_, String>(3)?
+            || jump.fingerprint != row.get::<_, String>(4)?
+        {
+            return Ok(false);
+        }
+    }
+    Ok(rows.next()?.is_none())
+}
+
 fn verification_candidate(db: &Connection, reviewed: &Host) -> Result<Option<String>> {
+    ensure!(
+        reviewed.profile.host_chain.is_empty(),
+        "Connect through the chain in Hosts to verify each SSH key."
+    );
     let host = Vault::read_hosts(db)?
         .into_iter()
         .find(|h| h.id == reviewed.id)
@@ -375,17 +441,15 @@ impl Vault {
             .execute("DELETE FROM mcp_clients WHERE id=?", [id])?;
         Ok(())
     }
-    pub fn mcp_targets(&self) -> Result<Vec<(Host, Option<String>)>> {
+    pub fn mcp_targets(&self) -> Result<Vec<McpTarget>> {
         let mut db = self.db()?;
         let tx = db.transaction()?;
         Self::read_hosts(&tx)?
             .into_iter()
-            // A grant only binds one endpoint and one fingerprint.
-            .filter(|h| h.profile.host_chain.is_empty())
             .map(|h| {
                 let h = profile(&tx, h)?;
-                let fp = pin(&tx, &h)?;
-                Ok((h, fp))
+                let route = verified_route(&tx, &h)?;
+                Ok((h, route))
             })
             .collect()
     }
@@ -424,12 +488,7 @@ impl Vault {
     }
 
     // Compare the exact targets displayed by Desktop before committing any grant.
-    pub fn grant_mcp(
-        &self,
-        client: i64,
-        targets: &[(Host, Option<String>)],
-        policy: &Policy,
-    ) -> Result<()> {
+    pub fn grant_mcp(&self, client: i64, targets: &[McpTarget], policy: &Policy) -> Result<()> {
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let hosts = Self::read_hosts(&tx)?;
@@ -458,28 +517,41 @@ impl Vault {
                     .clone(),
             )?;
             ensure!(
-                current.profile.host_chain.is_empty()
-                    && reviewed == &current
-                    && pin(&tx, &current)? == *expected,
+                reviewed == &current && verified_route(&tx, &current)? == *expected,
                 "Host changed. Review it again."
             );
-            let fp = expected
+            let route = expected
                 .as_ref()
-                .context("Trust this host in Desktop first.")?;
+                .context("Trust this host and all jump hosts in Desktop first.")?;
+            let fp = &route.fingerprint;
             let target = &current.profile.target;
             ensure!(
-                !target.username.trim().is_empty(),
-                "Save an SSH username first."
+                !target.username.trim().is_empty()
+                    && route
+                        .jumps
+                        .iter()
+                        .all(|j| !j.target.username.trim().is_empty()),
+                "Save an SSH username for every host first."
             );
             tx.execute("DELETE FROM mcp_grants WHERE client=? AND host=? AND (address<>? OR port<>? OR fingerprint<>?)",
                 params![client,current.id.0,target.endpoint.address,target.endpoint.port,fp])?;
-            tx.execute(
+            let grant: i64 = tx.query_row(
                 "INSERT INTO mcp_grants(client,host,address,port,fingerprint,policy) VALUES(?,?,?,?,?,?)
                  ON CONFLICT(client,host) DO UPDATE SET
                    credential_epoch=credential_epoch+(policy<>excluded.policy),
-                   policy=excluded.policy",
-                params![client,current.id.0,target.endpoint.address,target.endpoint.port,fp,serde_json::to_string(policy)?]
+                   policy=excluded.policy RETURNING id",
+                params![client,current.id.0,target.endpoint.address,target.endpoint.port,fp,serde_json::to_string(policy)?],
+                |r| r.get(0),
             )?;
+            tx.execute("DELETE FROM mcp_grant_hops WHERE grant_id=?", [grant])?;
+            for (pos, hop) in route.jumps.iter().enumerate() {
+                let ep = &hop.target.endpoint;
+                tx.execute(
+                    "INSERT INTO mcp_grant_hops(grant_id,position,jump_id,address,port,username,fingerprint)
+                     VALUES(?,?,?,?,?,?,?)",
+                    params![grant, pos as i64, hop.id.0, ep.address, ep.port, hop.target.username, hop.fingerprint],
+                )?;
+            }
         }
         tx.commit()?;
         Ok(())
@@ -493,6 +565,22 @@ impl Vault {
     }
 
     pub(super) fn revoke_moved_grants(db: &Connection) -> Result<()> {
+        // This also runs during the v25 upgrade, before route bindings exist.
+        if db.table_exists(None, "mcp_grant_hops")? {
+            let mut q = db.prepare("SELECT DISTINCT jump_id,port FROM mcp_grant_hops")?;
+            let hops = q
+                .query_map([], |r| Ok((HostId(r.get(0)?), r.get::<_, u16>(1)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            for (id, port) in hops {
+                if effective_ssh_port(db, id)? != port {
+                    db.execute(
+                        "DELETE FROM mcp_grants WHERE id IN
+                         (SELECT grant_id FROM mcp_grant_hops WHERE jump_id=? AND port=?)",
+                        params![id.0, port],
+                    )?;
+                }
+            }
+        }
         let mut q = db.prepare("SELECT DISTINCT host,port FROM mcp_grants")?;
         let bindings = q
             .query_map([], |r| Ok((HostId(r.get(0)?), r.get::<_, u16>(1)?)))?
@@ -558,9 +646,13 @@ impl Vault {
             let host = profile(tx, host)?;
             let ep = &host.profile.target.endpoint;
             let fingerprint: String = row.get(4)?;
+            let Some(route) = verified_route(tx, &host)? else {
+                continue;
+            };
             if ep.address != row.get::<_, String>(2)?
                 || ep.port != row.get::<_, u16>(3)?
-                || pin(tx, &host)?.as_ref() != Some(&fingerprint)
+                || route.fingerprint != fingerprint
+                || !matches_saved_route(tx, row.get(0)?, &route.jumps)?
             {
                 continue;
             }
@@ -571,6 +663,7 @@ impl Vault {
                     id: row.get(0)?,
                     host,
                     fingerprint,
+                    jumps: route.jumps,
                     policy,
                 });
             }

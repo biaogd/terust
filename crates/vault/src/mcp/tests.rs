@@ -116,8 +116,109 @@ fn host_chaining_revokes_direct_access_without_authorizing_the_gateway() -> Resu
     v.save(Some(host.id), &host.profile)?;
     assert!(v.mcp_grants(client.id)?.is_empty());
     assert!(v.grant_mcp(client.id, &direct, &policy).is_err());
-    assert_eq!(v.mcp_targets()?.len(), 1);
-    assert_eq!(v.mcp_targets()?[0].0.id, jump);
+    let mut targets = v.mcp_targets()?;
+    assert_eq!(targets.len(), 2);
+    targets.retain(|(h, _)| h.id == host.id);
+    v.grant_mcp(client.id, &targets, &policy)?;
+    let grants = v.mcp_grants(client.id)?;
+    assert_eq!(grants.len(), 1);
+    assert_eq!(grants[0].host.id, host.id);
+    assert_eq!(grants[0].jumps[0].id, jump);
+    host.profile.host_chain.clear();
+    v.save(Some(host.id), &host.profile)?;
+    assert!(v.mcp_grants(client.id)?.is_empty());
+    assert!(v.grant_mcp(client.id, &targets, &policy).is_err());
+    Ok(())
+}
+
+#[test]
+fn jump_bindings_survive_renames_but_not_route_or_identity_changes() -> Result<()> {
+    let v = fixture()?;
+    let client = v.add_mcp_client("Chain")?;
+    let policy = Policy {
+        access: Access::Ask,
+        ..Default::default()
+    };
+    let mut dest = v.hosts()?.remove(0);
+    v.trust(&dest.profile.target.endpoint, "destination")?;
+    let mut gateway = dest.profile.clone();
+    gateway.target.endpoint.port = 2222;
+    let first = v.save(None, &gateway)?;
+    v.trust(&gateway.target.endpoint, "first")?;
+    gateway.target.endpoint.port = 3333;
+    let second = v.save(None, &gateway)?;
+    dest.profile.host_chain = vec![first, second];
+    v.save(Some(dest.id), &dest.profile)?;
+    let select = || -> Result<Vec<McpTarget>> {
+        let mut targets = v.mcp_targets()?;
+        targets.retain(|(h, _)| h.id == dest.id);
+        Ok(targets)
+    };
+    assert!(select()?[0].1.is_none());
+    assert!(v.grant_mcp(client.id, &v.mcp_targets()?, &policy).is_err());
+    assert!(v.mcp_grants(client.id)?.is_empty());
+    v.trust(&gateway.target.endpoint, "second")?;
+    let approved = select()?;
+    v.grant_mcp(client.id, &approved, &policy)?;
+    let before = v.mcp_grants(client.id)?;
+    assert_eq!(before[0].jumps[1].fingerprint, "second");
+    gateway.label = "New label".into();
+    v.save(Some(second), &gateway)?;
+    dest.profile.label = "Destination".into();
+    v.save(Some(dest.id), &dest.profile)?;
+    assert_eq!(v.mcp_grants(client.id)?, before);
+    v.save_with_password(Some(second), &gateway, Some("rotate"))?;
+    let after = v.mcp_grants(client.id)?;
+    assert_ne!(before, after);
+    assert_eq!(before[0].id, after[0].id);
+    let reviewed = select()?;
+    gateway.target.username = "changed".into();
+    v.save(Some(second), &gateway)?;
+    assert!(v.mcp_grants(client.id)?.is_empty());
+    assert!(v.grant_mcp(client.id, &reviewed, &policy).is_err());
+    v.grant_mcp(client.id, &select()?, &policy)?;
+    dest.profile.host_chain.reverse();
+    v.save(Some(dest.id), &dest.profile)?;
+    assert!(v.mcp_grants(client.id)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn jump_inherited_port_change_cannot_revive_an_old_grant() -> Result<()> {
+    let v = fixture()?;
+    let client = v.add_mcp_client("Port")?;
+    let mut group = terust_model::HostGroup {
+        name: "jump".into(),
+        parent: None,
+        ssh_port: Some(2222),
+    };
+    v.save_host_group(&group, false)?;
+    let mut dest = v.hosts()?.remove(0);
+    v.trust(&dest.profile.target.endpoint, "destination")?;
+    let mut gateway = dest.profile.clone();
+    gateway.group = group.name.clone();
+    let jump = v.save_host_edit(None, &gateway, true, None, None, None)?;
+    gateway.target.endpoint.port = 2222;
+    v.trust(&gateway.target.endpoint, "gateway")?;
+    dest.profile.host_chain.push(jump);
+    v.save(Some(dest.id), &dest.profile)?;
+    let mut targets = v.mcp_targets()?;
+    targets.retain(|(h, _)| h.id == dest.id);
+    let policy = Policy {
+        access: Access::Ask,
+        ..Default::default()
+    };
+    v.grant_mcp(client.id, &targets, &policy)?;
+    assert_eq!(
+        v.mcp_grants(client.id)?[0].jumps[0].target.endpoint.port,
+        2222
+    );
+    group.ssh_port = Some(3333);
+    v.update_host_group("jump", &group)?;
+    assert!(v.grant_mcp(client.id, &targets, &policy).is_err());
+    group.ssh_port = Some(2222);
+    v.update_host_group("jump", &group)?;
+    assert!(v.mcp_grants(client.id)?.is_empty());
     Ok(())
 }
 

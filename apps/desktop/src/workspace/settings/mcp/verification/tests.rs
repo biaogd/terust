@@ -150,9 +150,54 @@ fn verify_host_before_granting_access(cx: &mut TestAppContext) {
     ui.update(|_, cx| {
         let panel = panel.read(cx);
         assert!(panel.verification_error.is_none());
-        assert_eq!(panel.targets[0].1.as_ref(), Some(&fp));
+        assert_eq!(panel.targets[0].1.as_ref().unwrap().fingerprint, fp);
         assert!(panel.can_save(&panel.targets[0], false));
     });
     let log = std::fs::read_to_string(dir.path().join("server.log")).unwrap();
     assert!(!log.contains("no-login"));
+
+    // A missing hop pin must never offer a direct probe to the destination.
+    let mut gateway = profile.clone();
+    gateway.target.endpoint.port = 2222;
+    gateway.label = "Gateway".into();
+    let jump = vault.save(None, &gateway).unwrap();
+    let mut destination = profile;
+    destination.host_chain.push(jump);
+    vault.save(Some(host), &destination).unwrap();
+    // Use a fresh window because GPUI retains debug bounds from earlier frames.
+    let mut view = None;
+    let win = cx.add_window(|w, cx| {
+        let panel = cx.new(|cx| {
+            let mut panel = Panel::new(Some(host), runtime.handle().clone(), w, cx);
+            panel.codex_path = Ok(path.clone());
+            panel.reload(w, cx);
+            panel.policy.access = Access::Ask;
+            panel
+        });
+        view = Some(panel.clone());
+        Root::new(panel, w, cx)
+    });
+    let panel = view.unwrap();
+    let mut ui = VisualTestContext::from_window(win.into(), cx);
+    ui.simulate_resize(size(px(720.), px(1100.)));
+    ui.run_until_parked();
+    assert!(ui.debug_bounds("mcp-route").is_some());
+    assert!(ui.debug_bounds("mcp-verify-host").is_none());
+    click(&mut ui, "mcp-save");
+    assert!(!cx.has_pending_prompt());
+    vault
+        .trust(&gateway.target.endpoint, "gateway-pin")
+        .unwrap();
+    ui.update(|_, cx| cx.set_global(crate::hosts::KnownHostsChanged));
+    ui.run_until_parked();
+    assert_eq!(ui.update(|_, cx| panel.read(cx).policy.access), Access::Ask);
+    click(&mut ui, "mcp-save");
+    let (_, detail) = cx.pending_prompt().unwrap();
+    assert!(detail.contains("gateway-pin") && detail.contains("127.0.0.1:2222"));
+    cx.simulate_prompt_answer("Save Access");
+    ui.run_until_parked();
+    let grants = vault.mcp_grants(client.id).unwrap();
+    assert_eq!(grants.len(), 1);
+    assert_eq!(grants[0].host.id, host);
+    assert_eq!(grants[0].jumps[0].id, jump);
 }

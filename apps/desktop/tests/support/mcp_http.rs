@@ -2,7 +2,7 @@ use super::*;
 use reqwest::{Client, RequestBuilder};
 use terust_mcp::http::Listener;
 
-struct Http {
+pub(super) struct Http {
     client: Client,
     url: String,
     token: String,
@@ -10,7 +10,7 @@ struct Http {
     seq: u32,
 }
 impl Http {
-    fn new(port: u16, token: &str) -> Result<Self> {
+    pub(super) fn new(port: u16, token: &str) -> Result<Self> {
         Ok(Self {
             client: Client::builder()
                 .no_proxy()
@@ -66,7 +66,7 @@ impl Http {
         );
         Ok(result["result"].clone())
     }
-    async fn init(&mut self) -> Result<()> {
+    pub(super) async fn init(&mut self) -> Result<()> {
         self.session.clear();
         let result=self.rpc("initialize",json!({"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}})).await?;
         assert_eq!(result["serverInfo"]["name"], "terust");
@@ -77,7 +77,7 @@ impl Http {
         );
         Ok(())
     }
-    async fn tool(&mut self, name: &str, args: Value) -> Result<Value> {
+    pub(super) async fn tool(&mut self, name: &str, args: Value) -> Result<Value> {
         let r = self
             .rpc("tools/call", json!({"name":name,"arguments":args}))
             .await?;

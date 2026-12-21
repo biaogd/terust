@@ -3,11 +3,10 @@ use crate::agents;
 use gpui_component::checkbox::Checkbox;
 use terust_mcp::config::{ClientPlan, ClientStatus, Format, Transport};
 use terust_model::Host;
-use terust_vault::mcp::{Access, Client, Files, Policy};
+use terust_vault::mcp::{Access, Client, Files, McpTarget as Target, Policy};
 
 mod verification;
 
-type Target = (Host, Option<String>);
 const CONTROL_TEXT: f32 = 14.;
 const CONTROL_HEIGHT: f32 = 36.;
 pub(super) const PAGE_PADDING: f32 = 30.;
@@ -36,6 +35,7 @@ pub(super) struct Panel {
     host: Option<HostId>,
     policy: Policy,
     targets: Vec<Target>,
+    reveal_access: Option<ScrollHandle>,
     message: Option<String>,
     error: Option<String>,
     agent: Format,
@@ -53,6 +53,20 @@ fn display(host: &Host) -> String {
     } else {
         p.label.clone()
     }
+}
+
+fn route_details((host, verified): &Target) -> String {
+    if host.profile.host_chain.is_empty() {
+        return String::new();
+    }
+    let Some(route) = verified else {
+        return "Host Chaining · Connect to this host in Hosts and verify each SSH key before granting access.".into();
+    };
+    let mut details = String::from("Jump hosts · Forwarding only");
+    for hop in &route.jumps {
+        details.push_str(&format!("\n{}\n{}", hop.target, hop.fingerprint));
+    }
+    details
 }
 fn pick<
     T: Clone + 'static,
@@ -175,6 +189,7 @@ impl Panel {
             selected: None,
             policy: Default::default(),
             targets: vec![],
+            reveal_access: None,
             agent: Format::Codex,
             configured: Transport::Stdio,
             setup: if agents::http_running(cx) {
@@ -206,6 +221,31 @@ impl Panel {
             .detach();
         panel
     }
+    pub(super) fn open_access(
+        &mut self,
+        client: i64,
+        host: HostId,
+        scroll: &ScrollHandle,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.selected = Some(client);
+        self.host = Some(host);
+        self.reload(w, cx);
+        if self.error.is_some() {
+            self.selected = None;
+            return;
+        }
+        if self.selected != Some(client) || self.host != Some(host) {
+            self.selected = None;
+            self.error = Some("The client or host was removed. Reopen Host access.".into());
+            return;
+        }
+        // Custom clients have no linked installation card.
+        self.advanced = self.agent_client.as_ref().map(|c| c.id) != Some(client);
+        self.reveal_access = Some(scroll.clone());
+    }
+
     fn reload(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.cancel_verification();
         self.message = None;
@@ -521,12 +561,14 @@ impl Panel {
             policy.logs,
             targets
                 .iter()
-                .map(|(h, _)| format!(
-                    "{}   {}@{}",
-                    display(h),
-                    h.profile.target.username,
-                    h.profile.target.endpoint
-                ))
+                .map(|target @ (h, _)| {
+                    let mut line = format!("{}   {}", display(h), h.profile.target);
+                    if !h.profile.host_chain.is_empty() {
+                        line.push('\n');
+                        line.push_str(&route_details(target));
+                    }
+                    line
+                })
                 .collect::<Vec<_>>()
                 .join("\n")
         );
@@ -638,7 +680,7 @@ impl Panel {
                     .whitespace_normal(),
             )
     }
-    fn permissions(&self, client: &Client, p: Colors, cx: &Context<Self>) -> Div {
+    fn permissions(&mut self, client: &Client, p: Colors, cx: &Context<Self>) -> Div {
         let Some(current @ (host, pin)) =
             self.targets.iter().find(|(h, _)| Some(h.id) == self.host)
         else {
@@ -650,6 +692,24 @@ impl Panel {
         let target = &host.profile.target;
         let mut body = p
             .card()
+            .when_some(self.reveal_access.take(), |body, scroll| {
+                // Custom clients have extra cards above this one. Measure once
+                // after layout so later edits do not disturb manual scrolling.
+                body.child(
+                    canvas(
+                        move |bounds, w, cx| {
+                            let y = scroll.offset().y + scroll.bounds().top() - bounds.top();
+                            w.defer(cx, move |w, _| {
+                                scroll.set_offset(point(px(0.), y));
+                                w.refresh();
+                            });
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+            })
             .gap_3()
             .child(
                 row()
@@ -684,7 +744,25 @@ impl Panel {
                     .flex_none()
                     .truncate(),
             )
-            .child(self.verification_row(pin.as_deref(), p, cx));
+            .when(
+                pin.is_some() || host.profile.host_chain.is_empty(),
+                |body| {
+                    body.child(self.verification_row(
+                        pin.as_ref().map(|r| r.fingerprint.as_str()),
+                        p,
+                        cx,
+                    ))
+                },
+            )
+            .when(!host.profile.host_chain.is_empty(), |body| {
+                body.child(
+                    p.note(route_details(current))
+                        .debug_selector(|| "mcp-route".into())
+                        .w_full()
+                        .flex_none()
+                        .whitespace_normal(),
+                )
+            });
         let mode = self.policy.access;
         body = body.child(row().justify_between().child("Access level").child(pick(
             "mcp-mode",
@@ -1148,6 +1226,98 @@ impl Render for Panel {
 mod tests {
     use super::{ClientPlan, ClientStatus, Format, Panel, Root, Vault, agent_state, preferences};
     use gpui::{AppContext, Modifiers, TestAppContext, VisualTestContext, px, size};
+
+    #[gpui::test]
+    fn host_access_opens_the_selected_clients_granted_and_disabled_hosts(cx: &mut TestAppContext) {
+        use super::super::{HostsPage, SettingsWindow, SshClient, Workspace};
+        use std::sync::Arc;
+        use terust_model::{Authentication, Endpoint, HostProfile, KnownHosts, SshTarget};
+        use terust_vault::mcp::{Access, Policy};
+
+        let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();
+        vault.enable_mcp(true).unwrap();
+        let first = vault.add_mcp_client("First").unwrap();
+        let second = vault.add_mcp_client("Second").unwrap();
+        let mut profile = HostProfile {
+            label: "Gateway".into(),
+            group: String::new(),
+            agent_forwarding: false,
+            host_chain: Vec::new(),
+            ssh_theme: None,
+            telnet: None,
+            backspace: Default::default(),
+            target: SshTarget {
+                username: "test".into(),
+                auth: Authentication::Password,
+                endpoint: Endpoint {
+                    address: "gateway.invalid".into(),
+                    port: 22,
+                },
+            },
+        };
+        let gateway = vault.save(None, &profile).unwrap();
+        vault.trust(&profile.target.endpoint, "gateway").unwrap();
+        vault
+            .grant_mcp(
+                first.id,
+                &vault.mcp_targets().unwrap(),
+                &Policy {
+                    access: Access::Ask,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let ssh = SshClient::new(runtime.handle().clone(), Arc::new(vault.clone()));
+        cx.update(gpui_component::init);
+        cx.update(|cx| preferences::install(vault.clone(), cx));
+        let window = cx.add_window(|w, cx| {
+            let hosts = cx.new(|cx| HostsPage::new(vault.clone(), vec![], vec![], w, cx));
+            let owner = cx.new(|cx| Workspace::new(hosts, ssh, w, cx));
+            Root::new(owner, w, cx)
+        });
+        let mut main = VisualTestContext::from_window(window.into(), cx);
+        main.simulate_resize(size(px(1000.), px(800.)));
+        main.run_until_parked();
+        let mut click = |key: &'static str| {
+            let point = main.debug_bounds(key).expect(key).center();
+            main.simulate_click(point, Modifiers::default());
+            main.run_until_parked();
+        };
+        click("agents-tab");
+        click("agents-access");
+        click("vault-tab");
+        profile.label = "New private host".into();
+        profile.target.endpoint.address = "private.invalid".into();
+        profile.host_chain.push(gateway);
+        let dest = vault.save(None, &profile).unwrap();
+        vault.trust(&profile.target.endpoint, "private").unwrap();
+        click("agents-tab");
+        click("permission-disabled-2-2");
+        let handle = cx.update(|cx| cx.global::<SettingsWindow>().handle);
+        let mut settings = VisualTestContext::from_window(handle, cx);
+        settings.run_until_parked();
+        let check = |ui: &mut VisualTestContext, client, host, access| {
+            ui.update(|_, cx| {
+                let view = cx.global::<SettingsWindow>().view.upgrade().unwrap();
+                let panel = view.read(cx).mcp.as_ref().unwrap().read(cx);
+                assert_eq!(panel.selected, Some(client));
+                assert_eq!(panel.host, Some(host));
+                assert_eq!(panel.policy.access, access);
+            });
+            let target = ui.debug_bounds("mcp-endpoint").unwrap();
+            assert!(
+                target.top() >= px(0.) && target.bottom() < px(680.),
+                "{target:?}"
+            );
+        };
+        check(&mut settings, second.id, dest, Access::Disabled);
+        assert!(settings.debug_bounds("mcp-route").is_some());
+        assert!(vault.mcp_grants(second.id).unwrap().is_empty());
+        click("permission-1-1");
+        check(&mut settings, first.id, gateway, Access::Ask);
+        assert_eq!(vault.mcp_grants(first.id).unwrap().len(), 1);
+    }
 
     #[gpui::test]
     fn http_opt_in_does_not_migrate_codex_without_confirmation(cx: &mut TestAppContext) {

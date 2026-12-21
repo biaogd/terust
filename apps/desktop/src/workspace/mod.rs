@@ -626,10 +626,10 @@ impl Workspace {
         let page = self.agents.get_or_insert_with(|| {
             let vault = self.hosts.read(cx).vault();
             let page = cx.new(|cx| crate::agents::ActivityPage::new(vault, w, cx));
-            cx.subscribe(&page, |_, page, _: &crate::agents::Manage, cx| {
+            cx.subscribe(&page, |_, page, &request: &crate::agents::Manage, cx| {
                 let owner = cx.entity();
                 cx.defer(move |cx| {
-                    if let Err(error) = Self::mcp_settings_window(owner, cx) {
+                    if let Err(error) = Self::mcp_settings_window(owner, request, cx) {
                         page.update(cx, |s, cx| {
                             s.error = Some(error.to_string());
                             cx.notify()

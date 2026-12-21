@@ -1,3 +1,6 @@
+#[cfg(unix)]
+#[path = "support/mcp_chain.rs"]
+mod chain;
 #[path = "support/mcp_http.rs"]
 mod http;
 #[cfg(unix)]

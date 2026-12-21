@@ -157,7 +157,7 @@ impl ActivityPage {
             .border_1()
             .border_color(rgb(palette().edge))
             .text_color(rgb(palette().ink))
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(Manage)))
+            .on_click(cx.listener(|_, _, _, cx| cx.emit(Manage::Settings)))
     }
     fn sidebar(&self, tasks: &[Group], cx: &Context<Self>) -> Stateful<Div> {
         let p = palette();
@@ -227,7 +227,7 @@ impl ActivityPage {
                 .debug_selector(|| "agents-settings".into())
                 .cursor_pointer()
                 .hover(|s| s.bg(rgb(p.hover)))
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(Manage))),
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(Manage::Settings))),
         )
     }
 
@@ -336,11 +336,9 @@ impl ActivityPage {
             // have aged out of the history. Never label a filtered view "All".
             if let Some(id) = self.filters.host {
                 hosts.entry(id).or_insert_with(|| {
-                    self.grants
-                        .values()
-                        .flatten()
-                        .find(|h| h.id == id)
-                        .map(|h| visible(&h.label))
+                    self.hosts
+                        .get(&id)
+                        .cloned()
                         .unwrap_or_else(|| format!("Unknown · #{id}"))
                 });
             }
@@ -348,9 +346,7 @@ impl ActivityPage {
                 agents.entry(id).or_insert_with(|| self.agent(id));
             }
         } else {
-            for h in self.grants.values().flatten() {
-                hosts.insert(h.id, visible(&h.label));
-            }
+            hosts.clone_from(&self.hosts);
         }
         (agents, hosts)
     }
@@ -430,7 +426,7 @@ impl ActivityPage {
     fn access(&self, cx: &Context<Self>) -> Div {
         let p = palette();
         let mut body = col().gap_3().flex_none().child(caption(
-            "Permissions are local to this device. Edit access in MCP Settings.",
+            "Permissions are local to this device. Select a host to edit access in MCP Settings.",
         ));
         if self.clients.is_empty() {
             return empty("No agents configured.");
@@ -481,52 +477,76 @@ impl ActivityPage {
                                 })),
                         ),
                 );
-            let mut any = false;
-            for grant in self
-                .grants
-                .get(&id)
-                .into_iter()
-                .flatten()
-                .filter(|h| self.filters.host.is_none_or(|host| host == h.id))
-            {
-                any = true;
-                let host = grant.id;
+            let grants = self.grants.get(&id);
+            if self.hosts.is_empty() {
+                card = card.child(caption("No saved hosts"));
+            }
+            for (&host, label) in &self.hosts {
+                if self.filters.host.is_some_and(|key| key != host) {
+                    continue;
+                }
+                let grant = grants.and_then(|permissions| permissions.get(&host));
                 card = card.child(
                     row()
                         .id(("permission", host as usize))
                         .debug_selector(move || format!("permission-{id}-{host}"))
                         .pt_3()
+                        .min_h(px(43.))
                         .border_t_1()
                         .border_color(rgb(p.line))
                         .gap_3()
                         .cursor_pointer()
+                        .hover(|s| s.bg(rgb(p.hover)))
                         .child(icon("server", 16., p.muted))
                         .child(
                             div()
                                 .flex_1()
                                 .line_clamp(1)
                                 .text_ellipsis()
-                                .child(visible(&grant.label)),
+                                .min_w_0()
+                                .child(label.clone()),
                         )
-                        .child(caption(grant.access))
-                        .child(caption(grant.files))
-                        .child(icon("chevron-right", 14., p.muted))
-                        .on_click(cx.listener(move |s, _, w, cx| {
-                            s.navigate(
-                                Page::Activity,
-                                Filters {
-                                    agent: Some(id),
-                                    host: Some(host),
-                                    ..Default::default()
-                                },
-                                w,
-                                cx,
+                        .when_some(grant, |d, grant| {
+                            d.child(caption(grant.access))
+                                .child(caption(grant.files))
+                                .child(
+                                    link("permission-history", "Activity")
+                                        .debug_selector(move || {
+                                            format!("permission-history-{id}-{host}")
+                                        })
+                                        .on_click(cx.listener(move |s, _, w, cx| {
+                                            cx.stop_propagation();
+                                            s.navigate(
+                                                Page::Activity,
+                                                Filters {
+                                                    agent: Some(id),
+                                                    host: Some(host),
+                                                    ..Default::default()
+                                                },
+                                                w,
+                                                cx,
+                                            )
+                                        })),
+                                )
+                        })
+                        .when(grant.is_none(), |d| {
+                            d.child(
+                                caption(if grants.is_some() {
+                                    "Disabled"
+                                } else {
+                                    "Unavailable"
+                                })
+                                .debug_selector(move || format!("permission-disabled-{id}-{host}")),
                             )
+                        })
+                        .child(icon("chevron-right", 14., p.muted))
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cx.emit(Manage::Access {
+                                client: id,
+                                host: terust_model::HostId(host),
+                            });
                         })),
                 );
-            }
-            if !any {
-                card = card.child(caption("No matching host grants"))
             }
             for (peer, r) in reports(cx).iter().filter(|(_, r)| r.client == id) {
                 let mut matching = r
@@ -1084,14 +1104,17 @@ mod tests {
                 page.page = Page::Access;
                 page.filters.agent = Some(client);
                 page.filters.host = Some(3);
+                page.hosts.insert(2, "East".into());
+                page.hosts.insert(3, "West".into());
                 page.grants.insert(
                     client,
-                    vec![Permission {
-                        id: 3,
-                        label: "West".into(),
-                        access: "Full access",
-                        files: "SFTP off",
-                    }],
+                    std::collections::BTreeMap::from([(
+                        3,
+                        Permission {
+                            access: "Full access",
+                            files: "SFTP off",
+                        },
+                    )]),
                 );
                 page
             });
@@ -1101,9 +1124,18 @@ mod tests {
         let view = view.unwrap();
         let mut ui = VisualTestContext::from_window(win.into(), cx);
         ui.run_until_parked();
+        ui.update(|_, cx| {
+            let page = view.read(cx);
+            let (_, hosts) = page.filter_options(&[]);
+            assert_eq!(hosts.len(), 2);
+            assert_eq!(hosts[&2], "East");
+            assert_eq!(hosts[&3], "West");
+            assert_eq!(page.grants[&client].len(), 1);
+        });
+        assert!(ui.debug_bounds("permission-1-2").is_none());
         assert!(ui.debug_bounds("connection-1-2").is_none());
         assert!(ui.debug_bounds("connection-1-3").is_some());
-        let grant = ui.debug_bounds("permission-1-3").unwrap().center();
+        let grant = ui.debug_bounds("permission-history-1-3").unwrap().center();
         ui.simulate_click(grant, Modifiers::default());
         ui.run_until_parked();
         assert!(ui.debug_bounds("activity-matches-0-0").is_some());

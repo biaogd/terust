@@ -66,7 +66,7 @@ impl Vault {
                 // Version zero includes the original unversioned schema.
                 tx.execute_batch(include_str!("../migrations/001_initial.sql"))?;
             }
-            1..=31 => (),
+            1..=32 => (),
             _ => anyhow::bail!("Unsupported vault schema version {version}"),
         }
         // An earlier development build used version 9 for group policy and hierarchy.
@@ -239,6 +239,34 @@ impl Vault {
         if version < 31 {
             tx.execute_batch(include_str!("../migrations/031_host_chaining.sql"))?;
             tx.pragma_update(None, "user_version", 31)?;
+        }
+        if version < 32 {
+            tx.execute_batch(include_str!("../migrations/032_mcp_routes.sql"))?;
+            if tx.table_exists(None, "hosts")? && tx.table_exists(None, "known_hosts")? {
+                tx.execute_batch(include_str!("../migrations/032_mcp_route_bindings.sql"))?;
+            }
+            if tx.table_exists(None, "host_passwords")? {
+                for (name, event, row) in [
+                    ("added", "INSERT", "NEW"),
+                    ("changed", "UPDATE OF sealed", "NEW"),
+                    ("removed", "DELETE", "OLD"),
+                ] {
+                    tx.execute_batch(&format!(
+                        "CREATE TRIGGER IF NOT EXISTS jump_password_{name} AFTER {event} ON host_passwords BEGIN
+                         UPDATE mcp_grants SET credential_epoch=credential_epoch+1 WHERE id IN
+                         (SELECT grant_id FROM mcp_grant_hops WHERE jump_id={row}.host_id); END;"
+                    ))?;
+                }
+            }
+            if tx.table_exists(None, "private_keys")? && tx.table_exists(None, "hosts")? {
+                tx.execute_batch(
+                    "CREATE TRIGGER IF NOT EXISTS jump_key_changed AFTER UPDATE OF sealed ON private_keys
+                     WHEN NEW.sealed IS NOT OLD.sealed BEGIN
+                     UPDATE mcp_grants SET credential_epoch=credential_epoch+1 WHERE id IN
+                     (SELECT grant_id FROM mcp_grant_hops JOIN hosts ON jump_id=hosts.id WHERE key_id=NEW.id); END;",
+                )?;
+            }
+            tx.pragma_update(None, "user_version", 32)?;
         }
         tx.commit()?;
         Ok(Self {

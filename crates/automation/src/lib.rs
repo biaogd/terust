@@ -10,7 +10,7 @@ use ipc::{Action, Activity, Report};
 use jobs::{Job, Operation};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -28,10 +28,14 @@ use terust_vault::{
 use tokio::{sync::Mutex as AsyncMutex, time::sleep};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
-struct Pinned(String);
+struct Pinned(HashMap<Endpoint, String>);
 impl KnownHosts for Pinned {
-    fn fingerprint(&self, _: &Endpoint) -> Result<Option<String>> {
-        Ok(Some(self.0.clone()))
+    fn fingerprint(&self, endpoint: &Endpoint) -> Result<Option<String>> {
+        self.0
+            .get(endpoint)
+            .cloned()
+            .map(Some)
+            .context("access_revoked")
     }
     fn trust(&self, _: &Endpoint, _: &str) -> Result<()> {
         bail!("host_key_required")
@@ -243,32 +247,62 @@ impl Session {
         if let Some(c) = guard.as_ref().filter(|c| !c.is_closed()) {
             return Ok(c.clone());
         }
-        let login = self.vault.login(id).context("authentication_required")?;
-        ensure!(grant.matches_host(&login.host), "access_revoked");
+        let mut login = self.vault.login(id).context("authentication_required")?;
+        ensure!(
+            grant.matches_host(&login.host)
+                && login
+                    .credentials
+                    .jumps
+                    .iter()
+                    .map(|j| &j.target)
+                    .eq(grant.jumps.iter().map(|j| &j.target)),
+            "access_revoked"
+        );
         let target = login.host.profile.target;
+        let mut pins = HashMap::from([(target.endpoint.clone(), grant.fingerprint.clone())]);
+        for (hop, binding) in login.credentials.jumps.iter_mut().zip(&grant.jumps) {
+            if !matches!(hop.target.auth, Authentication::Password) {
+                hop.password = None;
+            }
+            pins.insert(hop.target.endpoint.clone(), binding.fingerprint.clone());
+        }
         let password = if matches!(target.auth, Authentication::Password) {
             login.credentials.password
         } else {
             None
         };
         self.verify(grant)?;
-        let ssh = SshClient::new(
-            tokio::runtime::Handle::current(),
-            Arc::new(Pinned(grant.fingerprint.clone())),
-        )
-        .for_login(login.credentials.keys);
+        let ssh = SshClient::new(tokio::runtime::Handle::current(), Arc::new(Pinned(pins)))
+            .for_login(login.credentials.keys)
+            .via(login.credentials.jumps);
         let (send, receive) = async_channel::bounded(2);
-        let connection = tokio::select! {
-            biased;
-            prompt=receive.recv()=>match prompt{
-                Ok(Event::Prompt(AuthPrompt::Trust(..)))=>bail!("host_key_changed"),
-                _=>bail!("authentication_required"),
-            },
-            result=ssh.connect(target,password,&send)=>result.context("connection_failed")?,
+        let dial = ssh.connect(target, password, &send);
+        tokio::pin!(dial);
+        let connection = loop {
+            tokio::select! {
+                biased;
+                event = receive.recv() => match event {
+                    Ok(Event::JumpHost(_)) => self.verify(grant)?,
+                    Ok(Event::Prompt(AuthPrompt::Trust(..))) => bail!("host_key_changed"),
+                    _ => bail!("authentication_required"),
+                },
+                result = &mut dial => break result.context("connection_failed")?,
+            }
         };
         self.verify(grant)?;
+        let identity = connection.identity();
         ensure!(
-            connection.identity().fingerprint == grant.fingerprint,
+            identity.fingerprint == grant.fingerprint
+                && identity.jumps.len() == grant.jumps.len()
+                && identity
+                    .jumps
+                    .iter()
+                    .zip(&grant.jumps)
+                    .all(|((ep, user, fp), hop)| {
+                        ep == &hop.target.endpoint
+                            && user == &hop.target.username
+                            && fp == &hop.fingerprint
+                    }),
             "host_key_changed"
         );
         *guard = Some(connection.clone());

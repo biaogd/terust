@@ -364,7 +364,7 @@ fn upgrades_unversioned_hosts_and_pins_without_reassigning_ids() -> Result<()> {
     assert_eq!(Vault::open(&path)?.hosts()?[0].profile, profile);
     let version: i64 =
         Connection::open(&path)?.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    assert_eq!(version, 31);
+    assert_eq!(version, 32);
     assert!(profile.telnet.is_none());
     let copy = vault.duplicate_host(host.id)?;
     assert!(
@@ -1173,6 +1173,57 @@ fn terminal_settings_persist_and_migrate_from_v16() -> Result<()> {
 
     let reopened = Vault::open(&path)?;
     assert_eq!(reopened.terminal_settings()?, custom);
+    Ok(())
+}
+
+#[test]
+fn mcp_v31_upgrade_keeps_direct_grants_and_never_infers_chain_access() -> Result<()> {
+    let dir = tempdir()?;
+    let path = dir.path().join("v31.sqlite");
+    let db = Connection::open(&path)?;
+    seed_v18(&db)?;
+    db.execute_batch(concat!(
+        include_str!("../migrations/019_sync.sql"),
+        include_str!("../migrations/020_desktop.sql"),
+        include_str!("../migrations/021_snippet_packages.sql"),
+        include_str!("../migrations/022_session_logs.sql"),
+        include_str!("../migrations/023_mcp.sql"),
+        include_str!("../migrations/023_mcp_bindings.sql"),
+        include_str!("../migrations/024_host_versions.sql"),
+        include_str!("../migrations/025_activity.sql"),
+        include_str!("../migrations/026_recent_connections.sql"),
+        include_str!("../migrations/027_mcp_results.sql"),
+        include_str!("../migrations/028_mcp_runtime.sql"),
+        "ALTER TABLE mcp_runtime ADD COLUMN http INTEGER NOT NULL DEFAULT 0;",
+        include_str!("../migrations/029_mcp_http.sql"),
+        include_str!("../migrations/030_mcp_tasks.sql"),
+        include_str!("../migrations/031_host_chaining.sql"),
+        "UPDATE mcp_state SET enabled=1;
+         INSERT INTO mcp_clients VALUES(2,'Demo',X'1234',X'9876');
+         INSERT INTO hosts(id,label,address,port,username,group_name,key_path)
+         VALUES(10,'Target','target.test',22,'qa','','');
+         INSERT INTO host_chain VALUES(10,0,9);
+         INSERT INTO known_hosts VALUES('example.test',22,'jump'),('target.test',22,'target');
+         PRAGMA user_version=31;"
+    ))?;
+    db.execute(
+        "INSERT INTO mcp_grants(id,client,host,address,port,fingerprint,policy)
+         VALUES(1,2,9,'example.test',22,'jump',?)",
+        [r#"{"access":"ask","snippets":{},"files":"disabled","root":"","logs":false,"group":null}"#],
+    )?;
+    let vault = Vault::open(&path)?;
+    let direct = vault.mcp_grants(2)?;
+    assert_eq!(direct.len(), 1);
+    assert_eq!(direct[0].host.id, HostId(9));
+    let mut targets = vault.mcp_targets()?;
+    targets.retain(|(host, _)| host.id == HostId(10));
+    assert_eq!(targets[0].0.profile.host_chain, [HostId(9)]);
+    vault.grant_mcp(2, &targets, &direct[0].policy)?;
+    let grants = Vault::open(&path)?.mcp_grants(2)?;
+    assert_eq!(grants.len(), 2);
+    assert!(grants.contains(&direct[0]));
+    let chain = grants.iter().find(|g| g.host.id == HostId(10)).unwrap();
+    assert_eq!(chain.jumps[0].fingerprint, "jump");
     Ok(())
 }
 
