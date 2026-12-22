@@ -333,14 +333,19 @@ impl ActivityPage {
                                 let permission = Permission {
                                     access: match g.policy.access {
                                         Access::Full => "Full access",
-                                        Access::Ask => "Ask before execution",
+                                        Access::ReadOnly => "Read only",
+                                        Access::AskBeforeChanges => "Ask before changes",
+                                        Access::Ask => "Ask every time",
                                         Access::SnippetsOnly => "Snippets only",
                                         Access::Disabled => "Disabled",
                                     },
                                     files: match g.policy.files {
                                         Files::Disabled => "SFTP off",
                                         Files::Read => "SFTP read",
-                                        Files::Write => "SFTP write",
+                                        Files::Write if g.policy.access == Access::Full => {
+                                            "SFTP write"
+                                        }
+                                        Files::Write => "SFTP ask to write",
                                     },
                                 };
                                 (g.host.id.0, permission)

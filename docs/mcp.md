@@ -23,7 +23,7 @@ Terust 的本地 MCP 服务与 Desktop 共用 Vault、Keychain 和已信任主�
 
 默认的 stdio 由客户端启动本机子进程，不需要 TCP 监听、服务器、云账号或 Cloudflare。在客户端提供的进程环境中使用 `TERUST_MCP_TOKEN`。自定义数据目录时，生成的配置也会包含 `TERUST_DATA_DIR`。
 
-首次验证时，可以只让 Agent 调用 `list_hosts`。授权前列表为空，授权后应只列出预期主机。若要验证单次审批，可在测试主机选择 **Ask Before Execution**，请求执行 `uptime` 并在 Desktop 核对目标和命令。测试完设为 **Disabled** 并保存。
+首次验证时，可以只让 Agent 调用 `list_hosts`。授权前列表为空，授权后应只列出预期主机。测试主机打开 **Enable host access**，保存默认的 **Ask Before Changes**。请求执行 `uptime` 应直接返回，`printf hello` 应等待 Desktop 确认。测试完关闭开关并保存。
 
 ## 可选的本机 HTTP
 
@@ -91,7 +91,7 @@ stdio 和本机 HTTP 共用这套授权。更改路径或跳板身份后需要�
 
 ## 权限和日志
 
-**Ask Before Execution** 的审批请求会显示在 Terust 主窗口和设置窗口的右上角。浮窗不会抢走终端焦点，按 Enter 仍然发送给当前终端。核对客户端、主机、SSH 用户和完整命令后，点击 **Allow Once** 单次放行或 **Deny** 拒绝。长命令可以滚动查看。
+**Ask Before Changes** 的审批请求会显示在 Terust 主窗口和设置窗口的右上角。浮窗不会抢走终端焦点，按 Enter 仍然发送给当前终端。核对客户端、主机、SSH 用户和完整命令或文件操作后，点击 **Allow Once** 单次放行或 **Deny** 拒绝。长命令可以滚动查看。
 
 拖动标题可以移动浮窗。用左右箭头切换请求。点 × 只收起浮窗，点顶栏的盾牌数字重新打开。各窗口共享审批结果，每条请求独立倒计时，收起或切换不会暂停 90 秒期限。旧版 MCP 进程可能不显示倒计时，重启对应客户端后即可使用新版进程。
 
@@ -100,12 +100,27 @@ stdio 和本机 HTTP 共用这套授权。更改路径或跳板身份后需要�
 
 | 主机模式 | 可以执行的操作 |
 | --- | --- |
-| Disabled | 主机不可见，不能调用 |
-| Snippets Only | 只执行单独勾选的脚本 |
-| Ask Before Execution | 普通命令需 Desktop 单次确认，已授权脚本可以直接运行 |
+| Read Only | 内置巡检和授权目录读取。其他命令返回 `read_only`，不弹审批。禁止脚本、交互会话、SFTP 写入和日志标注 |
+| Ask Before Changes | 新启用主机的默认选项。内置巡检和授权目录读取直接放行，其他命令、共享脚本和 SFTP 写入逐次确认 |
 | Full Access | 可执行任意 SSH 命令及启动独立交互式 shell，无需逐条审批 |
 
-SFTP 和日志读取独立授权，默认关闭。允许脚本即允许读取内容及运行，不能给脚本传入附加命令或改变目标。脚本正文变化后内容摘要不再匹配。主机地址、用户、认证方式、分组、已保存指纹等变化会使原授权失效或停止可用。
+关闭 **Enable host access** 并保存会撤销该客户端对主机的访问。升级后重启 stdio 客户端，避免旧进程继续使用旧规则。Vault 沿用 v32。旧版逐条审批和仅脚本授权分别保留为 **Ask Before Changes → Advanced options** 中的两种互斥限制。**Require approval for every command** 连内置巡检也需审批。**Allow only shared snippets** 禁止所有普通命令，已勾选的脚本可以直接执行。共享脚本可被读取，正文变化后须重新授权。两种限制下，SFTP 写入均需审批。
+
+**SFTP access** 和本客户端的日志读取默认关闭。开启 SFTP 需填写绝对远程目录，写入、上传、重命名跟随主权限。旧授权若仅允许 SFTP 读取，保存时保留该上限。要跟随主权限，关闭再打开 SFTP 并核对保存摘要。本机文件上传始终逐文件确认一次。
+
+### 内置巡检范围
+
+两个受限档位共用严格的 Unix 命令和参数规则。示例按类别列出，完整规则见 [readonly.rs](../crates/automation/src/readonly.rs)。
+
+| 场景 | 免审批示例 |
+| --- | --- |
+| 主机、用户和时间 | `uptime`、`uname -a`、`hostname -I`、`whoami`、`id`、`date -u`、`cat /etc/os-release` |
+| CPU、内存和进程 | `lscpu`、`nproc`、`free -h`、`vmstat`、`top -bn1`、`ps aux --sort=-%mem \| head -10` |
+| 文件系统和磁盘 | `df -h /`、`lsblk -f`、`ls -lah /var/log`、`du -sh /var/log`、`iostat` |
+| 网络状态 | `ip -br addr`、`ip route`、`ss -tulnp`、`netstat -an` |
+| 服务和日志 | `systemctl status nginx`、`systemctl --failed`、`journalctl -u nginx -n 50`、`dmesg` |
+
+只接受单条查询，可接至多四段受限的 `grep`、`head`、`tail`、`wc` 过滤。任意文件请使用已授权的 SFTP 工具。引号、变量替换、通配符、重定向、连续命令、解释器和未识别选项均不自动执行。匹配后使用系统路径和清空后的环境重建命令，依赖可信的远端登录 Shell、`/usr/bin/env` 和系统工具。工具缺失时不会退回原命令。进程参数和日志可能含敏感信息。严格只读请配合服务器端低权限账号。
 
 - Full Access 具有远端 SSH 用户的权限。限制 SFTP 工具无法限制通过 shell 访问的路径。高权限场景建议使用低权限远程账户和服务端隔离。SFTP 目录校验会拒绝越界、上级目录和可见的符号链接。远端文件系统可并发改变，客户端路径校验无法提供服务端沙箱的隔离保证。
 - 每个 MCP 会话单独管理任务，最多保留 32 个任务，每台主机最多同时运行 4 个。空闲连接约 5 分钟后回收。普通命令默认 30 秒，持久会话默认 1 小时。单次审批最多等待 90 秒。会话终止、撤权、超时或取消会关闭相应通道，已经在远端脱离会话的进程可能继续运行。

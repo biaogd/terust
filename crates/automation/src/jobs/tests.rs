@@ -35,6 +35,101 @@ pub(crate) fn fixture() -> Result<(Arc<Session>, i64)> {
 }
 
 #[tokio::test(start_paused = true)]
+async fn restricted_grants_cover_every_execution_path() -> Result<()> {
+    let (owner, id) = fixture()?;
+    let targets = owner.vault.mcp_targets()?;
+    let snippet = owner.vault.save_snippet(None, "script", "printf test")?;
+    let mut p = Policy {
+        access: Access::ReadOnly,
+        files: Files::Read,
+        root: "/share".into(),
+        logs: true,
+        ..Default::default()
+    };
+    let save = |p: &Policy| owner.vault.grant_mcp(owner.client.id, &targets, p);
+    save(&p)?;
+    let grant = owner.grants()?.remove(0);
+    let query = json!({"host_id":id, "command":"uptime"});
+    assert!(matches!(
+        Operation::parse(&owner, &grant, "exec", &query)?,
+        Operation::Query(_)
+    ));
+    for op in ["read_file", "file_stat", "list_directory", "download_file"] {
+        assert!(matches!(
+            Operation::parse(&owner, &grant, op, &json!({}))?,
+            Operation::ReadFile
+        ));
+    }
+    let snippet_args = json!({"host_id":id,"snippet_id":snippet});
+    let requests = [
+        ("exec", json!({"host_id":id,"command":"uname; echo done"})),
+        ("run_snippet", snippet_args.clone()),
+        (
+            "write_file",
+            json!({"host_id":id,"path":"/share/a","text":"data"}),
+        ),
+        (
+            "upload_file",
+            json!({"host_id":id,"path":"/share/a","base64":"YQ=="}),
+        ),
+        (
+            "rename_file",
+            json!({"host_id":id,"path":"/share/a","destination":"/share/b"}),
+        ),
+    ];
+    for (op, args) in &requests {
+        assert!(
+            owner
+                .call(op, args.clone(), CancellationToken::new())
+                .await
+                .is_err(),
+            "{op}"
+        );
+    }
+    for op in ["open_session", "bookmark_log", "comment_log"] {
+        assert!(
+            owner
+                .call(op, json!({"host_id":id}), CancellationToken::new())
+                .await
+                .is_err()
+        );
+    }
+    assert!(owner.jobs.lock().unwrap().is_empty());
+    p.files = Files::Write;
+    assert!(save(&p).is_err());
+    p.files = Files::Read;
+    p.allow_snippet(&owner.vault.snippets()?[0]);
+    assert!(save(&p).is_err());
+    p.files = Files::Write;
+    p.access = Access::AskBeforeChanges;
+    save(&p)?;
+    let grant = owner.grants()?.remove(0);
+    assert!(matches!(
+        Operation::parse(&owner, &grant, "exec", &query)?,
+        Operation::Query(_)
+    ));
+    assert!(Operation::parse(&owner, &grant, "open_session", &query).is_err());
+    for (op, args) in requests {
+        let result = owner.call(op, args, CancellationToken::new()).await?;
+        assert_eq!(result["error"], "approval_expired", "{op}");
+    }
+    let invalid = json!({"host_id":id,"path":"/share/a","destination":"/outside"});
+    let err = owner
+        .call("rename_file", invalid, CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert_eq!(err.to_string(), "outside_directory");
+    p.access = Access::Ask;
+    save(&p)?;
+    for (op, args) in [("exec", query), ("run_snippet", snippet_args)] {
+        let result = owner.call(op, args, CancellationToken::new()).await?;
+        assert_eq!(result["error"], "approval_expired");
+    }
+    assert!(owner.slots.lock().unwrap().is_empty());
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
 async fn local_upload_checks_grants_and_cannot_skip_or_outlive_approval() -> Result<()> {
     let (owner, id) = fixture()?;
     let source = std::env::temp_dir().join("upload.bin");

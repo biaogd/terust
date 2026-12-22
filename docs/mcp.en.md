@@ -16,8 +16,8 @@ For stdio on Windows, point the client at the full path of `terust.exe` with the
 
 1. Move Terust to its intended location first. Choose **Settings → MCP → Connect Codex**. Review the destination before confirming. Terust enables MCP, creates or reuses a client and merges the server entry into the user configuration.
 2. Restart Codex and call `list_hosts`. A new client should receive an empty list. This is a successful connection with no grants.
-3. [Grant access](#grant-access) to one test host. Call `list_hosts` again and check that only the expected host appears. For a first command, request `uptime` in **Ask Before Execution** mode and check the target and command before approving once.
-4. Review the call in [Agents → Activity](#grouping-calls-in-agents). When finished, change the grant to **Disabled** and save it. Revoke the whole client if you no longer use it.
+3. [Grant access](#grant-access) to one test host. Call `list_hosts` again and check that only the expected host appears. With **Ask Before Changes**, `uptime` runs automatically. Try `printf hello` to test one-time approval.
+4. Review the call in [Agents → Activity](#grouping-calls-in-agents). When finished, turn off **Enable host access** and save it. Revoke the whole client if you no longer use it.
 
 ## Optional local HTTP
 
@@ -32,7 +32,7 @@ Expect 401 for missing or invalid credentials, 403 for a mismatched host or orig
 
 ## Grant access
 
-With **Ask Before Execution**, requests appear in a floating panel in the main Terust window and Settings. The terminal keeps keyboard focus. Check the agent, target, SSH user and full command, scrolling if needed. Click **Allow Once** or **Deny**. The decision applies to one request across all windows.
+With **Ask Before Changes**, requests appear in a floating panel in the main Terust window and Settings. The terminal keeps keyboard focus. Check the agent, target, SSH user and full command or file operation, scrolling if needed. Click **Allow Once** or **Deny**. The decision applies to one request across all windows.
 
 Drag the header to move the panel. Use the arrows to switch requests. Click × to hide the panel, then click the shield count in the title bar or **Review** in Agents to reopen it. Each request expires independently after 90 seconds, even when hidden. Restart older MCP clients to load the version that reports time remaining.
 
@@ -40,16 +40,19 @@ Save the host and SSH username first. Select the client and host in **Settings �
 
 If trust is missing, click **Verify Host**. Terust performs a key exchange without sending login credentials or opening a shell. Compare the host, port, algorithm and SHA256 fingerprint with a trusted source. Select **Trust Host** only after they match. If a synced fingerprint conflicts with the server, investigate the change first.
 
-Choose an access level, select **Save Access** and confirm. Trust and authorization are separate.
+Turn on **Enable host access**, choose an access level, select **Save Access** and confirm. Turning the switch off and saving revokes the grant. Restart stdio clients after upgrading so they use the new rules.
 
 | Level | Scope |
 | --- | --- |
-| Disabled | The host is hidden from this client. |
-| Snippets Only | The client may read and run the selected scripts. Changing the contents invalidates the previous approval. |
-| Ask Before Execution | Ordinary commands require a one-time Desktop decision. Approved snippets may run directly. |
+| Read Only | Built-in checks and permitted SFTP reads. Rejects other commands with `read_only`, blocks snippets, interactive shells, file changes and log annotations. |
+| Ask Before Changes | Default when enabling a host. Built-in checks and permitted SFTP reads run automatically. Every other command, shared script and SFTP change requires one approval. |
 | Full Access | Allows arbitrary commands and an independent interactive shell as the SSH user. |
 
-SFTP tools and log reading have separate permissions, both off initially. Restricting SFTP cannot constrain a shell. Use a dedicated remote account with only the permissions required. **Apply to Group** overwrites the selected group's existing grants as one operation. New or moved hosts require separate approval.
+Existing Vault v32 grants keep their restrictions under **Ask Before Changes → Advanced options**. **Require approval for every command** also prompts for built-in checks. **Allow only shared snippets** disables ordinary commands and runs explicitly shared scripts without prompting. These options are mutually exclusive. Sharing permits reading the script. Editing it invalidates the grant for that script. Both options require approval for SFTP writes.
+
+SFTP and log access start off. Enable SFTP for an absolute remote folder. Writes, uploads and renames follow the host level. A previous read-only SFTP limit stays in place until you toggle SFTP off and back on. Local file uploads always require one confirmation per file. Restricting SFTP cannot constrain a shell. Use a dedicated remote account with only the permissions required. **Apply to Group** overwrites the selected group's existing grants as one operation. New or moved hosts require separate approval.
+
+Built-in checks include `uptime`, `id -u`, `uname -a`, `cat /etc/os-release`, `lscpu`, `free -h`, `ps aux | grep nginx`, `df -h /`, `lsblk -f`, `ip route`, `ss -tulnp`, `systemctl status nginx` and `journalctl -u nginx -n 50`. The [rules](../crates/automation/src/readonly.rs) check every argument and allow up to four limited filters using `grep`, `wc`, `head` or `tail`. Quotes, substitutions, redirection, command lists and unknown options require review or are denied. Use SFTP for application files. Checks run with a clean environment and system search path and depend on trusted Unix login shells, `/usr/bin/env` and system utilities. Missing programs do not trigger a retry with the original command. Process arguments and logs may contain sensitive data. Enforce strict read-only access on the server.
 
 The agent does not use an interactive Desktop login. Preapproved tasks can run with Desktop closed when credentials are available without a prompt. Keep Desktop open for approvals. Changes to the endpoint, effective port, authentication method or trusted fingerprint can require another grant.
 

@@ -1,5 +1,63 @@
 use super::*;
 
+pub(super) async fn review_writes(
+    agent: &mut TestClient,
+    monitor: &Monitor,
+    host: i64,
+    root: &Path,
+) -> Result<()> {
+    let path = root.join("change.txt");
+    std::fs::write(&path, "original")?;
+    let args = json!({"host_id":host,"path":path,"text":"changed","overwrite":true});
+    let mut previous = 0;
+    for allow in [false, true] {
+        let decision = async {
+            loop {
+                for (peer, report) in monitor.reports() {
+                    for job in report.jobs {
+                        if job.operation == "write_file"
+                            && job.id > previous
+                            && let Some(request) = job.approval
+                        {
+                            assert!(request.contains("change.txt"));
+                            assert!(request.contains("7 bytes"));
+                            assert!(request.contains("Allow overwrite  true"));
+                            assert_eq!(std::fs::read_to_string(&path)?, "original");
+                            monitor.send(
+                                peer,
+                                if allow {
+                                    Action::Allow(job.id)
+                                } else {
+                                    Action::Deny(job.id)
+                                },
+                            );
+                            return Ok::<_, anyhow::Error>(job.id);
+                        }
+                    }
+                }
+                sleep(Duration::from_millis(25)).await;
+            }
+        };
+        let (answer, task) = timeout(Duration::from_secs(8), async {
+            tokio::try_join!(agent.tool("write_file", args.clone()), decision)
+        })
+        .await??;
+        previous = task;
+        assert_eq!(answer["task_id"], task);
+        if allow {
+            assert_eq!(answer["written"], 7, "{answer}");
+        } else {
+            assert_eq!(answer["error"], "approval_denied");
+        }
+        let read = agent
+            .tool("read_file", json!({"host_id":host,"path":path}))
+            .await?;
+        assert_eq!(read["text"], if allow { "changed" } else { "original" });
+    }
+    std::fs::remove_file(path)?;
+    Ok(())
+}
+
 async fn review(monitor: &Monitor, after: u64, allow: bool) -> Result<u64> {
     timeout(Duration::from_secs(8), async {
         loop {

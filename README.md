@@ -31,7 +31,7 @@ Open **Vaults → Hosts → New host** to add your first server. For a local ter
 
 ## Use an agent over MCP
 
-Open **Settings → MCP** to connect Codex, Claude Code, Cursor or another [MCP client](docs/mcp.en.md). New clients start with an empty host list. Verify a test host’s fingerprint, select **Ask Before Execution** and save the grant. Ask the agent to run `uptime`. You can check the host and command in the floating panel, then approve once or deny without leaving your terminal.
+Open **Settings → MCP** to connect Codex, Claude Code, Cursor or another [MCP client](docs/mcp.en.md). New clients start with an empty host list. Verify a test host’s fingerprint, turn on **Enable host access** and save **Ask Before Changes**. Built-in checks such as `uptime` run automatically. Other commands require approval in Terust. Choose **Read Only** to block them.
 
 Open [Agents](docs/mcp.en.md#grouping-calls-in-agents) beside SFTP to review related operations across hosts. To [upload a local file](docs/mcp.en.md#upload-a-local-file-in-one-call), call `upload_file` once and approve it in Terust.
 

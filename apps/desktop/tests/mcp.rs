@@ -292,6 +292,23 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
         "host_not_authorized"
     );
     let targets = vault.mcp_targets()?;
+    // NO desktop monitor here. Both restricted modes must run the same
+    // controlled diagnostics, without falling through to unrestricted exec.
+    for (access, expected) in [
+        (Access::ReadOnly, "read_only"),
+        (Access::AskBeforeChanges, "approval_required"),
+    ] {
+        let restricted = Policy {
+            access,
+            ..Default::default()
+        };
+        vault.grant_mcp(client.id, &targets, &restricted)?;
+        let query = json!({"host_id":id,"command":"uname -s | head -n 1"});
+        let result = agent.tool("exec", query).await?;
+        assert_eq!(result["outcome"], "success", "{result}");
+        assert!(!result["stdout"].as_str().unwrap().trim().is_empty());
+        assert_eq!(agent.tool("exec", run.clone()).await?["error"], expected);
+    }
     let mut policy = Policy {
         access: Access::Ask,
         ..Default::default()
@@ -397,7 +414,7 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
     let root = dir.path().join("share");
     std::fs::create_dir(&root)?;
     let root = root.canonicalize()?;
-    policy.access = Access::Full;
+    policy.access = Access::AskBeforeChanges;
     policy.files = Files::Write;
     policy.root = root.to_string_lossy().into();
     policy.logs = true;
@@ -407,6 +424,9 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
         vault.mcp_control_key()?,
         &tokio::runtime::Handle::current(),
     )?;
+    upload::review_writes(&mut agent, &monitor, id, &root).await?;
+    policy.access = Access::Full;
+    vault.grant_mcp(client.id, &targets, &policy)?;
     upload::local_upload(&mut agent, &monitor, &vault, id, &root, &token).await?;
     // Desktop can leave in the middle of a task and reattach later.
     let pending = agent

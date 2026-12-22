@@ -215,7 +215,7 @@ async fn http_three_sessions_share_approvals_but_never_tasks_or_outputs() -> Res
     vault.enable_mcp_http(true)?;
     let a = vault.add_mcp_client("巡检助手·华东")?;
     let b = vault.add_mcp_client("Claude Code")?;
-    for (client, access) in [(&a, Access::Ask), (&b, Access::Full)] {
+    for (client, access) in [(&a, Access::AskBeforeChanges), (&b, Access::Full)] {
         vault.grant_mcp(
             client.id,
             &vault.mcp_targets()?,
@@ -236,6 +236,9 @@ async fn http_three_sessions_share_approvals_but_never_tasks_or_outputs() -> Res
     let mut second = Http::new(listener.port(), &vault.mcp_token(&a)?)?;
     let mut third = Http::new(listener.port(), &vault.mcp_token(&b)?)?;
     tokio::try_join!(first.init(), second.init(), third.init())?;
+    let query = json!({"host_id":id,"command":"id -u"});
+    let result = timeout(Duration::from_secs(6), first.tool("exec", query.clone())).await??;
+    assert_eq!(result["outcome"], "success", "{result}");
     let approve = async {
         loop {
             let reports = monitor.reports();
@@ -352,6 +355,19 @@ async fn http_three_sessions_share_approvals_but_never_tasks_or_outputs() -> Res
             .await?["stdout"],
         "first"
     );
+    vault.grant_mcp(
+        a.id,
+        &vault.mcp_targets()?,
+        &Policy {
+            access: Access::ReadOnly,
+            ..Default::default()
+        },
+    )?;
+    assert_eq!(first.tool("exec", query).await?["outcome"], "success");
+    let denied = second
+        .tool("exec", json!({"host_id":id,"command":"printf hi"}))
+        .await?;
+    assert_eq!(denied["error"], "read_only");
     listener.shutdown().await;
     Ok(())
 }

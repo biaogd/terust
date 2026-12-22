@@ -296,7 +296,7 @@ impl Settings {
     }
 }
 
-fn switch(p: Colors, id: &'static str, label: &'static str, on: bool) -> Stateful<Div> {
+pub(super) fn switch(p: Colors, id: &'static str, label: &'static str, on: bool) -> Stateful<Div> {
     row()
         .id(id)
         .debug_selector(move || id.into())

@@ -132,7 +132,7 @@ Use a loopback bind address for access from the listening machine alone. Binding
 
 ## Review agent tasks
 
-[Connect a client and grant a test host](mcp.en.md#connect-codex) in **Settings → MCP**. With **Ask Before Execution**, ordinary commands open a floating approval panel over the current tab. Click the shield count in the tab bar to reopen a hidden request.
+[Connect a client and grant a test host](mcp.en.md#connect-codex) in **Settings → MCP**. With **Ask Before Changes**, built-in checks run automatically. Other commands open a floating approval panel over the current tab. Click the shield count in the tab bar to reopen a hidden request.
 
 **Agents → Overview** shows connected clients, active tasks and recent issues. Open **Activity** to find completed operations or **Host access** to review each client’s grants. See the [multi-host example](mcp.en.md#grouping-calls-in-agents).
 

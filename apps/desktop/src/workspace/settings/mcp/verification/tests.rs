@@ -124,7 +124,7 @@ fn verify_host_before_granting_access(cx: &mut TestAppContext) {
         cx.pending_prompt()
             .unwrap()
             .1
-            .contains("Ask Before Execution")
+            .contains("Ask Before Changes · Every command")
     );
     cx.simulate_prompt_answer("Save Access");
     ui.run_until_parked();

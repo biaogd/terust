@@ -31,7 +31,7 @@ v0.1.2 至 v0.2.1 用户可在 [Settings → Version](docs/guide.zh-CN.md#应用
 
 ## 通过 MCP 使用 Agent
 
-在 **Settings → MCP** 接入 Codex、Claude Code、Cursor 或其他 [MCP 客户端](docs/mcp.md)。每个新客户端的主机列表默认为空。核对主机指纹后，选择 **Ask Before Execution** 并保存授权。让 Agent 在测试机执行 `uptime`，你可以留在当前终端，在浮窗里核对主机和命令后单次放行或拒绝。
+在 **Settings → MCP** 接入 Codex、Claude Code、Cursor 或其他 [MCP 客户端](docs/mcp.md)。每个新客户端的主机列表默认为空。核对测试主机指纹后，打开 **Enable host access** 并保存默认的 **Ask Before Changes**。`uptime` 等内置巡检自动执行，其余命令需在 Terust 确认。选择 **Read Only** 可直接拒绝其余命令。
 
 在 SFTP 旁打开 [Agents](docs/mcp.md#agents-任务视图)，可按任务查看跨主机操作。使用 `upload_file` [上传本机文件](docs/mcp.md#一次上传一个本机文件)时，每个文件只需调用一次并在 Terust 确认。
 

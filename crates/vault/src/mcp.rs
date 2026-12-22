@@ -29,6 +29,9 @@ pub struct Client {
 pub enum Access {
     #[default]
     Disabled,
+    ReadOnly,
+    AskBeforeChanges,
+    // Existing v32 values remain distinct restrictions of Ask Before Changes.
     SnippetsOnly,
     Ask,
     Full,
@@ -54,11 +57,25 @@ pub struct Policy {
 }
 
 impl Policy {
+    pub fn can_write_files(&self) -> bool {
+        self.files == Files::Write && !matches!(self.access, Access::Disabled | Access::ReadOnly)
+    }
+
+    fn validate_access(&self) -> Result<()> {
+        ensure!(
+            self.access != Access::ReadOnly
+                || (self.files != Files::Write && self.snippets.is_empty()),
+            "Read Only cannot grant SFTP writes or shared scripts."
+        );
+        Ok(())
+    }
+
     pub fn allow_snippet(&mut self, s: &SavedSnippet) {
         self.snippets.insert(s.id, hash(&s.script));
     }
     pub fn allows(&self, s: &SavedSnippet) -> bool {
-        self.snippets.get(&s.id) == Some(&hash(&s.script))
+        !matches!(self.access, Access::Disabled | Access::ReadOnly)
+            && self.snippets.get(&s.id) == Some(&hash(&s.script))
     }
 }
 
@@ -497,6 +514,7 @@ impl Vault {
 
     // Compare the exact targets displayed by Desktop before committing any grant.
     pub fn grant_mcp(&self, client: i64, targets: &[McpTarget], policy: &Policy) -> Result<()> {
+        policy.validate_access()?;
         let mut db = self.db()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let hosts = Self::read_hosts(&tx)?;
@@ -665,6 +683,7 @@ impl Vault {
                 continue;
             }
             let policy: Policy = serde_json::from_str(&row.get::<_, String>(5)?)?;
+            policy.validate_access()?;
             if policy.access != Access::Disabled {
                 grants.push(Grant {
                     credential_epoch: row.get(6)?,

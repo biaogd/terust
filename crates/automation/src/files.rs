@@ -13,7 +13,7 @@ pub(super) struct LocalUpload(String);
 
 impl LocalUpload {
     // Do not probe the local filesystem until Desktop has approved this request.
-    pub(super) fn parse(args: &Value, root: &str) -> Result<Option<Self>> {
+    pub(super) fn parse(args: &Value) -> Result<Option<Self>> {
         ensure!(
             args.get("local_path").is_some() != args.get("base64").is_some(),
             "invalid_arguments"
@@ -22,7 +22,6 @@ impl LocalUpload {
             return Ok(None);
         }
         let source = string(args, "local_path")?;
-        let dest = string(args, "path")?;
         let path = std::path::Path::new(source);
         ensure!(
             path.is_absolute()
@@ -30,19 +29,8 @@ impl LocalUpload {
                 && !path
                     .components()
                     .any(|c| c == std::path::Component::ParentDir)
-                && [source, dest].iter().all(|s| {
-                    s.len() <= 8192
-                        && !s
-                            .chars()
-                            .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
-                }),
+                && valid_name(source),
             "invalid_arguments"
-        );
-        let destination = components(dest)?;
-        let base = components(root)?;
-        ensure!(
-            destination.starts_with(&base) && destination.len() > base.len(),
-            "outside_directory"
         );
         Ok(Some(Self(source.to_owned())))
     }
@@ -68,6 +56,61 @@ impl LocalUpload {
         .context("local_file_unavailable")?;
         Ok(tokio::fs::File::from_std(file))
     }
+}
+
+fn valid_name(s: &str) -> bool {
+    s.len() <= 8192
+        && !s
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+}
+
+// Reject invalid writes before requesting approval. The SFTP channel still
+// checks canonical paths and symlinks immediately before use.
+pub(super) fn validate_destination(args: &Value, op: &str, root: &str) -> Result<()> {
+    let base = components(root)?;
+    let check = |key| -> Result<()> {
+        let path = string(args, key)?;
+        ensure!(valid_name(path), "invalid_arguments");
+        let parts = components(path)?;
+        ensure!(
+            parts.starts_with(&base) && parts.len() > base.len(),
+            "outside_directory"
+        );
+        Ok(())
+    };
+    check("path")?;
+    if op == "rename_file" {
+        check("destination")?;
+    }
+    Ok(())
+}
+
+pub(super) fn review(op: &str, args: &Value) -> Result<String> {
+    let path = string(args, "path")?;
+    let overwrite = args["overwrite"] == true;
+    let request = match op {
+        "rename_file" => format!(
+            "SFTP rename\nFrom  {path:?}\nTo  {:?}",
+            string(args, "destination")?
+        ),
+        "write_file" | "upload_file" => {
+            let bytes = if op == "write_file" {
+                string(args, "text")?.len()
+            } else {
+                STANDARD
+                    .decode(string(args, "base64")?)
+                    .context("invalid_base64")?
+                    .len()
+            };
+            ensure!(bytes <= LIMIT, "file_too_large");
+            format!(
+                "SFTP {op}\nRemote file  {path:?}\nSize  {bytes} bytes\nAllow overwrite  {overwrite}"
+            )
+        }
+        _ => bail!("unknown_tool"),
+    };
+    Ok(request)
 }
 
 // Validate each path on the same channel used for the subsequent operation.

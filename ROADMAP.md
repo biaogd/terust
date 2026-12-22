@@ -4,6 +4,8 @@
 
 ## 公开源码验收
 
+- **未发布 · MCP 主机权限**。macOS Termius 10.4.1 主窗口和 Settings 未见对应入口。Terust 提供独立启用开关、Read Only、Ask Before Changes、Full Access 和两个高级选项。沿用 Vault v32。详见[权限和巡检范围](docs/mcp.md#权限和日志)。[设置测试](apps/desktop/src/workspace/settings/mcp.rs)覆盖主机切换和默认档位。[巡检规则](crates/automation/src/readonly/tests.rs)和[权限测试](crates/automation/src/jobs/tests.rs)覆盖参数校验、脚本、SFTP 和审批超时。[stdio](apps/desktop/tests/mcp.rs) 与 [HTTP](apps/desktop/tests/support/mcp_http.rs) 通过隔离的本机 OpenSSH 验证免审批巡检和未知命令处理。
+
 - [v0.2.2 正式版](releases/v0.2.2.md) 汇总 Agents、跳板链、Hosts 连接选项、MCP 单次上传与终端修复。沿用 beta.3 的 Vault v32，从 v0.2.1 等旧版本升级前请备份整个 Vault。
 
 - **MCP 本机文件上传，v0.2.2**。macOS Termius 10.4.1 的主窗口和 Settings 未见 MCP 入口。Terust 的 [upload_file](docs/mcp.md#一次上传一个本机文件) 支持逐文件审批后流式上传，保留 Base64 输入和 Vault v32。[OpenSSH 回环测试](apps/desktop/tests/support/mcp_upload.rs)通过 stdio 和本机 HTTP 分别上传 2 MiB 加 17 字节的文件，核对任务、审批、审计条数和完整内容。[权限测试](crates/automation/src/jobs/tests.rs)覆盖未授权、目录越界、桌面离线和审批过期。[SFTP 测试](crates/ssh/src/sftp/transfer/staged.rs)验证文件长度变化、取消和写入失败时保留原文件。

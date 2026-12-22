@@ -6,9 +6,11 @@ use tokio::sync::oneshot;
 
 const CAP: usize = 256 * 1024;
 pub(super) enum Operation {
+    Query(String),
     Command(String),
     Snippet(i64, String),
-    Files(Option<files::LocalUpload>),
+    ReadFile,
+    WriteFile(Option<files::LocalUpload>),
     Shell,
 }
 impl Operation {
@@ -17,7 +19,7 @@ impl Operation {
         match op {
             "exec" => {
                 ensure!(
-                    matches!(p.access, Access::Ask | Access::Full),
+                    !matches!(p.access, Access::Disabled | Access::SnippetsOnly),
                     "execution_not_authorized"
                 );
                 let command = string(args, "command")?;
@@ -25,6 +27,12 @@ impl Operation {
                     !command.trim().is_empty() && command.len() <= 8192 && !command.contains('\0'),
                     "invalid_command"
                 );
+                if matches!(p.access, Access::ReadOnly | Access::AskBeforeChanges) {
+                    if let Some(query) = readonly::compile(command) {
+                        return Ok(Self::Query(query));
+                    }
+                    ensure!(p.access != Access::ReadOnly, "read_only");
+                }
                 Ok(Self::Command(command.into()))
             }
             "run_snippet" => {
@@ -43,16 +51,17 @@ impl Operation {
             }
             "list_directory" | "read_file" | "file_stat" | "download_file" => {
                 ensure!(p.files != Files::Disabled, "files_not_authorized");
-                Ok(Self::Files(None))
+                Ok(Self::ReadFile)
             }
             "write_file" | "upload_file" | "rename_file" => {
-                ensure!(p.files == Files::Write, "files_not_authorized");
+                ensure!(p.can_write_files(), "files_not_authorized");
+                files::validate_destination(args, op, &p.root)?;
                 let local = if op == "upload_file" {
-                    files::LocalUpload::parse(args, &p.root)?
+                    files::LocalUpload::parse(args)?
                 } else {
                     None
                 };
-                Ok(Self::Files(local))
+                Ok(Self::WriteFile(local))
             }
             _ => bail!("unknown_tool"),
         }
@@ -354,15 +363,24 @@ impl Job {
         operation: Operation,
         args: &Value,
     ) -> Result<Value> {
-        match &operation {
-            Operation::Command(command) if self.grant.policy.access == Access::Ask => {
-                self.approve(owner, command).await?;
+        let access = self.grant.policy.access;
+        let review = match &operation {
+            Operation::Command(command) if access != Access::Full => Some(command.clone()),
+            Operation::Snippet(_, code)
+                if !matches!(access, Access::Full | Access::SnippetsOnly) =>
+            {
+                Some(format!("Run shared snippet\n\n{code}"))
             }
-            Operation::Files(Some(upload)) => {
-                self.approve(owner, &upload.request(args)?).await?;
-                owner.verify(&self.grant)?;
+            // One combined decision for both the local read and remote write.
+            Operation::WriteFile(Some(upload)) => Some(upload.request(args)?),
+            Operation::WriteFile(None) if access != Access::Full => {
+                Some(files::review(&self.op, args)?)
             }
-            _ => {}
+            _ => None,
+        };
+        if let Some(request) = review {
+            self.approve(owner, &request).await?;
+            owner.verify(&self.grant)?;
         }
         self.state.lock().unwrap().status = "connecting";
         let work =
@@ -379,7 +397,9 @@ impl Job {
                     );
                 }
                 match operation {
-                    Operation::Snippet(_, command) | Operation::Command(command) => {
+                    Operation::Snippet(_, command)
+                    | Operation::Query(command)
+                    | Operation::Command(command) => {
                         if self.epoch.is_some() {
                             self.state.lock().unwrap().logged_command =
                                 Some(zeroize::Zeroizing::new(command.clone()));
@@ -395,7 +415,10 @@ impl Job {
                             })?;
                         Ok(json!({"exit_code":exit}))
                     }
-                    Operation::Files(local) => {
+                    Operation::ReadFile => {
+                        files::run(conn, &self.grant.policy, &self.op, args, None).await
+                    }
+                    Operation::WriteFile(local) => {
                         files::run(conn, &self.grant.policy, &self.op, args, local).await
                     }
                     Operation::Shell => {

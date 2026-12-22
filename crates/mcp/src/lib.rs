@@ -36,7 +36,7 @@ const TOOLS: &[(&str, &str, &str)] = &[
     ),
     (
         "exec",
-        "Run a command on a fresh non-PTY channel. Timeout in seconds (default 30). Set background to return a task ID. Check outcome and exit_code even when completed. For unknown, verify remote state before retrying.",
+        "Run a command on a fresh non-PTY channel. read_only permits only built-in Unix queries (e.g. uptime, df -h, ps aux, systemctl status nginx, journalctl -u nginx -n 50). ask_before_changes asks for other commands. Use SFTP for application files. Timeout in seconds (default 30). Set background to return a task ID. Check outcome and exit_code even when completed. For unknown, verify remote state before retrying.",
         "host_id command background? timeout? task_group_id? task_name?",
     ),
     (
@@ -71,7 +71,7 @@ const TOOLS: &[(&str, &str, &str)] = &[
     ),
     (
         "run_snippet",
-        "Run the exact approved script, without interpolation or additional targets. Check outcome and exit_code even when completed. Verify unknown results before retrying.",
+        "Run the exact shared script, without interpolation or additional targets. May require Desktop approval. Check outcome and exit_code even when completed. Verify unknown results before retrying.",
         "host_id snippet_id background? timeout? task_group_id? task_name?",
     ),
     (

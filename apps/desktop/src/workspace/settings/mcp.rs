@@ -5,6 +5,7 @@ use terust_mcp::config::{ClientPlan, ClientStatus, Format, Transport};
 use terust_model::Host;
 use terust_vault::mcp::{Access, Client, Files, McpTarget as Target, Policy};
 
+mod access;
 mod verification;
 
 const CONTROL_TEXT: f32 = 14.;
@@ -34,6 +35,7 @@ pub(super) struct Panel {
     selected: Option<i64>,
     host: Option<HostId>,
     policy: Policy,
+    advanced_access: bool,
     targets: Vec<Target>,
     reveal_access: Option<ScrollHandle>,
     message: Option<String>,
@@ -114,18 +116,6 @@ fn pick<
         })
 }
 
-const MODES: [(&str, Access); 4] = [
-    ("Disabled", Access::Disabled),
-    ("Snippets Only", Access::SnippetsOnly),
-    ("Ask Before Execution", Access::Ask),
-    ("Full Access", Access::Full),
-];
-const FILES: [(&str, Files); 3] = [
-    ("Disabled", Files::Disabled),
-    ("Read Only", Files::Read),
-    ("Read & Write", Files::Write),
-];
-
 fn agent_state(
     agent: Format,
     status: &Result<ClientStatus, String>,
@@ -188,6 +178,7 @@ impl Panel {
             host,
             selected: None,
             policy: Default::default(),
+            advanced_access: false,
             targets: vec![],
             reveal_access: None,
             agent: Format::Codex,
@@ -270,6 +261,7 @@ impl Panel {
             } else {
                 Policy::default()
             };
+            self.advanced_access = matches!(self.policy.access, Access::Ask | Access::SnippetsOnly);
             self.root.update(cx, |input, cx| {
                 input.set_value(self.policy.root.clone(), w, cx)
             });
@@ -554,9 +546,9 @@ impl Panel {
                 .unwrap_or_default()
         );
         let detail = format!(
-            "{} · Files: {} · {} approved scripts · Logs: {}\n\n{}",
-            MODES.iter().find(|m| m.1 == policy.access).unwrap().0,
-            FILES.iter().find(|m| m.1 == policy.files).unwrap().0,
+            "{} · SFTP: {} · {} shared scripts · Logs: {}\n\n{}",
+            access::summary(policy.access),
+            access::file_summary(&policy),
             policy.snippets.len(),
             policy.logs,
             targets
@@ -764,58 +756,28 @@ impl Panel {
                 )
             });
         let mode = self.policy.access;
-        body = body.child(row().justify_between().child("Access level").child(pick(
-            "mcp-mode",
-            MODES.iter().find(|m| m.1 == mode).unwrap().0.into(),
-            MODES.iter().map(|m| (m.0.into(), m.1)).collect(),
-            |s, choice, _, cx| {
-                s.policy.access = choice;
-                s.message = None;
-                cx.notify();
-            },
-            cx,
-        )));
+        body = self.access_controls(body, p, cx);
         if mode != Access::Disabled {
-            let explanation = match mode {
-                Access::Full => {
-                    "Commands and shells run without approval, outside SFTP restrictions."
-                }
-                Access::Ask => {
-                    "Approve commands in Desktop. Shared scripts and files are preapproved."
-                }
-                _ => "Only selected scripts may run. Review them before sharing.",
-            };
-            body = body.child(p.note(explanation).w_full().flex_none().whitespace_normal());
-            let files = self.policy.files;
-            body = body
-                .child(row().justify_between().child("SFTP access").child(pick(
-                    "mcp-files",
-                    FILES.iter().find(|m| m.1 == files).unwrap().0.into(),
-                    FILES.iter().map(|m| (m.0.into(), m.1)).collect(),
-                    |s, v, _, cx| {
-                        s.policy.files = v;
+            body = body.child(
+                Checkbox::new("mcp-logs")
+                    .checked(self.policy.logs)
+                    .label("Allow access to this client’s own session logs")
+                    .on_click(cx.listener(|s, b: &bool, _, cx| {
+                        s.policy.logs = *b;
                         cx.notify();
-                    },
-                    cx,
-                )))
-                .when(files != Files::Disabled, |d| d.child(field(&self.root)))
-                .child(
-                    Checkbox::new("mcp-logs")
-                        .checked(self.policy.logs)
-                        .label("Allow access to this client’s own session logs")
-                        .on_click(cx.listener(|s, b: &bool, _, cx| {
-                            s.policy.logs = *b;
-                            cx.notify();
-                        })),
-                );
-            if let Ok(scripts) = self.vault.snippets()
+                    })),
+            );
+            if mode != Access::ReadOnly
+                && let Ok(scripts) = self.vault.snippets()
                 && !scripts.is_empty()
             {
                 body = body.child(p.heading("Shared snippets")).child(
-                    p.note("Clients can read and run selected scripts. Edits invalidate access.")
-                        .w_full()
-                        .flex_none()
-                        .whitespace_normal(),
+                    p.note(
+                        "Clients can read selected scripts. Editing a script invalidates access.",
+                    )
+                    .w_full()
+                    .flex_none()
+                    .whitespace_normal(),
                 );
                 for script in scripts {
                     let id = script.id;
@@ -1313,6 +1275,18 @@ mod tests {
         };
         check(&mut settings, second.id, dest, Access::Disabled);
         assert!(settings.debug_bounds("mcp-route").is_some());
+        assert!(settings.debug_bounds("mcp-mode").is_none());
+        let toggle = |ui: &mut VisualTestContext, key: &'static str| {
+            let point = ui.debug_bounds(key).expect(key).center();
+            ui.simulate_click(point, Modifiers::default());
+            ui.run_until_parked();
+        };
+        toggle(&mut settings, "mcp-enable-host");
+        check(&mut settings, second.id, dest, Access::AskBeforeChanges);
+        assert!(settings.debug_bounds("mcp-mode").is_some());
+        assert!(settings.debug_bounds("mcp-files").is_some());
+        toggle(&mut settings, "mcp-enable-host");
+        check(&mut settings, second.id, dest, Access::Disabled);
         assert!(vault.mcp_grants(second.id).unwrap().is_empty());
         click("permission-1-1");
         check(&mut settings, first.id, gateway, Access::Ask);

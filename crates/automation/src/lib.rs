@@ -3,6 +3,7 @@ mod engine;
 mod files;
 pub mod ipc;
 mod jobs;
+mod readonly;
 mod tasks;
 use anyhow::{Context, Result, bail, ensure};
 pub use engine::{Engine, SessionId};
@@ -423,6 +424,9 @@ impl Session {
                     .find(|s| s.id == target)
                     .context("snippet_not_authorized")?;
                 Ok(json!({"id":s.id,"label":s.label,"script":s.script}))
+            }
+            "bookmark_log" | "comment_log" if grant.policy.access == Access::ReadOnly => {
+                bail!("read_only")
             }
             "list_logs" | "get_log" | "bookmark_log" | "comment_log" => {
                 self.logs(op, &args, &grant)
