@@ -7379,7 +7379,7 @@ dependencies = [
 
 [[package]]
 name = "terust"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "chrono",
@@ -7419,7 +7419,7 @@ dependencies = [
 
 [[package]]
 name = "terust-automation"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "async-channel 2.5.0",
@@ -7440,7 +7440,7 @@ dependencies = [
 
 [[package]]
 name = "terust-import"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "csv",
@@ -7451,7 +7451,7 @@ dependencies = [
 
 [[package]]
 name = "terust-mcp"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "http-body-util",
@@ -7470,7 +7470,7 @@ dependencies = [
 
 [[package]]
 name = "terust-model"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "serde",
@@ -7479,7 +7479,7 @@ dependencies = [
 
 [[package]]
 name = "terust-platform"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "async-io",
@@ -7499,7 +7499,7 @@ dependencies = [
 
 [[package]]
 name = "terust-pty"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "encoding_rs",
@@ -7511,7 +7511,7 @@ dependencies = [
 
 [[package]]
 name = "terust-session"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "async-channel 2.5.0",
@@ -7523,7 +7523,7 @@ dependencies = [
 
 [[package]]
 name = "terust-ssh"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "async-channel 2.5.0",
@@ -7541,7 +7541,7 @@ dependencies = [
 
 [[package]]
 name = "terust-sync"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -7560,7 +7560,7 @@ dependencies = [
 
 [[package]]
 name = "terust-terminal"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "alacritty_terminal",
  "regex-syntax",
@@ -7568,7 +7568,7 @@ dependencies = [
 
 [[package]]
 name = "terust-vault"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "anyhow",
  "ring",

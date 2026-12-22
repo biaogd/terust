@@ -1,5 +1,13 @@
 [Terust](README.md) · [简体中文](#中文版)
 
+# Terust 0.2.3 · MCP host access and task retries · 2026-12-22
+
+**Back up your vault before upgrading.** Finish transfers and quit Terust and all MCP clients. Terust 0.2.3 keeps the v32 schema used by 0.2.2. Restart MCP clients after installing. Older versions cannot read the new access levels. To roll back after saving those levels, restore your backup.
+
+- **MCP host access** now has an enable switch and three levels. Read Only permits built-in checks and authorized SFTP reads. Ask Before Changes runs checks such as `uptime` and `df -h` automatically and asks before other commands, shared scripts and file changes. Full Access allows an interactive shell. New hosts remain hidden until you grant access.
+- Existing per-command approval and snippets-only grants remain under **Advanced options**. SFTP retains existing read-only limits. Uploading a local file still requires one confirmation per file.
+- **Agents** now clears a failed step from the task status after a successful retry on the same target. Activity keeps the original error. Unrelated checks do not clear the failure.
+
 # Terust 0.2.2 · Agents, jump hosts and file uploads · 2026-12-21
 
 **Back up your entire vault directory before upgrading.** Finish transfers and agent tasks, quit Terust and all MCP clients, and keep access to your system keychain. Desktop, MCP and the CLI can each migrate older vaults to v32. Beta.3 already uses v32. To roll back to v0.2.1, beta.1 or beta.2, restore your pre-upgrade backup.
@@ -103,6 +111,14 @@ The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includ
 - Back up your vault before upgrading to schema v26. Keep databases, invitations, recovery codes and MCP tokens out of source control.
 
 ## 中文版
+
+**Terust 0.2.3 MCP 主机权限与任务重试 · 2026-12-22**
+
+**升级前请完成传输，退出 Terust 和所有 MCP 客户端并备份整个 Vault。** 0.2.3 沿用 0.2.2 的 Vault v32。安装后请重启 MCP 客户端。旧版无法识别新增的权限档位，保存新档位后如需回退，请恢复升级前的备份。
+
+- **MCP 主机权限**增加独立启用开关。Read Only 仅允许内置巡检和已授权的 SFTP 读取。Ask Before Changes 自动放行 `uptime`、`df -h` 等巡检，其他命令、共享脚本及文件变更需要审批。Full Access 允许交互式 Shell。新主机在授权前对 Agent 不可见。
+- 原有逐条审批和仅脚本授权保留在**高级选项**中。已有的 SFTP 只读限制继续生效。本机文件上传仍按文件确认一次。
+- **Agents** 中，针对同一目标的重试成功后，先前失败的步骤不再影响任务总状态。Activity 保留原始错误，其他无关检查的成功不会清除该失败。
 
 **Terust 0.2.2 Agents、跳板链和文件上传 · 2026-12-21**
 
