@@ -8,7 +8,7 @@
 
 ## 在桌面端启用同步
 
-1. 打开 **Settings → Synchronization**。本机已有部署邀请时可用 **Use local invitation**。如果从另一台电脑部署，在输入框粘贴完整邀请，使用 **Create Vault**。
+1. 打开 **Settings → Sync**。本机已有部署邀请时可用 **Use local invitation**。如果从另一台电脑部署，在输入框粘贴完整邀请，使用 **Create Vault**。
 2. 在创建前决定是否勾选 **Sync keys and identities**。默认关闭，开启后包含托管 SSH 私钥、公钥、证书、已保存 SSH 和 Telnet 口令。密钥文件路径和外部私钥留在本机，新设备要手动重新绑定。Snippets 始终同步，脚本可能包含令牌。此版本创建后不能在线更改凭据同步策略。
 3. 核对服务地址、记录数和凭据选项，点 **Copy recovery code**，将完整恢复码保存到独立的密码管理器并清理剪贴板。点击 **I saved it · Create Vault** 才会提交首份加密快照。恢复码能够接管整个 Vault，不要发到聊天、工单或服务器。初始化邀请和恢复码用途不同。
 4. 在另一台电脑打开同一菜单，点 **Create device request → Copy device request**。保持应用运行，通过可信渠道将公开请求带到管理设备。在管理设备粘贴请求，点 **Approve device request**，直接核对两台屏幕上的设备 ID 后确认。点 **Copy approval**，将批准信息粘回新设备并选 **Join with approval**。检查两边的记录数量和凭据策略，点 **Confirm and merge**。
@@ -18,7 +18,7 @@
 
 ## 怎样确认同步完成
 
-点击主窗口右上角的同步图标、在 macOS 应用菜单选择 **Synchronization…** 或在 **Settings → Account** 点击 **Manage sync**，都会在同一个设置窗口中打开同步页。离开此页会清除尚未提交的输入和设备操作确认。已生成的配对请求和正在执行的同步任务由应用继续维护。
+点击主窗口右上角的同步图标，或在 **Settings → Account** 点击 **Set up sync** 或 **Manage sync**，都能在同一个设置窗口中打开 **Sync** 页。离开此页会清除尚未提交的输入和设备操作确认。已生成的配对请求和正在执行的同步任务由应用继续维护。
 
 绿色云朵对勾表示已同步，蓝色双箭头表示同步中，红色云朵叹号表示同步失败或有冲突。悬停可查看状态，已同步时还会显示最近成功时间。点击图标可核对版本、时间、服务器记录数、主机数和待上传数量。**Pending 0** 且显示 **Synced with server** 表示在上一次成功核对时，本机同步范围内的数据与服务器一致。要检查第二台设备，分别点击 **Sync now** 并核对两端的版本号。设备列表只表示授权关系。
 

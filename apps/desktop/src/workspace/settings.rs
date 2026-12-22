@@ -34,7 +34,7 @@ enum Page {
 }
 const PAGES: [(Page, &str); 9] = [
     (Page::Account, "Account"),
-    (Page::Synchronization, "Synchronization"),
+    (Page::Synchronization, "Sync"),
     (Page::SshId, "SSH ID"),
     (Page::Invite, "Invite People"),
     (Page::Terminal, "Terminal"),
@@ -484,7 +484,7 @@ impl Render for Settings {
                 .flex_none()
                 .children(self.sync_panel.clone())
                 .when(self.sync_panel.is_none(), |s| {
-                    s.child(p.note("Synchronization is unavailable."))
+                    s.child(p.note("Sync is unavailable."))
                 }),
             Page::SshId | Page::Invite => self.service(p),
         };

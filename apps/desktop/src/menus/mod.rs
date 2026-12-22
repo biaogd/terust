@@ -59,7 +59,6 @@ fn menus() -> Vec<Menu> {
                 Item::action("Vaults", Vaults),
                 Item::action("SFTP", Sftp),
                 Item::action("Settings", Settings),
-                Item::action("Synchronization…", Synchronization),
                 Item::separator(),
                 Item::os_submenu("Services", SystemMenuType::Services),
                 Item::separator(),
@@ -262,7 +261,7 @@ fn open_settings(
 fn open_help(cx: &mut App) {
     main_window(cx, |_, w, cx| {
         #[cfg(not(target_os = "macos"))]
-        let help = "Open Vaults to add an SSH host, then double-click it to connect. Use SFTP to browse files.\n\nOpen Settings with Ctrl+, and select Shortcuts to view or change key bindings. For encrypted sync, choose Settings → Synchronization.";
+        let help = "Open Vaults to add an SSH host, then double-click it to connect. Use SFTP to browse files.\n\nOpen Settings with Ctrl+, and select Shortcuts to view or change key bindings. For encrypted sync, choose Settings → Sync.";
         #[cfg(target_os = "macos")]
         let help = concat!(
             "Open Vaults to add an SSH host, then double-click it to connect. ",
@@ -270,7 +269,7 @@ fn open_help(cx: &mut App) {
             "⌘L    New local terminal\n⌥⌘S    New serial connection\n",
             "⌘F    Find\n⌘.    Toggle terminal side-panel\n",
             "⌘= / ⌘− / ⌘0    Change or reset text size\n⌘W    Close tab\n⌘,    Settings\n\n",
-            "For encrypted sync, choose Settings → Synchronization."
+            "For encrypted sync, choose Settings → Sync."
         );
         let _answer = w.prompt(PromptLevel::Info, "Terust", Some(help), &["OK"], cx);
     });
@@ -299,4 +298,17 @@ pub(crate) fn update_activity(cx: &App) -> Vec<&'static str> {
         activity.push("MCP jobs or connections");
     }
     activity
+}
+
+#[test]
+fn app_menu_keeps_settings_without_a_separate_sync_action() {
+    let menus = menus();
+    let app = menus.iter().find(|menu| menu.name == "Terust").unwrap();
+    let has_action = |id| {
+        app.items.iter().any(|item| {
+            matches!(item, MenuItem::Action { action, .. } if action.as_any().type_id() == id)
+        })
+    };
+    assert!(has_action(std::any::TypeId::of::<Settings>()));
+    assert!(!has_action(std::any::TypeId::of::<Synchronization>()));
 }

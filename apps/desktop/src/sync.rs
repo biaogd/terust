@@ -452,7 +452,7 @@ impl Render for Panel {
             body = body.child(
                 card()
                     .debug_selector(|| "sync-status".into())
-                    .child(p.heading("Synchronization"))
+                    .child(p.heading("Sync"))
                     .child(
                         row()
                             .gap_2()
@@ -852,7 +852,7 @@ mod tests {
             px(if cfg!(target_os = "macos") { 80. } else { 52. })
         );
         assert_eq!(card.top() - header.bottom(), px(30.));
-        assert!(settings.debug_bounds("Synchronization").is_some());
+        assert!(settings.debug_bounds("Sync").is_some());
         click(&mut settings, "Account");
         click(&mut settings, "settings-sync");
         click(&mut settings, "request");
@@ -888,7 +888,7 @@ mod tests {
         settings.update(|_, cx| assert!(sync.read(cx).status.connected));
         click(&mut settings, "disconnect");
         click(&mut settings, "Account");
-        click(&mut settings, "Synchronization");
+        click(&mut settings, "Sync");
         // GPUI caches old selector bounds. The server card is shorter when
         // switching away has cleared the unfinished disconnect confirmation.
         let normal_height = settings.debug_bounds("sync-server").unwrap().size.height;

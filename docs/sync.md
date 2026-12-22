@@ -61,7 +61,7 @@ The file uses mode 0600 on Unix and inherits the user directory's permissions on
 
 ## Create the vault
 
-1. Back up your local data. In **Settings → Synchronization**, choose **Use local invitation** on the device where you deployed the Worker, or paste the full invitation on your first device.
+1. Back up your local data. In **Settings → Sync**, choose **Use local invitation** on the device where you deployed the Worker, or paste the full invitation on your first device.
 2. Decide whether to enable **Sync keys and identities** before creating the vault. It defaults to off. You cannot change this policy in place later.
 3. Click **Create Vault** and verify the origin, record count and credential policy. Choose **Copy recovery code**. Save the full code securely outside Terust, then clear the clipboard. Anyone with the code can take control of the vault.
 4. Select **I saved it · Create Vault** to upload the first encrypted snapshot. This device manages pairing and revocation.
@@ -70,7 +70,7 @@ The file uses mode 0600 on Unix and inherits the user directory's permissions on
 
 | Device | Action |
 | --- | --- |
-| New device | Open **Settings → Synchronization → Create device request → Copy device request**. Keep Terust running. A fresh local vault is easiest to merge. |
+| New device | Open **Settings → Sync → Create device request → Copy device request**. Keep Terust running. A fresh local vault is easiest to merge. |
 | Management device | Paste the request, choose **Approve device request** and compare device IDs on both screens. Confirm only a match. Send **Copy approval** back over a trusted channel. |
 | New device | Paste the approval, choose **Join with approval**, review the counts and policy, then **Confirm and merge**. Back up any existing local records first. |
 

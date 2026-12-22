@@ -11,7 +11,7 @@ fn stack() -> Div {
 
 impl Settings {
     pub(super) fn account(&self, p: Colors, cx: &Context<Self>) -> Div {
-        let mut card = p.card().gap(px(16.)).child(p.heading("Synchronization"));
+        let mut card = p.card().gap(px(16.)).child(p.heading("Sync"));
         let mut connected = false;
         if let Some(model) = &self.sync {
             let (status, busy, description, last) = model.read(cx).summary();
@@ -107,7 +107,7 @@ impl Settings {
                 "vault",
                 "Personal vault",
                 "Team invitations are unavailable in Terust.",
-                "Pair your own devices in Settings → Synchronization.",
+                "Pair your own devices in Settings → Sync.",
             )
         };
         stack().child(

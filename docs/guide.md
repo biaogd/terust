@@ -81,7 +81,7 @@ A slash separates group levels. Quote comma-separated tags. The optional `Passwo
 
 ## Terminal and files
 
-When the tab bar fills up, click **…** to search open tabs. Hover over the cloud icon for sync status or click it to open **Settings → Synchronization**.
+When the tab bar fills up, click **…** to search open tabs. Hover over the cloud icon for sync status or click it to open **Settings → Sync**.
 
 Vim receives wheel events when mouse mode is on. After Vim exits, the wheel scrolls terminal history again. If the program has not enabled bracketed paste, Terust blocks the entire paste when it contains a line break, even a single trailing return. If you see **Paste blocked**, check the text and remove line breaks before retrying.
 

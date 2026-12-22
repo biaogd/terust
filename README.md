@@ -53,7 +53,7 @@ Agents use separate SSH sessions. No open terminal tab is required. Terust defau
 - **SFTP** — Browse two panes and resolve name conflicts. Pause, verify and resume individual uploads and downloads while Terust stays open.
 - **[Snippets](docs/guide.md#reuse-commands)** — Organize scripts in packages. Paste into the current tab for review or run on selected hosts.
 - **[Logs](docs/guide.md#logs-and-troubleshooting)** — Opt in to encrypted local session logs. Bookmark sessions and add comments. Logs stay on this device.
-- **[Sync](docs/sync.md)** — Deploy a Cloudflare Worker and D1 database for your personal vault. Terust encrypts data before upload and excludes saved passwords and managed keys by default. Pair devices in **Settings → Synchronization** and hover over the cloud icon to check sync status. Keep the recovery code separate from your backups.
+- **[Sync](docs/sync.md)** — Deploy a Cloudflare Worker and D1 database for your personal vault. Terust encrypts data before upload and excludes saved passwords and managed keys by default. Pair devices in **Settings → Sync** and hover over the cloud icon to check sync status. Keep the recovery code separate from your backups.
 
 ## Run from source
 
