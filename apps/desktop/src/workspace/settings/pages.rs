@@ -262,11 +262,10 @@ impl Settings {
                     .gap_3()
                     .child(icon("vault", 18., p.muted))
                     .child(div().flex_1().child("Personal"))
-                    .child(choice(
+                    .child(self.choice(
                         "log-retention",
                         enabled,
                         &[("Enabled", true), ("Disabled", false)],
-                        p.ink,
                         |s, v, cx| s.change(cx, |p| p.logs = v),
                         cx,
                     )),

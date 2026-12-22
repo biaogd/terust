@@ -72,51 +72,6 @@ fn route_details((host, verified): &Target) -> String {
     }
     details
 }
-fn pick<
-    T: Clone + 'static,
-    F: Fn(&mut Panel, T, &mut Window, &mut Context<Panel>) + Clone + 'static,
->(
-    id: &'static str,
-    title: String,
-    options: Vec<(String, T)>,
-    apply: F,
-    cx: &Context<Panel>,
-) -> impl IntoElement + use<T, F> {
-    let view = cx.weak_entity();
-    let selected = title.clone();
-    let p = palette();
-    let action = id == "mcp-install";
-    Button::new(id)
-        .ghost()
-        .h(px(if action { CONTROL_HEIGHT } else { 32. }))
-        .px(px(if action { 13. } else { 0. }))
-        .when(action, |button| button.rounded(px(10.)).bg(rgb(p.selected)))
-        .child(
-            row()
-                .debug_selector(move || id.into())
-                .gap(px(6.))
-                .max_w(px(240.))
-                // Button sets its own label size inside the Settings text style.
-                .text_size(px(CONTROL_TEXT))
-                .font_weight(FontWeight::NORMAL)
-                .text_color(rgb(p.ink))
-                .child(div().min_w_0().truncate().child(title))
-                .child(icon("chevron-down", 12., p.muted).flex_none()),
-        )
-        .dropdown_menu_with_anchor(Corner::TopRight, move |mut menu, _, _| {
-            for (text, value) in &options {
-                let (weak, f, v) = (view.clone(), apply.clone(), value.clone());
-                menu = menu.item(
-                    PopupMenuItem::new(text.clone())
-                        .checked(text == &selected)
-                        .on_click(move |_, w, cx| {
-                            let _ = weak.update(cx, |p, cx| f(p, v.clone(), w, cx));
-                        }),
-                );
-            }
-            menu
-        })
-}
 
 fn agent_state(
     agent: Format,
@@ -722,11 +677,12 @@ impl Panel {
                     )
                     .child(pick(
                         "mcp-host",
-                        display(host),
+                        Selection::Value(host.id),
                         self.targets
                             .iter()
-                            .map(|(h, _)| (display(h), h.id))
+                            .map(|(h, _)| (display(h).into(), h.id))
                             .collect(),
+                        None,
                         |s, id, w, cx| {
                             s.host = Some(id);
                             s.reload(w, cx);
@@ -928,11 +884,12 @@ impl Render for Panel {
             }));
         let transport = pick(
             "mcp-transport",
-            self.setup.label().into(),
+            Selection::Value(self.setup),
             vec![
                 ("HTTP".into(), Transport::Http),
                 ("stdio".into(), Transport::Stdio),
             ],
+            None,
             |s, t, _, cx| {
                 s.setup = t;
                 s.message = None;
@@ -1009,11 +966,12 @@ impl Render for Panel {
                             .justify_between()
                             .child(pick(
                                 "mcp-agent",
-                                self.agent.label().into(),
+                                Selection::Value(self.agent),
                                 [Format::Codex, Format::Claude, Format::Cursor]
                                     .into_iter()
-                                    .map(|a| (a.label().to_owned(), a))
+                                    .map(|a| (a.label().into(), a))
                                     .collect(),
+                                None,
                                 |s, a, w, cx| {
                                     s.agent = a;
                                     s.selected = None;
@@ -1124,8 +1082,12 @@ impl Render for Panel {
                         .gap_2()
                         .child(pick(
                             "mcp-client",
-                            client.label.clone(),
-                            clients.iter().map(|c| (c.label.clone(), c.id)).collect(),
+                            Selection::Value(client.id),
+                            clients
+                                .iter()
+                                .map(|c| (c.label.clone().into(), c.id))
+                                .collect(),
+                            None,
                             |s, id, w, cx| {
                                 s.selected = Some(id);
                                 s.reload(w, cx);
@@ -1153,12 +1115,13 @@ impl Render for Panel {
                         .flex_wrap()
                         .child(pick(
                             "mcp-install",
-                            "Install…".into(),
+                            Selection::Action("Install…"),
                             vec![
                                 ("Codex".into(), Format::Codex),
                                 ("Cursor".into(), Format::Cursor),
                                 ("Claude Code".into(), Format::Claude),
                             ],
+                            None,
                             move |s, v, w, cx| {
                                 s.configure_agent(v, Some(&install_client), s.setup, w, cx)
                             },
@@ -1266,7 +1229,7 @@ mod tests {
         click("agents-tab");
         click("agents-access");
         click("vault-tab");
-        profile.label = "New private host".into();
+        profile.label = "New private host with a long name behind the gateway".into();
         profile.target.endpoint.address = "private.invalid".into();
         profile.host_chain.push(gateway);
         let dest = vault.save(None, &profile).unwrap();
@@ -1300,8 +1263,35 @@ mod tests {
         };
         toggle(&mut settings, "mcp-enable-host");
         check(&mut settings, second.id, dest, Access::AskBeforeChanges);
-        assert!(settings.debug_bounds("mcp-mode").is_some());
+        let mode = settings.debug_bounds("mcp-mode").unwrap();
+        let host = settings.debug_bounds("mcp-host").unwrap();
+        assert_eq!(mode.size, host.size);
+        assert_eq!(mode.left(), host.left());
+        toggle(&mut settings, "mcp-mode");
+        let first_option = settings.debug_bounds("mcp-mode-option-0").unwrap();
+        let selected = settings.debug_bounds("mcp-mode-option-1").unwrap();
+        assert_eq!(first_option.left(), selected.left());
+        assert!(first_option.bottom() <= selected.top());
+        toggle(&mut settings, "mcp-mode-option-0");
+        check(&mut settings, second.id, dest, Access::ReadOnly);
+        assert_eq!(settings.debug_bounds("mcp-mode").unwrap().size, mode.size);
         assert!(settings.debug_bounds("mcp-files").is_some());
+        settings.simulate_resize(size(px(720.), px(680.)));
+        settings.run_until_parked();
+        let narrow_host = settings.debug_bounds("mcp-host").unwrap();
+        assert_eq!(narrow_host.size, mode.size);
+        assert!(narrow_host.right() < px(720.));
+        assert_eq!(
+            settings.debug_bounds("mcp-mode").unwrap().left(),
+            narrow_host.left()
+        );
+        toggle(&mut settings, "mcp-host");
+        let long_name = settings.debug_bounds("mcp-host-option-1").unwrap();
+        assert!(long_name.right() < narrow_host.right());
+        assert!(long_name.left() >= narrow_host.right() - px(320.));
+        settings.simulate_keystrokes("escape");
+        settings.run_until_parked();
+        check(&mut settings, second.id, dest, Access::ReadOnly);
         toggle(&mut settings, "mcp-enable-host");
         check(&mut settings, second.id, dest, Access::Disabled);
         assert!(vault.mcp_grants(second.id).unwrap().is_empty());

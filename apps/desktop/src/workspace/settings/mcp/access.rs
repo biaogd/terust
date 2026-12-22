@@ -85,8 +85,9 @@ impl Panel {
         }
         body = body.child(row().justify_between().child("Access level").child(pick(
             "mcp-mode",
-            summary(level(mode)).into(),
+            Selection::Value(level(mode)),
             MODES.map(|m| (summary(m).into(), m)).into(),
+            None,
             |s, choice, _, cx| {
                 if level(s.policy.access) != choice {
                     s.set_access(choice, cx);

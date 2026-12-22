@@ -14,8 +14,8 @@ use crate::{
     theme::{Palette, palette},
 };
 use gpui_component::{
-    Root,
-    button::{Button, ButtonVariants},
+    Root, Side,
+    button::{Button, ButtonCustomVariant, ButtonVariants},
     input::{Input, InputEvent, InputState},
     menu::{DropdownMenu, PopupMenuItem},
 };
@@ -393,7 +393,7 @@ impl Settings {
                 .flex_none()
                 .justify_between()
                 .child("Theme")
-                .child(choice(
+                .child(self.choice(
                     "settings-theme",
                     prefs.theme,
                     &[
@@ -401,7 +401,6 @@ impl Settings {
                         ("Light", Appearance::Light),
                         ("Dark", Appearance::Dark),
                     ],
-                    p.muted,
                     |s, v, cx| s.change(cx, |opts| opts.theme = v),
                     cx,
                 )),
@@ -573,50 +572,147 @@ impl Render for Settings {
     }
 }
 
-fn choice<T: Copy + Eq + 'static>(
+impl Settings {
+    fn choice<T: Copy + Eq + 'static>(
+        &self,
+        id: &'static str,
+        value: T,
+        options: &'static [(&'static str, T)],
+        apply: fn(&mut Settings, T, &mut Context<Settings>),
+        cx: &Context<Settings>,
+    ) -> impl IntoElement + use<T> {
+        pick(
+            id,
+            Selection::Value(value),
+            options.iter().map(|&(name, v)| (name.into(), v)).collect(),
+            Some(self.focus.clone()),
+            move |s, v, _, cx| apply(s, v, cx),
+            cx,
+        )
+    }
+}
+
+enum Selection<T> {
+    Value(T),
+    Action(&'static str),
+}
+
+fn picker_label(title: SharedString) -> Div {
+    div()
+        .min_w_0()
+        .whitespace_normal()
+        .line_clamp(1)
+        .text_ellipsis()
+        .child(title)
+}
+
+fn pick<V: 'static, T: Copy + Eq + 'static, F>(
     id: &'static str,
-    value: T,
-    options: &'static [(&'static str, T)],
-    ink: u32,
-    apply: fn(&mut Settings, T, &mut Context<Settings>),
-    cx: &Context<Settings>,
-) -> impl IntoElement + use<T> {
+    selection: Selection<T>,
+    options: Vec<(SharedString, T)>,
+    focus: Option<FocusHandle>,
+    apply: F,
+    cx: &Context<V>,
+) -> impl IntoElement + use<V, T, F>
+where
+    F: Fn(&mut V, T, &mut Window, &mut Context<V>) + Clone + 'static,
+{
+    const MENU_WIDTH: f32 = 320.;
+    const INSET: f32 = 12.;
+    const BORDER: f32 = 1.;
+    const CHECK_SPACE: f32 = 30.;
+    let p = palette();
     let view = cx.weak_entity();
-    let name = options
-        .iter()
-        .find(|(_, v)| *v == value)
-        .map(|(n, _)| *n)
-        .unwrap_or("");
+    // Keep related fields aligned even when the selected label changes.
+    let width = match id {
+        "settings-theme" => 92.,
+        "mcp-host" | "mcp-mode" | "mcp-client" | "key-profile" => 204.,
+        "mcp-agent" | "term" => 156.,
+        "mcp-install" => 112.,
+        _ => 120.,
+    };
+    let (title, selected) = match selection {
+        Selection::Value(value) => {
+            let title = options
+                .iter()
+                .find(|(_, v)| *v == value)
+                .map(|(title, _)| title.clone())
+                .unwrap_or_default();
+            (title, Some(value))
+        }
+        Selection::Action(title) => (title.into(), None),
+    };
+    let anchor = match id {
+        "mcp-agent" | "mcp-client" | "mcp-install" | "key-profile" => Corner::TopLeft,
+        _ => Corner::TopRight,
+    };
+    let background = if selected.is_some() {
+        p.card
+    } else {
+        p.selected
+    };
+    let padding = 2. * (INSET + BORDER);
     Button::new(id)
-        .ghost()
-        .h(px(30.))
-        .px(px(1.))
+        .debug_selector(move || id.into())
+        .custom(
+            ButtonCustomVariant::new(cx)
+                .color(rgb(background).into())
+                .foreground(rgb(p.ink).into())
+                .border(rgb(p.edge).into())
+                .hover(rgb(p.hover).into())
+                .active(rgb(p.highlight).into())
+                .shadow(false),
+        )
+        .cursor_pointer()
+        .rounded(px(8.))
+        .h(px(if id == "settings-theme" { 32. } else { 36. }))
+        .w(px(width))
+        .flex_none()
+        .px(px(INSET))
         .child(
             row()
-                .gap(px(5.))
-                .text_color(rgb(ink))
-                .text_size(px(12.5))
-                .when(id == "key-profile", |r| {
-                    r.w(px(201.))
-                        .justify_between()
-                        .text_size(px(16.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                })
-                .when(id == "settings-theme", |r| r.text_size(px(14.)))
-                .child(name)
-                .child(icon("chevron-down", 12., ink)),
+                .w(px(width - padding))
+                .gap(px(8.))
+                .text_size(px(14.))
+                .font_weight(FontWeight::NORMAL)
+                .text_color(rgb(p.ink))
+                .child(picker_label(title).flex_1())
+                .child(icon("chevron-down", 12., p.muted).flex_none()),
         )
-        .dropdown_menu_with_anchor(Corner::TopRight, move |mut menu, _, cx| {
-            if let Some(settings) = view.upgrade() {
-                menu = menu.action_context(settings.read(cx).focus.clone());
+        .dropdown_menu_with_anchor(anchor, move |menu, window, _| {
+            let mut menu = menu
+                .min_w(px(width - 2. * BORDER))
+                .max_w(px(MENU_WIDTH - 2. * BORDER))
+                .check_side(Side::Right)
+                .scrollable(
+                    px(options.len() as f32 * 32. + 8.) > window.viewport_size().height / 2.,
+                );
+            if let Some(focus) = &focus {
+                menu = menu.action_context(focus.clone());
             }
-            for &(title, v) in options {
-                let view = view.clone();
-                menu = menu.item(PopupMenuItem::new(title).checked(v == value).on_click(
-                    move |_, _, cx| {
-                        let _ = view.update(cx, |s, cx| apply(s, v, cx));
-                    },
-                ));
+            for (ix, (title, value)) in options.iter().enumerate() {
+                let (view, apply, value) = (view.clone(), apply.clone(), *value);
+                let checked = Some(value) == selected;
+                let title = title.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        row()
+                            .debug_selector(move || format!("{id}-option-{ix}"))
+                            .min_w_0()
+                            .flex_grow()
+                            .h(px(30.))
+                            .text_size(px(14.))
+                            .text_color(rgb(if checked { p.info } else { p.ink }))
+                            .child(
+                                picker_label(title.clone())
+                                    .max_w(px(MENU_WIDTH - padding - CHECK_SPACE)),
+                            )
+                    })
+                    .checked(checked)
+                    .on_click(move |_, w, cx| {
+                        let _ = view.update(cx, |s, cx| apply(s, value, w, cx));
+                    }),
+                );
             }
             menu
         })

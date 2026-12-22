@@ -164,11 +164,10 @@ impl Settings {
                             .child("BETA"),
                     )
                     .child(div().flex_1())
-                    .child(choice(
+                    .child(self.choice(
                         "autocomplete",
                         prefs.autocomplete,
                         &[("Disabled", false), ("Enabled", true)],
-                        p.ink,
                         |s, v, cx| s.change(cx, |p| p.autocomplete = v),
                         cx,
                     )),
@@ -211,7 +210,7 @@ impl Settings {
                 .text_size(px(12.5))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child("Terminal emulation type")
-                .child(choice(
+                .child(self.choice(
                     "term",
                     prefs.term,
                     &[
@@ -220,7 +219,6 @@ impl Settings {
                         ("linux", Emulation::Linux),
                         ("vt100", Emulation::Vt100),
                     ],
-                    p.ink,
                     |s, v, cx| s.change(cx, |p| p.term = v),
                     cx,
                 )),

@@ -152,29 +152,21 @@ impl Settings {
             .flex_none()
             .px(px(20.))
             .py(px(30.))
-            .child(
-                row()
-                    .h(px(34.))
-                    .w(px(210.))
-                    .border_b_1()
-                    .border_color(rgb(p.ink))
-                    .child(choice(
-                        "key-profile",
-                        prefs.profile,
-                        &[
-                            ("Disabled", Profile::Disabled),
-                            ("Mac hotkeys", Profile::Mac),
-                            ("PC hotkeys", Profile::Pc),
-                        ],
-                        p.ink,
-                        |s, v, cx| {
-                            s.recording = None;
-                            s.change(cx, |p| p.profile = v);
-                            refresh_shortcuts(cx);
-                        },
-                        cx,
-                    )),
-            )
+            .child(self.choice(
+                "key-profile",
+                prefs.profile,
+                &[
+                    ("Disabled", Profile::Disabled),
+                    ("Mac hotkeys", Profile::Mac),
+                    ("PC hotkeys", Profile::Pc),
+                ],
+                |s, v, cx| {
+                    s.recording = None;
+                    s.change(cx, |p| p.profile = v);
+                    refresh_shortcuts(cx);
+                },
+                cx,
+            ))
             .child(
                 row()
                     .h(px(40.))
