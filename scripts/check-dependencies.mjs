@@ -19,9 +19,10 @@ for (const target of ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu", "x86_6
   if (/^git2 v/m.test(production)) throw new Error("Review git2 in the application dependency graph for " + target);
 }
 
-// GPUI 0.2.2 test-support uses git2 to initialize temporary repositories.
+// GPUI 0.2.2 test-support only calls Repository::init on temporary repositories.
+// It does not read binary diffs via DiffBinaryFile::data (RUSTSEC-2026-0706).
 // Keep these diagnostics visible and fail for other versions or advisories.
-const testOnly = new Set(["RUSTSEC-2026-0183", "RUSTSEC-2026-0184"]);
+const testOnly = new Set(["RUSTSEC-2026-0183", "RUSTSEC-2026-0184", "RUSTSEC-2026-0706"]);
 const audit = spawnSync("cargo", ["audit", "--json", "--deny", "yanked"], {
   encoding: "utf8",
   stdio: ["ignore", "pipe", "inherit"],
