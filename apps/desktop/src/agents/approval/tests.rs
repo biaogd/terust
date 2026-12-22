@@ -117,6 +117,62 @@ fn publish(ui: &mut VisualTestContext, reports: Vec<(u64, Report)>) {
 }
 
 #[gpui::test]
+fn upload_retry_clears_attention_but_keeps_all_ten_operations(cx: &mut TestAppContext) {
+    use terust_vault::mcp::{Record, TaskContext};
+    let v = Vault::open(Path::new(":memory:")).unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (_, mut ui) = workspace(cx, &v, &rt, &dir.path().join("retry"));
+    let record = |job| {
+        let (operation, outcome) = match job {
+            3 => ("upload_file", "local_file_unavailable"),
+            6 => ("upload_file", "completed"),
+            _ => ("exec", "success"),
+        };
+        v.mcp_record_task(
+            Record {
+                host_label: "Test",
+                client: 1,
+                host: 1,
+                grant_id: 1,
+                operation,
+                outcome,
+                error: None,
+                exit_code: None,
+                duration: 100,
+                output: None,
+            },
+            Some(&TaskContext {
+                group: Some([1; 32]),
+                retry_key: None,
+                name: Some("Deploy".into()),
+                job,
+                started_ms: job as i64 * 100,
+            }),
+        )
+        .unwrap();
+    };
+    (1..=5).for_each(record);
+    click(&mut ui, "agents-tab");
+    assert!(ui.debug_bounds("saved-task-1").is_some());
+    (6..=10).for_each(record);
+    ui.update(|_, cx| cx.set_global(preferences::LogsChanged));
+    ui.run_until_parked();
+    assert!(ui.debug_bounds("saved-task-1").is_none());
+    click(&mut ui, "agents-activity");
+    click(&mut ui, "saved-task-1");
+    assert!(ui.debug_bounds("activity-row-3").is_some());
+    assert!(ui.debug_bounds("activity-row-6").is_some());
+    let history = v.recent_activity().unwrap();
+    let groups = agents::groups::collect(&history, &[]);
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].steps.len(), 10);
+    assert_eq!(groups[0].steps[2].status(), agents::Status::Failed);
+    assert_eq!(groups[0].status, agents::Status::Done);
+    assert!(!groups[0].attention());
+}
+
+#[gpui::test]
 fn agents_tab_keeps_short_steps_across_hosts_and_deduplicates_finish(cx: &mut TestAppContext) {
     use terust_vault::mcp::{Record, TaskContext};
     let v = Vault::open(Path::new(":memory:")).unwrap();
@@ -125,6 +181,7 @@ fn agents_tab_keeps_short_steps_across_hosts_and_deduplicates_finish(cx: &mut Te
     let (_, mut ui) = workspace(cx, &v, &rt, &dir.path().join("test"));
     let context = |job, group| TaskContext {
         group,
+        retry_key: None,
         name: Some("Deployment".into()),
         job,
         started_ms: 1000 + job as i64,

@@ -27,8 +27,12 @@ fn fixture() -> Result<Vault> {
 #[test]
 fn task_metadata_is_local_and_previews_follow_transcript_lifetime() -> Result<()> {
     let v = fixture()?;
+    let old: TaskContext =
+        serde_json::from_str(r#"{"group":null,"name":"old","job":1,"started_ms":123}"#)?;
+    assert_eq!(old.retry_key, None);
     let task = TaskContext {
         group: Some([1; 32]),
+        retry_key: Some([2; 32]),
         name: Some("private-task-name".into()),
         job: 42,
         started_ms: 400,

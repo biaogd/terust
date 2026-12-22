@@ -4,6 +4,8 @@
 
 ## 公开源码验收
 
+- **未发布 · Agents 重试结果汇总**。macOS Termius 10.4.1 未见对应 Agents 入口。修复重试成功后任务仍显示 Failed 的问题。沿用 Vault v32，旧上传记录按[兼容规则](docs/mcp.md#agents-任务视图)汇总。[GPUI 回归](apps/desktop/src/agents/approval/tests.rs)重放十步部署中第三步本机文件不可用、第六步重传成功的情形，检查 Needs attention 和 Activity。[分组测试](apps/desktop/src/agents/groups.rs)覆盖不同目标、主机、授权、并发和未确定结果。
+
 - **未发布 · MCP 主机权限**。macOS Termius 10.4.1 主窗口和 Settings 未见对应入口。Terust 提供独立启用开关、Read Only、Ask Before Changes、Full Access 和两个高级选项。沿用 Vault v32。详见[权限和巡检范围](docs/mcp.md#权限和日志)。[设置测试](apps/desktop/src/workspace/settings/mcp.rs)覆盖主机切换和默认档位。[巡检规则](crates/automation/src/readonly/tests.rs)和[权限测试](crates/automation/src/jobs/tests.rs)覆盖参数校验、脚本、SFTP 和审批超时。[stdio](apps/desktop/tests/mcp.rs) 与 [HTTP](apps/desktop/tests/support/mcp_http.rs) 通过隔离的本机 OpenSSH 验证免审批巡检和未知命令处理。
 
 - [v0.2.2 正式版](releases/v0.2.2.md) 汇总 Agents、跳板链、Hosts 连接选项、MCP 单次上传与终端修复。沿用 beta.3 的 Vault v32，从 v0.2.1 等旧版本升级前请备份整个 Vault。

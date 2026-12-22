@@ -126,6 +126,9 @@ impl Eq for Grant {}
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TaskContext {
     pub group: Option<[u8; 32]>,
+    /// Opaque, group-local operation identity for displaying successful retries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_key: Option<[u8; 32]>,
     pub name: Option<String>,
     pub job: u64,
     pub started_ms: i64,

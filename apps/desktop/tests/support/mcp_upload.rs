@@ -102,7 +102,7 @@ pub(super) async fn local_upload(
 ) -> Result<()> {
     let source = root.parent().unwrap().join("large.bin");
     let target = root.join("received.bin");
-    let args = json!({"host_id":id,"path":target,"local_path":source,"overwrite":true});
+    let mut args = json!({"host_id":id,"path":target,"local_path":source,"overwrite":true});
     std::fs::write(&target, b"original")?;
     // Even Full Access needs approval. A denied request must not probe the missing source.
     let (denied, reviewed) = tokio::join!(
@@ -113,11 +113,22 @@ pub(super) async fn local_upload(
     assert_eq!(denied?["error"], "approval_denied");
     assert_eq!(std::fs::read(&target)?, b"original");
 
+    // A missing local file followed by a successful upload to the same
+    // destination should be identifiable as a retry in encrypted activity.
+    args["task_group_id"] = json!("deploy");
+    let (missing, reviewed) = tokio::join!(
+        agent.tool("upload_file", args.clone()),
+        review(monitor, denied_id, true)
+    );
+    let missing_id = reviewed?;
+    assert_eq!(missing?["error"], "local_file_unavailable");
+    assert_eq!(std::fs::read(&target)?, b"original");
+
     let bytes: Vec<u8> = (0..2 * 1024 * 1024 + 17).map(|i| i as u8).collect();
     std::fs::write(&source, &bytes)?;
     let (result, reviewed) = tokio::join!(
         agent.tool("upload_file", args.clone()),
-        review(monitor, denied_id, true)
+        review(monitor, missing_id, true)
     );
     let approved_id = reviewed?;
     let result = result?;
@@ -160,8 +171,16 @@ pub(super) async fn local_upload(
         .into_iter()
         .filter(|row| row.operation == "upload_file")
         .collect();
-    assert_eq!(audits.len(), 3);
-    for (row, job) in audits.iter().zip([task, approved_id, denied_id]) {
+    assert_eq!(audits.len(), 4);
+    let retry_key = |i: usize| audits[i].task.as_ref().unwrap().retry_key;
+    assert!(retry_key(1).is_some());
+    assert_eq!(retry_key(1), retry_key(2));
+    assert_ne!(retry_key(0), retry_key(1));
+    assert_eq!(audits[2].outcome, "local_file_unavailable");
+    for (row, job) in audits
+        .iter()
+        .zip([task, approved_id, missing_id, denied_id])
+    {
         assert_eq!(row.task.as_ref().unwrap().job, job);
         assert!(row.log.is_none() && row.command.is_none());
     }

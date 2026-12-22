@@ -14,6 +14,31 @@ pub(super) enum Operation {
     Shell,
 }
 impl Operation {
+    // Compare only within a task. Never put commands, local paths or file
+    // contents into the task metadata, even when session logging is off.
+    fn retry_key(&self, session: SessionId, group: &[u8; 32], args: &Value) -> Option<[u8; 32]> {
+        use ring::hmac;
+        let key = hmac::Key::new(hmac::HMAC_SHA256, &session.0);
+        let mut tag = hmac::Context::with_key(&key);
+        tag.update(group);
+        match self {
+            Self::Command(cmd) | Self::Query(cmd) => tag.update(cmd.as_bytes()),
+            Self::Snippet(id, script) => {
+                tag.update(&id.to_le_bytes());
+                tag.update(script.as_bytes());
+            }
+            Self::ReadFile | Self::WriteFile(_) => {
+                tag.update(args["path"].as_str()?.as_bytes());
+                if let Some(dest) = args["destination"].as_str() {
+                    tag.update(&[0]);
+                    tag.update(dest.as_bytes());
+                }
+            }
+            Self::Shell => return None,
+        }
+        Some(tag.sign().as_ref().try_into().unwrap())
+    }
+
     pub fn parse(owner: &Session, g: &Grant, op: &str, args: &Value) -> Result<Self> {
         let p = &g.policy;
         match op {
@@ -615,7 +640,11 @@ impl Session {
         hint: tasks::Resolved,
     ) -> Result<Value> {
         let id = self.next_task_id()?;
-        let job = Arc::new(Job::new(id, grant, op, self.vault.mcp_log_epoch()?, hint));
+        let mut job = Job::new(id, grant, op, self.vault.mcp_log_epoch()?, hint);
+        if let Some(group) = &job.task.group {
+            job.task.retry_key = operation.retry_key(self.id, group, &args);
+        }
+        let job = Arc::new(job);
         let worker = {
             let mut jobs = self.jobs.lock().unwrap();
             self.check_open()?;

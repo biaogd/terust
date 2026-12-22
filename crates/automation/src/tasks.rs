@@ -45,6 +45,7 @@ impl Resolved {
     pub(super) fn context(self, job: u64) -> TaskContext {
         TaskContext {
             group: self.group,
+            retry_key: None,
             name: self.name,
             job,
             started_ms: SystemTime::now()

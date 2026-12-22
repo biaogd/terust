@@ -34,6 +34,28 @@ pub(crate) fn fixture() -> Result<(Arc<Session>, i64)> {
     Ok((owner, id))
 }
 
+#[test]
+fn retry_identity_tracks_the_remote_target_and_exact_command_within_one_group() {
+    let session = SessionId([1; 16]);
+    let group = [2; 32];
+    let upload = Operation::WriteFile(None);
+    let first = json!({"path":"/app","local_path":"/missing"});
+    let retry = json!({"path":"/app","local_path":"/rebuilt"});
+    let key = upload.retry_key(session, &group, &first);
+    assert!(key.is_some());
+    assert_eq!(key, upload.retry_key(session, &group, &retry));
+    assert_ne!(
+        key,
+        upload.retry_key(session, &group, &json!({"path":"/other"}))
+    );
+    assert_ne!(key, upload.retry_key(session, &[3; 32], &first));
+    assert_ne!(key, upload.retry_key(SessionId([4; 16]), &group, &first));
+    let command =
+        |cmd: &str| Operation::Command(cmd.into()).retry_key(session, &group, &Value::Null);
+    assert_eq!(command("build"), command("build"));
+    assert_ne!(command("build"), command("build\ncheck"));
+}
+
 #[tokio::test(start_paused = true)]
 async fn restricted_grants_cover_every_execution_path() -> Result<()> {
     let (owner, id) = fixture()?;

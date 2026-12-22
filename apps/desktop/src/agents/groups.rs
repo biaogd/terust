@@ -86,11 +86,49 @@ impl<'a> Step<'a> {
             Self::Saved(a) if a.error.as_deref() == Some("approval_expired") => Status::Expired,
             Self::Saved(a) => match a.outcome.as_str() {
                 "success" | "completed" => Status::Done,
+                "approval_denied" => Status::Denied,
+                "approval_expired" => Status::Expired,
                 "timed_out" | "cancelled" | "unknown" => Status::Unknown,
                 _ => Status::Failed,
             },
         }
     }
+}
+
+// A later health check is not proof that an upload or deployment succeeded.
+// Only suppress a failed attempt in the group header, never in the audit rows.
+fn recovered(failed: &Audit, steps: &[Step<'_>]) -> bool {
+    let Some(task) = &failed.task else {
+        return false;
+    };
+    let mut others = steps.iter().filter_map(|step| match step {
+        Step::Saved(a)
+            if a.host == failed.host
+                && a.grant_id == failed.grant_id
+                && a.operation == failed.operation
+                && a.id != failed.id =>
+        {
+            Some(*a)
+        }
+        _ => None,
+    });
+    let success = |a: &Audit| {
+        a.id > failed.id
+            && a.task.as_ref().is_some_and(|later| {
+                later.started_ms >= task.started_ms + failed.duration
+                    && later.retry_key == task.retry_key
+            })
+            && Step::Saved(a).status() == Status::Done
+    };
+    if task.retry_key.is_some() {
+        return others.any(success);
+    }
+    // Old uploads have no target identity. Infer a retry only for a single
+    // missing local source followed by the group's only other upload here.
+    failed.operation == "upload_file"
+        && failed.outcome == "local_file_unavailable"
+        && others.next().is_some_and(success)
+        && others.next().is_none()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -174,8 +212,15 @@ pub(super) fn collect<'a>(history: &'a [Audit], reports: &'a [(u64, Report)]) ->
             if !hosts.contains(&step.host()) {
                 hosts.push(step.host())
             }
-            status = status.max(step.status());
             end = end.max(step.start() + step.duration());
+            let result = step.status();
+            if let Step::Saved(a) = step
+                && result == Status::Failed
+                && recovered(a, &steps)
+            {
+                continue;
+            }
+            status = status.max(result);
         }
         groups.push(Group {
             key,
@@ -192,4 +237,86 @@ pub(super) fn collect<'a>(history: &'a [Audit], reports: &'a [(u64, Report)]) ->
         std::cmp::Reverse((g.live(), if g.live() { g.start } else { g.end }, g.key))
     });
     groups
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn upload(id: i64, outcome: &str) -> Audit {
+        Audit {
+            task: Some(TaskContext {
+                group: Some([1; 32]),
+                retry_key: Some([2; 32]),
+                name: None,
+                job: id as u64,
+                started_ms: id * 100,
+            }),
+            command: None,
+            host_label: None,
+            id,
+            created: 1,
+            client: 1,
+            host: 1,
+            operation: "upload_file".into(),
+            outcome: outcome.into(),
+            error: None,
+            exit_code: None,
+            duration: 50,
+            log: None,
+            grant_id: 1,
+        }
+    }
+
+    #[test]
+    fn only_a_subsequent_matching_success_can_resolve_a_failure() {
+        let failed = upload(1, "local_file_unavailable");
+        let ok = upload(2, "completed");
+        let status = |next: Audit| collect(&[next, failed.clone()], &[])[0].status;
+        assert_eq!(status(ok.clone()), Status::Done);
+        assert_eq!(status(upload(0, "completed")), Status::Failed);
+        let mut different = ok.clone();
+        different.task.as_mut().unwrap().retry_key = Some([3; 32]);
+        assert_eq!(status(different), Status::Failed);
+        let mut overlap = ok.clone();
+        overlap.task.as_mut().unwrap().started_ms = 120;
+        assert_eq!(status(overlap), Status::Failed);
+        assert_eq!(
+            status(Audit {
+                host: 2,
+                ..ok.clone()
+            }),
+            Status::Failed
+        );
+        assert_eq!(
+            status(Audit {
+                grant_id: 2,
+                ..ok.clone()
+            }),
+            Status::Failed
+        );
+        assert_eq!(
+            status(Audit {
+                operation: "exec".into(),
+                ..ok.clone()
+            }),
+            Status::Failed
+        );
+        for (outcome, expected) in [
+            ("unknown", Status::Unknown),
+            ("timed_out", Status::Unknown),
+            ("approval_expired", Status::Expired),
+            ("approval_denied", Status::Denied),
+        ] {
+            assert_eq!(
+                collect(&[ok.clone(), upload(1, outcome)], &[])[0].status,
+                expected
+            );
+        }
+        let mut legacy = [failed, ok, upload(3, "completed")];
+        for a in &mut legacy {
+            a.task.as_mut().unwrap().retry_key = None;
+        }
+        assert!(collect(&legacy, &[])[0].attention());
+    }
 }

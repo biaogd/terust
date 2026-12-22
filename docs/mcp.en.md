@@ -151,6 +151,8 @@ Terust v0.2.2 adds **Agents** beside SFTP. Restart stdio clients after upgrading
 
 **Running now** shows active calls, including approvals. Calls shorter than a refresh interval may only appear in **Activity**. **Needs attention** lists the three latest groups with issues. Select **Review** for more.
 
+Within a group, a successful retry of the same command, script or file operation on the same host and grant clears that failure from the group status. Activity keeps both attempts. Overlapping calls and successes on other targets do not count. Unknown results, timeouts, denials and expired approvals still need attention. Older records lack target identifiers. For those, Terust infers a retry only when the host and grant have exactly two uploads in the group, with `local_file_unavailable` followed by success.
+
 **Host access** and its **All hosts** filter include every saved host for each client. Hosts without a grant show **Disabled**. Select a row to edit that client's permissions for the host in MCP Settings. Use **Activity** on a granted host to see its history. You can also disconnect a session or revoke a client here. Each agent's `list_hosts` response still includes only its authorized hosts.
 
 Within a single MCP session, reuse a unique `task_group_id` across related calls. Add a short `task_name` such as “Deploy orders API” to label them. Both strings are optional and limited to 128 characters each. Keep secrets out of titles. Titles are encrypted with local audit metadata even when Logs is off.
