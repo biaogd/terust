@@ -1,5 +1,13 @@
 [Terust](README.md) · [简体中文](#中文版)
 
+# Terust 0.2.4 · MCP approval notifications and Settings · 2026-12-22
+
+**Back up your vault before upgrading.** Finish transfers and quit Terust and all MCP clients. Terust 0.2.4 keeps the v32 vault format used by 0.2.3. Restart your MCP clients after installation.
+
+- **macOS approval notifications** are off by default. Enable **Settings → MCP → Notify me of pending approvals** to receive a notification when Terust is in the background, hidden or minimized. Click it to review the request in Terust. You still decide whether to approve it in the app.
+- Notifications show the agent, operation and task name or number. Task names can appear on the lock screen. Keep sensitive details out of them.
+- **Settings** aligns the host and access level menus, keeps the checkmark on the right and shortens long names to fit. Open **Settings → Sync** or click the cloud icon to manage sync. The separate macOS application menu entry has been removed.
+
 # Terust 0.2.3 · MCP host access and task retries · 2026-12-22
 
 **Back up your vault before upgrading.** Finish transfers and quit Terust and all MCP clients. Terust 0.2.3 keeps the v32 schema used by 0.2.2. Restart MCP clients after installing. Older versions cannot read the new access levels. To roll back after saving those levels, restore your backup.
@@ -111,6 +119,14 @@ The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includ
 - Back up your vault before upgrading to schema v26. Keep databases, invitations, recovery codes and MCP tokens out of source control.
 
 ## 中文版
+
+**Terust 0.2.4 MCP 审批通知与设置页优化 · 2026-12-22**
+
+**升级前请完成传输，退出 Terust 和所有 MCP 客户端，并备份整个 Vault。** 0.2.4 沿用 0.2.3 的 Vault v32 格式。安装后请重启 MCP 客户端。
+
+- **macOS 审批通知**默认关闭。在 **Settings → MCP** 勾选 **Notify me of pending approvals** 后，Terust 处于后台、隐藏或所有窗口最小化时，会为新审批发送系统通知。点击通知可在 Terust 中查看请求，仍需在应用内确认或拒绝。
+- 通知显示 Agent、操作和任务名。没有任务名时显示任务编号。任务名可能出现在锁屏上，请勿包含敏感信息。
+- **设置页**的主机和权限下拉框等宽对齐，选中标记移到右侧，长名称自动省略。同步管理改为 **Settings → Sync**，也可点击主窗口云朵图标进入。macOS 应用菜单已移除单独的同步项。
 
 **Terust 0.2.3 MCP 主机权限与任务重试 · 2026-12-22**
 

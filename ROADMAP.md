@@ -4,6 +4,10 @@
 
 ## 公开源码验收
 
+- **v0.2.4 · macOS MCP 审批通知**。macOS Termius 10.4.1 未见对应 MCP 入口。Terust 可在后台发送包含客户端、操作和任务名的通知，默认关闭，审批保留在应用内。[通知测试](apps/desktop/src/agents/approval/notifications/tests.rs)覆盖授权、去重、超时和撤销。独立测试包在 macOS 27.0 验证系统投递。详见[配置说明](docs/mcp.md)。
+
+- **v0.2.4 · Settings**。参照 macOS Termius 10.4.1 的应用菜单与设置分区。移除独立同步菜单，保留云朵图标和 Settings → Sync。[同步回归](apps/desktop/src/sync.rs)覆盖窗口复用和配对状态。[下拉框测试](apps/desktop/src/workspace/settings/mcp.rs)覆盖权限切换、主机名显示和窄窗口布局。
+
 - **v0.2.3 · Agents 重试结果汇总**。macOS Termius 10.4.1 未见对应 Agents 入口。修复重试成功后任务仍显示 Failed 的问题。沿用 Vault v32，旧上传记录按[兼容规则](docs/mcp.md#agents-任务视图)汇总。[GPUI 回归](apps/desktop/src/agents/approval/tests.rs)重放十步部署中第三步本机文件不可用、第六步重传成功的情形，检查 Needs attention 和 Activity。[分组测试](apps/desktop/src/agents/groups.rs)覆盖不同目标、主机、授权、并发和未确定结果。
 
 - **v0.2.3 · MCP 主机权限**。macOS Termius 10.4.1 主窗口和 Settings 未见对应入口。Terust 提供独立启用开关、Read Only、Ask Before Changes、Full Access 和两个高级选项。沿用 Vault v32。详见[权限和巡检范围](docs/mcp.md#权限和日志)。[设置测试](apps/desktop/src/workspace/settings/mcp.rs)覆盖主机切换和默认档位。[巡检规则](crates/automation/src/readonly/tests.rs)和[权限测试](crates/automation/src/jobs/tests.rs)覆盖参数校验、脚本、SFTP 和审批超时。[stdio](apps/desktop/tests/mcp.rs) 与 [HTTP](apps/desktop/tests/support/mcp_http.rs) 通过隔离的本机 OpenSSH 验证免审批巡检和未知命令处理。
