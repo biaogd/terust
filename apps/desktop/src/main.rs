@@ -56,6 +56,8 @@ fn main() -> Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;
     let executor = runtime.handle().clone();
     let app = Application::new().with_assets(icons::Icons);
+    #[cfg(target_os = "macos")]
+    let install_notifications = agents::approval::notifications::prepare();
     let (links, mut incoming) = tokio::sync::mpsc::channel(1);
     app.on_open_urls(move |urls| {
         if let Some(link) = urls
@@ -72,6 +74,8 @@ fn main() -> Result<()> {
         preferences::install(vault.clone(), cx);
         terminal::network::install(&executor, cx);
         agents::install(vault.clone(), &database, executor.clone(), cx);
+        #[cfg(target_os = "macos")]
+        install_notifications(cx);
         #[cfg(target_os = "macos")]
         cx.bind_keys([
             KeyBinding::new("cmd-n", NewWindow, None),

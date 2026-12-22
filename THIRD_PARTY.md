@@ -37,7 +37,7 @@ SOFTWARE.
 
 ## Source dependency inventory
 
-The table lists **907 external Rust package versions** resolved from `Cargo.lock`, including build, test and platform-specific dependencies. Crates are fetched separately by Cargo. Each link points to the exact upstream release. License expressions are preserved as declared, including older slash notation. To reproduce this inventory with Cargo, select packages with a non-null `source` from `cargo metadata --format-version 1 --locked` and compare the `name`, `version` and `license` fields.
+The table lists **908 external Rust package versions** resolved from `Cargo.lock`, including build, test and platform-specific dependencies. Crates are fetched separately by Cargo. Each link points to the exact upstream release. License expressions are preserved as declared, including older slash notation. To reproduce this inventory with Cargo, select packages with a non-null `source` from `cargo metadata --format-version 1 --locked` and compare the `name`, `version` and `license` fields.
 
 - For `self_cell`, use the Apache-2.0 option. For `r-efi`, use MIT. Honor all parts of expressions joined by `AND`, including ring's Apache-2.0 and ISC notices and Unicode data notices.
 - Keep the MPL-2.0 notices and corresponding source for `cbindgen`, `dwrote` and `option-ext` wherever applicable. These upstream crates have not been modified here.
@@ -487,6 +487,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [objc2-metal](https://crates.io/crates/objc2-metal/0.3.2) | 0.3.2 | `Zlib OR Apache-2.0 OR MIT` |
 | [objc2-quartz-core](https://crates.io/crates/objc2-quartz-core/0.3.2) | 0.3.2 | `Zlib OR Apache-2.0 OR MIT` |
 | [objc2-ui-kit](https://crates.io/crates/objc2-ui-kit/0.3.2) | 0.3.2 | `Zlib OR Apache-2.0 OR MIT` |
+| [objc2-user-notifications](https://crates.io/crates/objc2-user-notifications/0.3.2) | 0.3.2 | `Zlib OR Apache-2.0 OR MIT` |
 | [objc_exception](https://crates.io/crates/objc_exception/0.1.2) | 0.1.2 | `MIT` |
 | [objc_id](https://crates.io/crates/objc_id/0.1.1) | 0.1.1 | `MIT` |
 | [object](https://crates.io/crates/object/0.37.3) | 0.37.3 | `Apache-2.0 OR MIT` |

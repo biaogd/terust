@@ -36,6 +36,16 @@ With **Ask Before Changes**, requests appear in a floating panel in the main Ter
 
 Drag the header to move the panel. Use the arrows to switch requests. Click × to hide the panel, then click the shield count in the title bar or **Review** in Agents to reopen it. Each request expires independently after 90 seconds, even when hidden. Restart older MCP clients to load the version that reports time remaining.
 
+### Background approval alerts on macOS
+
+In Terust.app, open **Settings → MCP**, select **Notify me of pending approvals**, and allow macOS notifications when prompted. This preference is off by default and stays on this Mac. If you previously denied permission, enable alerts under **System Settings → Notifications → Terust** and return to MCP settings. Sound and Focus follow your macOS settings.
+
+When Terust is in the background, hidden, or minimized, each new request gets one notification. The title identifies the client, for example **Codex · Approval required**. The body shows the operation and task name, such as **Upload file · Deploy orders API**. An unnamed task shows its number instead. Click a notification to review the matching request in Terust. Dismissing the notification leaves the request pending. A decision, cancellation, or timeout removes the alert. In the foreground, Terust shows the in-app panel only.
+
+Client and task names may appear on the lock screen. Keep both free of sensitive information. Terust never builds titles from commands, host addresses, paths or output.
+
+### Host access levels
+
 Save the host and SSH username first. Select the client and host in **Settings → MCP → Host access**. You can also start at **MCP Access → Manage** in a saved host.
 
 If trust is missing, click **Verify Host**. Terust performs a key exchange without sending login credentials or opening a shell. Compare the host, port, algorithm and SHA256 fingerprint with a trusted source. Select **Trust Host** only after they match. If a synced fingerprint conflicts with the server, investigate the change first.

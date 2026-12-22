@@ -1,5 +1,7 @@
 use super::*;
 use crate::agents;
+#[cfg(target_os = "macos")]
+use crate::agents::approval::notifications;
 use gpui_component::checkbox::Checkbox;
 use terust_mcp::config::{ClientPlan, ClientStatus, Format, Transport};
 use terust_model::Host;
@@ -200,8 +202,12 @@ impl Panel {
             error: None,
         };
         panel.reload(w, cx);
+        #[cfg(target_os = "macos")]
+        notifications::refresh(cx);
         cx.observe_window_activation(w, |s, w, cx| {
             if w.is_window_active() {
+                #[cfg(target_os = "macos")]
+                notifications::refresh(cx);
                 s.refresh(w, cx);
             }
         })
@@ -977,6 +983,17 @@ impl Render for Panel {
                         .whitespace_normal(),
                 )
             });
+        #[cfg(target_os = "macos")]
+        let card = card.when_some(notifications::setting(cx), |card, (on, hint)| {
+            card.child(
+                Checkbox::new("mcp-notifications")
+                    .debug_selector(|| "mcp-notifications".into())
+                    .checked(on)
+                    .label("Notify me of pending approvals")
+                    .on_click(|enabled, _, cx| notifications::toggle(*enabled, cx)),
+            )
+            .child(p.note(hint).w_full().whitespace_normal())
+        });
         let mut page = col()
             .w_full()
             .items_center()

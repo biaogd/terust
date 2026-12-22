@@ -9,7 +9,7 @@ use std::{path::Path, sync::Arc, time::Duration};
 use terust_automation::ipc::Activity;
 use terust_vault::Vault;
 
-fn report(peer: u64, task: u64) -> (u64, Report) {
+pub(super) fn report(peer: u64, task: u64) -> (u64, Report) {
     (
         peer,
         Report {
@@ -80,7 +80,7 @@ fn click(ui: &mut VisualTestContext, id: &'static str) {
     ui.run_until_parked();
 }
 
-fn workspace(
+pub(super) fn workspace(
     cx: &mut TestAppContext,
     v: &Vault,
     rt: &tokio::runtime::Runtime,
@@ -105,7 +105,7 @@ fn workspace(
     (owner.unwrap(), ui)
 }
 
-fn publish(ui: &mut VisualTestContext, reports: Vec<(u64, Report)>) {
+pub(super) fn publish(ui: &mut VisualTestContext, reports: Vec<(u64, Report)>) {
     ui.update(|_, cx| {
         cx.global::<Shared>().0.clone().update(cx, |s, cx| {
             s.approvals.sync(&reports);

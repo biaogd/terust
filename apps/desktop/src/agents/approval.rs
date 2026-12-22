@@ -9,6 +9,8 @@ use gpui::{prelude::*, *};
 use gpui_component::scroll::{Scrollbar, ScrollbarShow};
 use std::{collections::BTreeSet, time::Duration};
 
+#[cfg(target_os = "macos")]
+pub(crate) mod notifications;
 #[cfg(test)]
 mod tests;
 
@@ -69,6 +71,12 @@ impl Queue {
 
 fn queue(cx: &App) -> Option<&Queue> {
     Some(&cx.try_global::<Shared>()?.0.read(cx).approvals)
+}
+
+fn details(key: Key, cx: &App) -> Option<(&Report, &terust_automation::ipc::Activity)> {
+    let (_, report) = super::reports(cx).iter().find(|(peer, _)| *peer == key.0)?;
+    let job = report.jobs.iter().find(|job| job.id == key.1)?;
+    Some((report, job))
 }
 
 fn change(cx: &mut App, f: impl FnOnce(&mut Queue)) {
@@ -229,10 +237,7 @@ impl Render for Overlay {
                 });
             }));
         }
-        let Some((report, job)) = super::reports(cx).iter().find_map(|(peer, r)| {
-            let job = r.jobs.iter().find(|j| (*peer, j.id) == key)?;
-            Some((r, job))
-        }) else {
+        let Some((report, job)) = details(key, cx) else {
             return Empty.into_any_element();
         };
         let agent = visible(&report.label);

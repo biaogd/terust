@@ -169,7 +169,7 @@ fn schema(fields: &str) -> Value {
             properties[key]["minLength"] = json!(1);
             properties[key]["maxLength"] = json!(128);
             properties[key]["description"] = json!(if key == "task_name" {
-                "Short non-sensitive title for the local activity view. Never include credentials or command output."
+                "Brief task title for Activity and approval notifications, which may appear on the lock screen. Omit credentials, host details, paths, commands and output."
             } else {
                 "Unique ID for one user task. Reuse it across that task's hosts and calls. Does not replace task_id."
             });
