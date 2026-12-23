@@ -28,7 +28,7 @@ rmcp = { version = "3.13", default-features = false, features = ["server", "tran
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
-toml_edit = "0.22.27"
+toml_edit = "0.25.21"
 tokio-util = "0.7"
 base64 = "0.23"
 terust-sync = { path = "crates/sync" }
