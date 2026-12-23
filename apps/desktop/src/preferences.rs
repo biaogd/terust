@@ -71,6 +71,8 @@ pub struct Preferences {
     // The old "logs" toggle only covered connection events. Require fresh opt-in.
     #[serde(rename = "session_logs")]
     pub logs: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mcp_jev: Option<terust_vault::mcp::JevSettings>,
     pub profile: Profile,
     pub bindings: BTreeMap<String, String>,
     pub associations: BTreeMap<String, PathBuf>,
@@ -90,6 +92,7 @@ impl Default for Preferences {
             skipped_update: None,
             available_update: None,
             logs: false,
+            mcp_jev: None,
             profile: Profile::default(),
             bindings: BTreeMap::new(),
             associations: BTreeMap::new(),

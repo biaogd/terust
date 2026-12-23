@@ -4,7 +4,7 @@
 mod shell;
 pub(super) mod text;
 mod tools;
-pub(super) use shell::{Plan, plan};
+pub(super) use shell::{Plan, candidate, plan};
 
 #[cfg(test)]
 fn compile(input: &str) -> Result<String, Review> {
@@ -43,6 +43,10 @@ fn command(cmd: &str, args: &[&str], piped: bool) -> Result<String, Review> {
             Review::Unknown
         });
     }
+    Ok(render(cmd, args))
+}
+
+fn render(cmd: &str, args: &[&str]) -> String {
     let mut out = format!("{ENV} {cmd}");
     if matches!(
         cmd,
@@ -54,7 +58,7 @@ fn command(cmd: &str, args: &[&str], piped: bool) -> Result<String, Review> {
         out.push(' ');
         out.push_str(&quote(arg));
     }
-    Ok(out)
+    out
 }
 
 // This classification only explains a refusal. It can never grant access.

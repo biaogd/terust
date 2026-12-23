@@ -190,7 +190,11 @@ fn logs_sort_bookmarks_notes_and_clear_across_windows(cx: &mut TestAppContext) {
     panel.simulate_resize(size(px(1100.), px(680.)));
     panel.run_until_parked();
     click(&mut panel, "Logs");
-    assert!(panel.debug_bounds("delete-logs").unwrap().right() <= px(960.));
+    let delete = panel.debug_bounds("delete-logs").unwrap();
+    assert!(delete.right() <= px(960.));
+    assert_eq!(delete.size.height, px(28.));
+    let retention = panel.debug_bounds("log-retention").unwrap();
+    assert_eq!(retention.size, size(px(100.), px(28.)));
     click(&mut panel, "delete-logs");
     cx.simulate_prompt_answer("Cancel");
     panel.run_until_parked();
@@ -411,6 +415,10 @@ fn mac_menu_routes_commands_to_focused_page_and_terminal(cx: &mut TestAppContext
         panel.run_until_parked();
     }
     assert!(panel.debug_bounds("settings-shortcuts").is_some());
+    assert_eq!(
+        panel.debug_bounds("key-profile").unwrap().size.height,
+        px(28.)
+    );
     let click = |panel: &mut gpui::VisualTestContext, id| {
         let target = panel.debug_bounds(id).expect(id).center();
         panel.simulate_click(target, Modifiers::default());
@@ -434,7 +442,53 @@ fn mac_menu_routes_commands_to_focused_page_and_terminal(cx: &mut TestAppContext
         click(&mut panel, id);
     }
     assert!(panel.debug_bounds("settings-no-associations").is_some());
+    #[cfg(target_os = "macos")]
+    {
+        panel.update(|_, cx| {
+            crate::preferences::change(cx, |p| {
+                p.associations
+                    .insert("txt".into(), "/Applications/Example.app".into());
+            })
+            .unwrap();
+        });
+        panel.run_until_parked();
+        assert_eq!(
+            panel.debug_bounds("forget-app-0").unwrap().size.height,
+            px(28.)
+        );
+        click(&mut panel, "forget-app-0");
+        panel.update(|_, cx| assert!(crate::preferences::get(cx).associations.is_empty()));
+    }
     click(&mut panel, "Terminal");
+    for width in [1100., 720.] {
+        panel.simulate_resize(size(px(width), px(680.)));
+        panel.run_until_parked();
+        for id in [
+            "settings-theme",
+            "autocomplete",
+            "term",
+            "terminal-font",
+            "settings-size",
+            "font-size-dec",
+            "font-size-inc",
+        ] {
+            let bounds = panel.debug_bounds(id).expect(id);
+            assert_eq!(bounds.size.height, px(28.), "{id} at {width}");
+            assert!(bounds.right() < px(width), "{id} at {width}");
+        }
+        let theme = panel.debug_bounds("settings-theme").unwrap();
+        assert_eq!(theme.size.width, px(76.));
+        let autocomplete = panel.debug_bounds("autocomplete").unwrap();
+        let term = panel.debug_bounds("term").unwrap();
+        assert_eq!(autocomplete.size.width, px(100.));
+        assert_eq!(term.size.width, px(140.));
+        assert_eq!(autocomplete.right(), term.right());
+        let [dec, value, inc] = ["font-size-dec", "settings-size", "font-size-inc"]
+            .map(|id| panel.debug_bounds(id).unwrap());
+        assert_eq!(dec.top(), value.top());
+        assert_eq!(inc.top(), value.top());
+        assert!(dec.right() < value.left() && value.right() < inc.left());
+    }
     click(&mut panel, "auto-reconnect");
     click(&mut panel, "bell");
     panel.update(|_, cx| {

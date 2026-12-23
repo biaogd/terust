@@ -1,6 +1,8 @@
 use crate::theme::palette;
 use gpui::*;
 
+pub(crate) mod settings_controls;
+
 pub fn row() -> Div {
     div().flex().items_center()
 }

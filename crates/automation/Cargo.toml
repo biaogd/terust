@@ -17,6 +17,7 @@ terust-model.workspace = true
 async-channel.workspace = true
 tokio-util = { workspace = true, features = ["rt"] }
 ring.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 base64.workspace = true
 zeroize.workspace = true
 tokio = { workspace = true, features = ["rt","net","macros","sync","time","io-util","fs"] }

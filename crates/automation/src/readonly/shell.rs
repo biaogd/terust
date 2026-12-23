@@ -10,6 +10,8 @@ use terust_vault::mcp::Policy;
 use tree_sitter::{Node, ParseOptions, Parser};
 
 mod bindings;
+mod fallback;
+pub(crate) use fallback::candidate;
 mod paths;
 type Checked = Result<String, Review>;
 
@@ -147,6 +149,8 @@ struct Compiler<'a> {
     iterations: usize,
     vars: BTreeMap<String, Value>,
     risks: Vec<RiskSpan>,
+    // Only the separate, opt-in second pass may collect Jev candidates.
+    checks: Option<Vec<String>>,
 }
 
 impl<'a> Compiler<'a> {
@@ -158,6 +162,7 @@ impl<'a> Compiler<'a> {
             iterations: 0,
             vars: BTreeMap::new(),
             risks: Vec::new(),
+            checks: None,
         }
     }
 
@@ -298,7 +303,14 @@ impl<'a> Compiler<'a> {
         if !piped && matches!(cmd, "docker" | "kubectl" | "git") {
             return tools::compile(self.policy, cmd, &args);
         }
-        command(cmd, &args, piped)
+        match command(cmd, &args, piped) {
+            Err(Unknown) => {
+                let checks = self.checks.as_mut().ok_or(Unknown)?;
+                checks.push(fallback::diagnostic(cmd, &args, piped).ok_or(Unknown)?);
+                Ok(super::render(cmd, &args))
+            }
+            result => result,
+        }
     }
 
     fn statement(&mut self, node: Node, piped: bool, depth: usize) -> Checked {

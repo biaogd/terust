@@ -54,15 +54,14 @@ impl Settings {
 
     fn fonts(&self, p: Colors, current: &TerminalSettings, cx: &Context<Self>) -> Div {
         let mut card = p.card().gap(px(15.)).child(
-            row()
+            div()
                 .id("terminal-font")
                 .debug_selector(|| "terminal-font".into())
-                .h(px(36.))
+                .w_full()
                 .flex_none()
-                .border_1()
-                .border_color(rgb(if self.font_picker { BLUE } else { p.edge }))
-                .rounded(px(10.))
-                .child(Input::new(&self.font).appearance(false)),
+                .child(
+                    field(&self.font).when(self.font_picker, |input| input.border_color(rgb(BLUE))),
+                ),
         );
         if self.font_picker {
             let query = self.font.read(cx).value().to_lowercase();
@@ -82,7 +81,8 @@ impl Settings {
                 list = list.child(
                     row()
                         .id(("settings-font", index))
-                        .h(px(32.))
+                        .h(px(CONTROL_HEIGHT))
+                        .text_size(px(CONTROL_TEXT))
                         .flex_none()
                         .px_2()
                         .cursor_pointer()
@@ -104,10 +104,10 @@ impl Settings {
             card = card.child(list);
         }
         let step = |id, label: &'static str, delta: i16| {
-            p.pill(id, label)
-                .size(px(36.))
+            button(id, label)
+                .w(px(CONTROL_HEIGHT))
                 .px_0()
-                .text_size(px(21.))
+                .text_size(px(16.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .on_click(cx.listener(move |s, _, w, cx| {
                     s.edit(cx, |t| {
@@ -119,20 +119,21 @@ impl Settings {
         };
         card.child(
             row()
-                .h(px(36.))
+                .h(px(CONTROL_HEIGHT))
                 .gap(px(5.))
-                .child(div().flex_1().child("Text Size"))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(CONTROL_TEXT))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("Text Size"),
+                )
                 .child(step("font-size-dec", "−", -1))
                 .child(
-                    row()
-                        .w(px(51.))
+                    div()
+                        .w(px(46.))
                         .debug_selector(|| "settings-size".into())
-                        .h(px(36.))
-                        .pl(px(4.))
-                        .border_1()
-                        .border_color(rgb(p.edge))
-                        .rounded(px(10.))
-                        .child(Input::new(&self.size).appearance(false)),
+                        .child(field(&self.size).pl(px(14.)).pr(px(4.))),
                 )
                 .child(step("font-size-inc", "+", 1)),
         )
@@ -150,7 +151,7 @@ impl Settings {
                     .h(px(50.))
                     .mt(px(4.))
                     .gap(px(6.))
-                    .text_size(px(12.5))
+                    .text_size(px(CONTROL_TEXT))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Autocomplete")
                     .child(
@@ -207,7 +208,7 @@ impl Settings {
             row()
                 .h(px(36.))
                 .justify_between()
-                .text_size(px(12.5))
+                .text_size(px(CONTROL_TEXT))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child("Terminal emulation type")
                 .child(self.choice(
@@ -273,12 +274,7 @@ impl Settings {
         ] {
             keywords = keywords.child(div().text_color(rgb(color)).child(label));
         }
-        col()
-            .w_full()
-            .items_center()
-            .flex_none()
-            .p(px(30.))
-            .gap(px(30.))
+        stack()
             .child(settings)
             .child(self.fonts(p, &current, cx))
             .child(gallery)
@@ -302,7 +298,7 @@ pub(super) fn switch(p: Colors, id: &'static str, label: &'static str, on: bool)
         .flex_none()
         .justify_between()
         .cursor_pointer()
-        .text_size(px(12.5))
+        .text_size(px(CONTROL_TEXT))
         .font_weight(FontWeight::SEMIBOLD)
         .child(label)
         .child(

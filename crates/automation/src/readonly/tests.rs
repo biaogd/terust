@@ -2,6 +2,100 @@ use super::*;
 use terust_vault::mcp::{Access, ClusterReads, Files, Policy};
 
 #[test]
+fn jev_candidates_require_a_complete_safe_plan_within_the_grant() {
+    let policy = Policy {
+        access: Access::AskBeforeChanges,
+        files: Files::Read,
+        root: "/srv/app".into(),
+        ..Default::default()
+    };
+    let second_pass = |input: &str, p: &Policy| {
+        let refusal = plan(input, p).unwrap_err();
+        candidate(input, p, &refusal.risks)
+    };
+    for input in [
+        "date -u '+%Y-%m-%d %H:%M:%S'",
+        "if true; then getconf LONG_BIT; else uname --kernel-name; fi",
+        "ss -lntp sport = :8080",
+        "lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINT",
+        "ip route show default; vmstat -s",
+        "ps -C private -o pid,comm | grep --ignore-case secret",
+        "systemctl list-dependencies private.service",
+        "uptime; nproc --all && free -h",
+    ] {
+        let Some((Plan::Shell(rebuilt), checks)) = second_pass(input, &policy) else {
+            panic!("{input}")
+        };
+        assert!(rebuilt.contains(ENV));
+        assert!(!checks.join("").contains("private"));
+        assert!(!checks.join("").contains("secret"));
+        assert!(!checks.join("").contains("8080"));
+    }
+    for input in [
+        "wc -l /srv/app/private.log",
+        "grep -n secret /srv/app/private.log | tail -20",
+        "cd /srv/app; head -n 20 private.log | sort | uniq -c",
+        "cat /srv/app/private.log | grep -Fi secret | wc -l",
+    ] {
+        let Some((Plan::Files(_), checks)) = second_pass(input, &policy) else {
+            panic!("{input}")
+        };
+        assert_eq!(checks.len(), 1);
+        assert!(!checks[0].contains('/'));
+        assert!(!checks[0].contains("private"));
+        assert!(!checks[0].contains("secret"));
+        let no_files = Policy {
+            access: Access::AskBeforeChanges,
+            ..Default::default()
+        };
+        assert!(second_pass(input, &no_files).is_none());
+    }
+    for input in [
+        "getconf LONG_BIT; if false; then rm file; fi",
+        "getconf LONG_BIT || systemctl restart web",
+        "sudo getconf LONG_BIT",
+        "getconf LONG_BIT; sh -c id",
+        "getconf LONG_BIT; echo $(id)",
+        "getconf LONG_BIT >/tmp/log",
+        "getconf LONG_BIT; docker ps",
+        "getconf LONG_BIT; git status",
+        "getconf LONG_BIT; kubectl get pods",
+        "getconf LONG_BIT; /opt/custom",
+        "ss -K sport = :22",
+        "lsblk -o NAME --sysroot /tmp",
+        "getconf LONG_BIT | sort --output=/tmp/file",
+        "grep -f /etc/shadow /srv/app/log",
+        "grep secret /srv/app/../etc/shadow",
+        "wc -l /srv/app2/private",
+        "cat /srv/app/log | head -f",
+        "cat /srv/app/log | sort -o /tmp/file",
+        "head /srv/app/log | grep secret /etc/shadow",
+        "cat /srv/app/log | sh",
+        "wc -l /srv/app/log; touch bad",
+    ] {
+        assert!(second_pass(input, &policy).is_none(), "{input}");
+    }
+    for access in [
+        Access::Disabled,
+        Access::Ask,
+        Access::ReadOnly,
+        Access::SnippetsOnly,
+        Access::Full,
+    ] {
+        assert!(
+            second_pass(
+                "getconf LONG_BIT",
+                &Policy {
+                    access,
+                    ..Default::default()
+                }
+            )
+            .is_none()
+        );
+    }
+}
+
+#[test]
 fn approval_marks_only_rejected_spans_in_original_source_order() {
     use crate::ipc::RiskKind::*;
     for (input, expected) in [

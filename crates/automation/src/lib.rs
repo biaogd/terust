@@ -2,6 +2,7 @@
 mod engine;
 mod files;
 pub mod ipc;
+mod jev;
 mod jobs;
 mod readonly;
 mod tasks;
@@ -67,6 +68,7 @@ pub struct Session {
     slots: Mutex<BTreeMap<i64, Arc<Slot>>>,
     jobs: Mutex<BTreeMap<u64, Arc<Job>>>,
     labels: Mutex<tasks::Labels>,
+    jev: jev::Reviewer,
     changed: tokio::sync::Notify,
     ids: Mutex<std::ops::Range<u64>>,
     closed: CancellationToken,
@@ -102,6 +104,7 @@ impl Session {
             slots: Default::default(),
             jobs: Default::default(),
             labels: Default::default(),
+            jev: Default::default(),
             changed: Default::default(),
             ids: Mutex::new(0..0),
             closed: CancellationToken::new(),

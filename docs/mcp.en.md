@@ -36,7 +36,7 @@ With **Ask Before Changes**, requests appear in a floating panel in the main Ter
 
 The panel explains why approval is needed. Red highlights mark potential changes, user switches and output redirections that need review. Amber highlights mark scripts, disabled tool queries and other operations that could not be verified as read-only. For example, in `uptime; systemctl restart web; pwd` the service command is highlighted. Checks include branches that may be skipped. If parsing fails or exceeds its limits, review the entire request.
 
-**Allow Once** authorizes the full original request, including unmarked text. Mandatory approval, shared snippets, remote file changes and local uploads have their own explanations. Analysis runs locally without an external model. Older MCP processes still show the original request without highlights.
+**Allow Once** authorizes the full original request, including unmarked text. Mandatory approval, shared snippets, remote file changes and local uploads have their own explanations. Highlighting is local. External review is off by default. Older MCP processes still show the original request without highlights.
 
 Drag the header to move the panel. Use the arrows to switch requests. Click × to hide the panel, then click the shield count in the title bar or **Review** in Agents to reopen it. Each request expires independently after 90 seconds, even when hidden. Restart older MCP clients to load the version that reports time remaining.
 
@@ -59,12 +59,26 @@ Turn on **Enable host access**, choose an access level, select **Save Access** a
 | Level | Scope |
 | --- | --- |
 | Read Only | Built-in checks and permitted SFTP reads. Rejects other commands with `read_only`, blocks snippets, interactive shells, file changes and log annotations. |
-| Ask Before Changes | Default when enabling a host. Built-in checks and permitted SFTP reads run automatically. Every other command, shared script and SFTP change requires one approval. |
+| Ask Before Changes | Default when enabling a host. Built-in checks and permitted SFTP reads run automatically. Jev can optionally clear additional read-only diagnostics. Other commands, shared scripts and SFTP changes require one approval. |
 | Full Access | Allows arbitrary commands and an independent interactive shell as the SSH user. |
 
 Existing Vault v32 grants keep their restrictions under **Ask Before Changes → Advanced options**. **Require approval for every command** also prompts for built-in checks. **Allow only shared snippets** disables ordinary commands and runs explicitly shared scripts without prompting. These options are mutually exclusive. Sharing permits reading the script. Editing it invalidates the grant for that script. Both options require approval for SFTP writes.
 
 SFTP and log access start off. Enable SFTP for an absolute remote folder. Writes, uploads and renames follow the host level. A previous read-only SFTP limit stays in place until you toggle SFTP off and back on. Local file uploads always require one confirmation per file. Restricting SFTP cannot constrain a shell. Use a dedicated remote account with only the permissions required. **Apply to Group** overwrites the selected group's existing grants as one operation. New or moved hosts require separate approval.
+
+### Optional Jev review
+
+In **Settings → MCP → AI Command Review**, enter a TypeSafe API key and click **Enable Jev**. This immediately applies to all agents and hosts using standard **Ask Before Changes** on this device. Terust encrypts the key with the device’s Vault key. Click **Disable and forget key** to stop review and remove the saved key.
+
+1. Local rules check the whole batch first. Known checks run immediately. Changes, privilege escalation, arbitrary scripts, disabled tools, paths outside the grant and requests that cannot be safely rebuilt go directly to you for approval.
+2. For [eligible diagnostics](../crates/automation/src/readonly/shell/fallback.rs), Terust sends the remaining unverified steps to TypeSafe’s `jev-latest` in one request. For example, `ps -C nginx -o pid,comm | head --lines 3` becomes `ps -C PROCESS -o FIELDS` and `head --lines COUNT`. Templates omit host details, process names, paths, search strings and output.
+3. Only a [Choice](https://docs.typesafe.ai/primitives/choice) of `read_only` with `confidence > 0.90` clears the locally rebuilt plan. A score of exactly 0.90, a review decision, a 2-second timeout, a rejected key or an invalid response brings up one prompt with the reason and original batch. Nothing runs before approval.
+
+Examples within the granted SFTP directory include `wc -l app.log`, `grep -n ERROR app.log | tail -20` and `head -20 app.log | sort | uniq -c`. Terust applies these limited text filters locally with the same directory and symlink checks and 512 KiB read limit per file. A runtime failure stops the operation without switching to a shell.
+
+The optional 5-minute cache starts off. It reuses positive decisions in memory only for identical commands in the same session with unchanged grants and settings. Local checks still run every time. Jev leaves **Read Only**, mandatory approval, snippets-only access, **Full Access**, shared scripts, file changes and local upload approvals unchanged.
+
+### Built-in checks
 
 One `exec` can run a batch of built-in checks with a shared timeout, output and shell exit code.
 

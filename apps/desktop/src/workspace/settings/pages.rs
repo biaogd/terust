@@ -1,23 +1,19 @@
 use super::*;
 
-fn stack() -> Div {
-    col()
-        .w_full()
-        .items_center()
-        .p(px(30.))
-        .gap(px(30.))
-        .flex_none()
-}
-
 impl Settings {
     pub(super) fn account(&self, p: Colors, cx: &Context<Self>) -> Div {
-        let mut card = p.card().gap(px(16.)).child(p.heading("Sync"));
-        let mut connected = false;
+        let mut card = p
+            .card()
+            .debug_selector(|| "account-sync-card".into())
+            .gap(px(16.))
+            .child(p.heading("Sync"));
+        let mut actions = row().justify_end().gap_3();
+        let mut action_label = "Set up sync";
         if let Some(model) = &self.sync {
             let (status, busy, description, last) = model.read(cx).summary();
-            connected = status.connected;
-            let model = model.clone();
-            if connected {
+            if status.connected {
+                action_label = "Manage sync";
+                let model = model.clone();
                 card = card
                     .child(
                         row()
@@ -40,7 +36,7 @@ impl Settings {
                                     .child(p.note(format!("Last synchronization  {last}"))),
                             )
                             .child(
-                                p.pill("settings-sync-now", "Sync now")
+                                button("settings-sync-now", "Sync now")
                                     .when(busy, |b| b.opacity(0.45))
                                     .when(!busy, |b| {
                                         b.on_click(move |_, _, cx| {
@@ -50,7 +46,13 @@ impl Settings {
                             ),
                     );
             } else {
-                card = card.child(p.note(description));
+                actions = actions.child(
+                    p.note(description)
+                        .debug_selector(|| "settings-sync-description".into())
+                        .flex_1()
+                        .min_w_0()
+                        .whitespace_normal(),
+                );
             }
         }
         stack()
@@ -74,24 +76,13 @@ impl Settings {
                         ),
                 ),
             )
-            .child(
-                card.child(
-                    row().justify_end().child(
-                        p.pill(
-                            "settings-sync",
-                            if connected {
-                                "Manage sync"
-                            } else {
-                                "Set up sync"
-                            },
-                        )
-                        .text_color(rgb(BLUE))
-                        .on_click(
-                            cx.listener(|s, _, w, cx| s.navigate(Page::Synchronization, w, cx)),
-                        ),
+            .child(card.child(
+                actions.child(
+                    primary("settings-sync", action_label).on_click(
+                        cx.listener(|s, _, w, cx| s.navigate(Page::Synchronization, w, cx)),
                     ),
                 ),
-            )
+            ))
     }
 
     pub(super) fn service(&self, p: Colors) -> Div {
@@ -193,11 +184,8 @@ impl Settings {
                         ),
                     )
                     .child(
-                        row()
-                            .id(("forget-app", idx))
-                            .text_color(rgb(BLUE))
-                            .cursor_pointer()
-                            .child("Remove")
+                        button(format!("forget-app-{idx}"), "Remove")
+                            .text_color(rgb(p.error))
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 s.change(cx, |prefs| {
                                     prefs.associations.remove(&ext);
@@ -249,7 +237,6 @@ impl Settings {
         let enabled = preferences::get(cx).logs;
         let card = p
             .card()
-            .rounded(px(15.))
             .gap(px(4.))
             .child(p.heading("Log retention"))
             .child(p.note("Control how logs are stored in your vaults."))
@@ -271,13 +258,9 @@ impl Settings {
                     )),
             );
         stack().child(card).child(
-            row()
-                .w_full()
-                .max_w(px(600.))
-                .rounded(px(15.))
-                .bg(rgb(p.surface))
-                .px(px(15.))
-                .py(px(10.))
+            p.card()
+                .flex_row()
+                .items_center()
                 .gap_3()
                 .child(
                     col()
@@ -293,9 +276,8 @@ impl Settings {
                         ),
                 )
                 .child(
-                    p.pill("delete-logs", "Delete existing logs")
-                        .flex_none()
-                        .debug_selector(|| "delete-logs".into())
+                    button("delete-logs", "Delete existing logs")
+                        .text_color(rgb(p.error))
                         .when(!self.has_logs, |b| b.opacity(0.45))
                         .when(self.has_logs, |b| {
                             b.on_click(cx.listener(Self::confirm_clear))

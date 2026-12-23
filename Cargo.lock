@@ -7440,6 +7440,7 @@ dependencies = [
  "base64 0.23.1",
  "glob",
  "md-5",
+ "reqwest",
  "ring",
  "serde",
  "serde_json",

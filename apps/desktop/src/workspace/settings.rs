@@ -12,11 +12,14 @@ use crate::{
     preferences::{self, Appearance, Preferences, Store},
     sync,
     theme::{Palette, palette},
+    ui::settings_controls::{
+        CARD_GAP, CONTROL_HEIGHT, CONTROL_RADIUS, CONTROL_TEXT, button, checkbox, field, primary,
+    },
 };
 use gpui_component::{
     Root, Side,
     button::{Button, ButtonCustomVariant, ButtonVariants},
-    input::{Input, InputEvent, InputState},
+    input::{InputEvent, InputState},
     menu::{DropdownMenu, PopupMenuItem},
 };
 
@@ -47,7 +50,18 @@ const PAGES: [(Page, &str); 9] = [
 const BLUE: u32 = 0x2191f5;
 const SIDEBAR_WIDTH: f32 = 220.;
 const CARD_WIDTH: f32 = 600.;
+const PAGE_PADDING: f32 = 30.;
 type Colors = &'static Palette;
+
+fn stack() -> Div {
+    col()
+        .w_full()
+        .items_center()
+        .p(px(PAGE_PADDING))
+        .gap(px(CARD_GAP))
+        .flex_none()
+}
+
 impl Palette {
     pub(crate) fn card(&self) -> Div {
         col()
@@ -57,24 +71,6 @@ impl Palette {
             .rounded(px(10.))
             .p(px(20.))
             .bg(rgb(self.surface))
-    }
-    pub(crate) fn pill(
-        &'static self,
-        id: &'static str,
-        label: impl Into<SharedString>,
-    ) -> Stateful<Div> {
-        row()
-            .id(id)
-            .debug_selector(move || id.into())
-            .cursor_pointer()
-            .h(px(36.))
-            .flex_none()
-            .px(px(14.))
-            .rounded(px(10.))
-            .justify_center()
-            .bg(rgb(self.selected))
-            .hover(|s| s.bg(rgb(self.edge)))
-            .child(label.into())
     }
     pub(crate) fn heading(&self, text: &'static str) -> Div {
         row()
@@ -475,12 +471,13 @@ impl Render for Settings {
             // lines also contribute to the scroll area and following cards.
             Page::Mcp => div()
                 .w((w.viewport_size().width - px(SIDEBAR_WIDTH))
-                    .min(px(CARD_WIDTH + 2. * mcp::PAGE_PADDING)))
+                    .min(px(CARD_WIDTH + 2. * PAGE_PADDING)))
                 .child(self.mcp.clone().unwrap()),
             Page::Account => self.account(p, cx),
             Page::Synchronization => div()
-                .w((w.viewport_size().width - px(SIDEBAR_WIDTH)).min(px(CARD_WIDTH + 60.)))
-                .p(px(30.))
+                .w((w.viewport_size().width - px(SIDEBAR_WIDTH))
+                    .min(px(CARD_WIDTH + 2. * PAGE_PADDING)))
+                .p(px(PAGE_PADDING))
                 .flex_none()
                 .children(self.sync_panel.clone())
                 .when(self.sync_panel.is_none(), |s| {
@@ -618,17 +615,17 @@ where
     F: Fn(&mut V, T, &mut Window, &mut Context<V>) + Clone + 'static,
 {
     const MENU_WIDTH: f32 = 320.;
-    const INSET: f32 = 12.;
+    const INSET: f32 = 9.;
     const BORDER: f32 = 1.;
     const CHECK_SPACE: f32 = 30.;
     let p = palette();
     let view = cx.weak_entity();
-    // Keep related fields aligned even when the selected label changes.
+    // Keep each field stable across selections without stretching short labels.
     let width = match id {
-        "settings-theme" => 92.,
-        "mcp-host" | "mcp-mode" | "mcp-client" | "key-profile" => 204.,
-        "mcp-agent" | "term" => 156.,
-        "mcp-install" => 112.,
+        "settings-theme" => 76.,
+        "key-profile" | "mcp-host" | "mcp-mode" | "mcp-client" => 188.,
+        "term" | "mcp-agent" => 140.,
+        "autocomplete" | "log-retention" | "mcp-install" | "mcp-transport" => 100.,
         _ => 120.,
     };
     let (title, selected) = match selection {
@@ -664,8 +661,8 @@ where
                 .shadow(false),
         )
         .cursor_pointer()
-        .rounded(px(8.))
-        .h(px(if id == "settings-theme" { 32. } else { 36. }))
+        .rounded(px(CONTROL_RADIUS))
+        .h(px(CONTROL_HEIGHT))
         .w(px(width))
         .flex_none()
         .px(px(INSET))
@@ -673,7 +670,7 @@ where
             row()
                 .w(px(width - padding))
                 .gap(px(8.))
-                .text_size(px(14.))
+                .text_size(px(CONTROL_TEXT))
                 .font_weight(FontWeight::NORMAL)
                 .text_color(rgb(p.ink))
                 .child(picker_label(title).flex_1())
@@ -701,7 +698,7 @@ where
                             .min_w_0()
                             .flex_grow()
                             .h(px(30.))
-                            .text_size(px(14.))
+                            .text_size(px(CONTROL_TEXT))
                             .text_color(rgb(if checked { p.info } else { p.ink }))
                             .child(
                                 picker_label(title.clone())

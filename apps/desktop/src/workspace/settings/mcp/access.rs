@@ -124,6 +124,7 @@ impl Panel {
         )));
         body = body.child(note(match mode {
             Access::ReadOnly => "Only built-in diagnostics, enabled queries and authorized file reads. Other commands and scripts are blocked.",
+            Access::AskBeforeChanges if preferences::get(cx).mcp_jev.is_some() => "Built-in checks run first. Jev can clear additional read-only diagnostics. Other commands, scripts and file changes need approval.",
             Access::AskBeforeChanges => "Built-in diagnostics, enabled queries and authorized file reads run automatically. Other commands, scripts and file changes need approval.",
             Access::Ask => "Approve every command, shared script and file change.",
             Access::SnippetsOnly => "Only shared scripts can run, without approval. File changes still need approval.",
@@ -136,7 +137,7 @@ impl Panel {
             } else {
                 "Advanced options"
             };
-            body = body.child(row().child(p.pill("mcp-access-options", label).on_click(
+            body = body.child(row().child(button("mcp-access-options", label).on_click(
                 cx.listener(|s, _, _, cx| {
                     s.advanced_access = !s.advanced_access;
                     cx.notify();
@@ -156,7 +157,7 @@ impl Panel {
                     ),
                 ] {
                     body = body.child(
-                        Checkbox::new(id)
+                        checkbox(id)
                             .checked(mode == restriction)
                             .label(label)
                             .on_click(cx.listener(move |s, check: &bool, _, cx| {
@@ -177,7 +178,7 @@ impl Panel {
         if self.advanced_access && matches!(mode, Access::ReadOnly | Access::AskBeforeChanges) {
             let q = &self.policy.queries;
             body = body.child(
-                Checkbox::new("mcp-docker")
+                checkbox("mcp-docker")
                     .checked(q.docker)
                     .label("Docker queries on the local daemon")
                     .on_click(cx.listener(|s, v: &bool, _, cx| {
@@ -188,7 +189,7 @@ impl Panel {
             );
             if q.docker {
                 body = body.child(
-                    Checkbox::new("mcp-docker-logs")
+                    checkbox("mcp-docker-logs")
                         .checked(q.docker_logs)
                         .label("Read container logs")
                         .on_click(cx.listener(|s, v: &bool, _, cx| {
@@ -200,7 +201,7 @@ impl Panel {
             if files {
                 body = body
                     .child(
-                        Checkbox::new("mcp-git")
+                        checkbox("mcp-git")
                             .checked(q.git)
                             .label("Git queries in the SFTP folder")
                             .on_click(cx.listener(|s, v: &bool, _, cx| {
@@ -213,7 +214,7 @@ impl Panel {
                     ));
             }
             body = body.child(
-                Checkbox::new("mcp-kube")
+                checkbox("mcp-kube")
                     .checked(q.kubernetes.is_some())
                     .label("Kubernetes queries")
                     .on_click(cx.listener(|s, v: &bool, _, cx| {
@@ -229,7 +230,7 @@ impl Panel {
                     .child(field(&self.kube_context))
                     .child(field(&self.kube_namespace))
                     .child(
-                        Checkbox::new("mcp-kube-logs")
+                        checkbox("mcp-kube-logs")
                             .checked(k.logs)
                             .label("Read pod logs in this namespace")
                             .on_click(cx.listener(|s, v: &bool, _, cx| {

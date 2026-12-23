@@ -102,11 +102,10 @@ impl Panel {
                             .whitespace_normal(),
                     )
                     .child(
-                        p.pill(
+                        primary(
                             "mcp-verify-host",
                             if busy { "Verifying…" } else { "Verify Host" },
                         )
-                        .text_color(rgb(BLUE))
                         .when(busy, |b| b.opacity(0.5).cursor_default())
                         .when(!busy, |b| {
                             b.on_click(cx.listener(|s, _, w, cx| s.verify(w, cx)))

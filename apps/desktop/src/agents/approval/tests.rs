@@ -38,6 +38,9 @@ pub(super) fn report(peer: u64, task: u64) -> (u64, Report) {
 
 #[test]
 fn earlier_reports_without_a_countdown_can_still_be_reviewed() {
+    let detail: ApprovalDetail =
+        serde_json::from_str(r#"{"reason":"command","risks":[]}"#).unwrap();
+    assert!(detail.jev.is_none());
     let mut old = serde_json::to_value(report(7, 3).1).unwrap();
     old["jobs"][0]
         .as_object_mut()
@@ -288,7 +291,14 @@ fn floating_approvals_preserve_focus_and_share_decisions(cx: &mut TestAppContext
     let (ws, mut ui) = workspace(cx, &vault, &rt, Path::new("unused"));
     click(&mut ui, "terminal");
     let focused = ui.update(|w, cx| w.focused(cx).unwrap());
-    publish(&mut ui, vec![report(1, 1), report(2, 1)]);
+    let mut first = report(1, 1);
+    first.1.jobs[0].approval_detail = Some(ApprovalDetail {
+        reason: ApprovalReason::Command,
+        risks: vec![],
+        jev: Some(terust_automation::ipc::JevIssue::LowConfidence),
+    });
+    publish(&mut ui, vec![first, report(2, 1)]);
+    assert!(ui.debug_bounds("approval-jev").is_some());
     assert!(ui.debug_bounds("approval-card").is_some());
     ui.simulate_keystrokes("enter");
     ui.run_until_parked();
@@ -344,6 +354,7 @@ fn long_requests_scroll_and_drag_inside_the_window(cx: &mut TestAppContext) {
     request.1.jobs[0].approval = Some(format!("{header}{cmd}\n{}", "printf demo\n".repeat(500)));
     request.1.jobs[0].approval_detail = Some(ApprovalDetail {
         reason: ApprovalReason::Command,
+        jev: None,
         risks: vec![RiskSpan {
             range: header.len()..header.len() + cmd.len(),
             kind: RiskKind::Service,

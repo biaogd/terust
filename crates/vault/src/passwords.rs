@@ -125,6 +125,8 @@ fn device_key(db: &Connection, create: bool) -> Result<Zeroizing<Vec<u8>>> {
           OR EXISTS(SELECT 1 FROM host_telnet WHERE sealed IS NOT NULL)
           OR EXISTS(SELECT 1 FROM private_keys)
           OR EXISTS(SELECT 1 FROM sync_state)
+          OR EXISTS(SELECT 1 FROM desktop_preferences WHERE json_valid(preferences)
+                    AND json_extract(preferences,'$.mcp_jev.sealed') IS NOT NULL)
           OR EXISTS(SELECT 1 FROM session_logs WHERE metadata IS NOT NULL OR transcript IS NOT NULL)
           OR EXISTS(SELECT 1 FROM mcp_state WHERE control IS NOT NULL)
           OR EXISTS(SELECT 1 FROM mcp_clients)
@@ -145,6 +147,12 @@ fn missing_key_reference_never_rekeys_existing_ciphertext() -> Result<()> {
     let vault = Vault::open(Path::new(":memory:"))?;
     let db = vault.db()?;
     assert!(device_key(&db, false).is_err());
+    db.execute(
+        "INSERT INTO desktop_preferences VALUES(1,?)",
+        [r#"{"mcp_jev":{"sealed":[1,2,3]}}"#],
+    )?;
+    assert!(device_key(&db, true).is_err());
+    db.execute("DELETE FROM desktop_preferences", [])?;
     db.execute("INSERT INTO sync_state VALUES(1,x'012345')", [])?;
     assert!(device_key(&db, true).is_err());
     let count: i64 = db.query_row("SELECT count(*) FROM vault_key", [], |r| r.get(0))?;

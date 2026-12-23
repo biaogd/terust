@@ -2,7 +2,7 @@
 //! Never infer risk from a command preview or from agent-supplied labels.
 use super::{col, palette, visible};
 use gpui::{Div, FontWeight, HighlightStyle, StyledText, div, prelude::*, px, rgb};
-use terust_automation::ipc::{ApprovalDetail, ApprovalReason, RiskKind, RiskSpan};
+use terust_automation::ipc::{ApprovalDetail, ApprovalReason, JevIssue, RiskKind, RiskSpan};
 
 fn label(kind: RiskKind) -> &'static str {
     match kind {
@@ -79,6 +79,21 @@ pub(super) fn render(raw: &str, detail: Option<&ApprovalDetail>) -> (Div, Styled
         .whitespace_normal()
         .text_size(px(12.));
     let mut kinds = Vec::new();
+    if let Some(issue) = detail.and_then(|d| d.jev) {
+        let message = match issue {
+            JevIssue::LowConfidence => "Jev’s read-only confidence did not exceed 90%.",
+            JevIssue::Review => "Jev recommended reviewing this request.",
+            JevIssue::KeyRejected => "TypeSafe denied access. Check the API key in MCP settings.",
+            JevIssue::Timeout => "Jev did not respond within 2 seconds.",
+            JevIssue::Unavailable => "Jev could not return a valid decision.",
+        };
+        reasons = reasons.child(
+            div()
+                .debug_selector(|| "approval-jev".into())
+                .text_color(rgb(p.warning))
+                .child(message),
+        );
+    }
     for mark in &marks {
         if !kinds.contains(&mark.kind) {
             kinds.push(mark.kind);

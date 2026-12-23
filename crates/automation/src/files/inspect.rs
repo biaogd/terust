@@ -5,6 +5,8 @@ use crate::readonly::text::Lines;
 use md5::{Digest, Md5};
 use ring::digest::{Context as Sha, SHA256};
 use terust_ssh::ExecEvent;
+mod filters;
+use filters::Filter;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Gate {
@@ -42,6 +44,7 @@ struct Step {
     path: String,
     operand: String,
     action: Action,
+    filters: Vec<Filter>,
 }
 
 fn find_options(mut args: &[&str]) -> Option<Action> {
@@ -159,7 +162,11 @@ impl Step {
             Action::List { .. } | Action::Find { .. } => self.walk(conn, root, meta).await?,
             Action::End => unreachable!(),
         };
-        Ok((0, data))
+        let mut output = (0, data);
+        for filter in &self.filters {
+            output = filter.apply(output.1, label)?;
+        }
+        Ok(output)
     }
 
     fn lines(&self, bytes: Vec<u8>) -> Result<Vec<u8>> {
@@ -320,6 +327,7 @@ impl Batch {
             path: String::new(),
             operand: String::new(),
             action: Action::End,
+            filters: vec![],
         });
     }
 
@@ -416,8 +424,19 @@ impl Batch {
             path,
             operand: operand.into(),
             action,
+            filters: vec![],
         });
         Some(())
+    }
+
+    pub(crate) fn filter(&mut self, cmd: &str, args: &[&str], file: bool) -> Option<String> {
+        let step = self.steps.last_mut()?;
+        if !matches!(step.action, Action::Read(_) | Action::Tail(_)) {
+            return None;
+        }
+        let (filter, template) = Filter::parse(cmd, args, file)?;
+        step.filters.push(filter);
+        Some(template)
     }
 
     pub(crate) async fn run(

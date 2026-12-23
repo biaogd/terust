@@ -412,6 +412,23 @@ impl Job {
     ) -> Result<Value> {
         let policy = &self.grant.policy;
         let access = policy.access;
+        let mut operation = operation;
+        let mut reviewed = None;
+        let mut jev = None;
+        if let Operation::Command(command, risks) = &operation {
+            match owner.jev.review(owner, &self.grant, command, risks).await {
+                Ok(Some((plan, settings))) => {
+                    owner.verify(&self.grant)?;
+                    operation = match plan {
+                        readonly::Plan::Shell(script) => Operation::Query(script),
+                        readonly::Plan::Files(batch) => Operation::Inspect(batch),
+                    };
+                    reviewed = Some(settings);
+                }
+                Ok(None) => {}
+                Err(issue) => jev = Some(issue),
+            }
+        }
         // Under mandatory approval, analysis is advisory only. A successful
         // plan must never replace the original command or skip the prompt.
         let explain = |code: &str| {
@@ -446,7 +463,7 @@ impl Job {
             _ => None,
         };
         if let Some((request, reason, risks)) = review {
-            self.approve(owner, request, ApprovalDetail { reason, risks })
+            self.approve(owner, request, ApprovalDetail { reason, risks, jev })
                 .await?;
             owner.verify(&self.grant)?;
         }
@@ -455,6 +472,12 @@ impl Job {
             async {
                 let conn = owner.connect(&self.grant).await?;
                 owner.verify(&self.grant)?;
+                if let Some(settings) = reviewed {
+                    ensure!(
+                        owner.vault.jev_settings()? == Some(settings),
+                        "access_revoked"
+                    );
+                }
                 self.state.lock().unwrap().status = "running";
                 if let Operation::Snippet(id, code) = &operation {
                     ensure!(

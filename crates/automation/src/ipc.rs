@@ -33,6 +33,19 @@ use zeroize::Zeroizing;
 pub struct ApprovalDetail {
     pub reason: ApprovalReason,
     pub risks: Vec<RiskSpan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jev: Option<JevIssue>,
+}
+
+/// Only a fixed local explanation may cross IPC. Never display provider text.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum JevIssue {
+    LowConfidence,
+    Review,
+    KeyRejected,
+    Timeout,
+    Unavailable,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]

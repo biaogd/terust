@@ -2,13 +2,10 @@ use crate::theme::palette;
 use crate::{
     hosts::HostsPage,
     icons::icon,
-    ui::{col, row},
+    ui::{col, row, settings_controls as controls},
 };
 use gpui::{prelude::*, *};
-use gpui_component::{
-    checkbox::Checkbox,
-    input::{Input, InputState},
-};
+use gpui_component::input::InputState;
 use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -346,15 +343,14 @@ impl Coordinator {
     }
 }
 
-const BLUE: u32 = 0x2191f5;
-
 fn button(id: &'static str, label: &'static str, primary: bool) -> Stateful<Div> {
-    let p = palette();
-    p.pill(id, label)
-        .when(primary, |b| b.text_color(rgb(BLUE)))
-        .when(matches!(id, "disconnect" | "revoke"), |b| {
-            b.text_color(rgb(p.error))
-        })
+    if matches!(id, "disconnect" | "revoke") {
+        controls::button(id, label).text_color(rgb(palette().error))
+    } else if primary {
+        controls::primary(id, label)
+    } else {
+        controls::button(id, label)
+    }
 }
 
 fn note(s: impl Into<SharedString>) -> Div {
@@ -442,7 +438,7 @@ impl Render for Panel {
             .debug_selector(|| "sync-body".into())
             .w_full()
             .flex_none()
-            .gap(px(30.))
+            .gap(px(controls::CARD_GAP))
             .on_action(|_: &gpui_component::input::Enter, w, cx| {
                 w.prevent_default();
                 cx.stop_propagation();
@@ -584,7 +580,7 @@ impl Render for Panel {
         }
         if !status.connected {
             let local = setup_path().is_some_and(|p| p.is_file());
-            let check = Checkbox::new("credentials")
+            let check = controls::checkbox("credentials")
                 .checked(self.credentials)
                 .label("Sync keys and identities (new Vault only)")
                 .on_click(cx.listener(|p, v: &bool, _, cx| {
@@ -664,7 +660,7 @@ impl Render for Panel {
                     } else {
                         "Paste a setup invitation to create a Vault, or an approval or recovery code to connect this Mac."
                     }))
-                    .child(Input::new(&self.input))
+                    .child(controls::field(&self.input))
                     .child(check)
                     .child(note("Syncing keys includes managed private keys and saved SSH and Telnet passwords. Snippets always sync and may contain secrets."))
                     .child(create)
@@ -777,22 +773,25 @@ impl Render for Panel {
                 cx,
             ));
         } else if status.owner {
-            devices = devices.child(Input::new(&self.input)).child(row().child(
-                button("approve", "Approve device request", true).on_click(cx.listener(
-                    |p, _, _, cx| {
-                        let code = p.input.read(cx).value().trim().to_string();
-                        if code.starts_with("device-v1.") && code.is_ascii() && code.len() >= 22 {
-                            p.confirm = Some(Request::Authorize(code));
-                        } else {
-                            p.sync.update(cx, |s, cx| {
-                                s.error = Some("Paste the request from the new device.".into());
-                                cx.notify();
-                            });
-                        }
-                        cx.notify();
-                    },
-                )),
-            ));
+            devices = devices
+                .child(controls::field(&self.input))
+                .child(
+                    row().child(button("approve", "Approve device request", true).on_click(
+                        cx.listener(|p, _, _, cx| {
+                            let code = p.input.read(cx).value().trim().to_string();
+                            if code.starts_with("device-v1.") && code.is_ascii() && code.len() >= 22
+                            {
+                                p.confirm = Some(Request::Authorize(code));
+                            } else {
+                                p.sync.update(cx, |s, cx| {
+                                    s.error = Some("Paste the request from the new device.".into());
+                                    cx.notify();
+                                });
+                            }
+                            cx.notify();
+                        }),
+                    )),
+                );
         }
         body.child(devices)
     }
@@ -845,6 +844,11 @@ mod tests {
         assert_eq!(cx.windows().len(), 2);
         let card = settings.debug_bounds("sync-setup").unwrap();
         assert_eq!(card.size.width, px(600.));
+        for id in ["prepare", "request", "join", "recover"] {
+            let control = settings.debug_bounds(id).expect(id);
+            assert_eq!(control.size.height, px(28.), "{id}");
+            assert!(control.right() <= card.right() - px(20.), "{id}");
+        }
         let header = settings.debug_bounds("settings-header").unwrap();
         assert_eq!(header.top(), px(0.));
         assert_eq!(
@@ -854,6 +858,17 @@ mod tests {
         assert_eq!(card.top() - header.bottom(), px(30.));
         assert!(settings.debug_bounds("Sync").is_some());
         click(&mut settings, "Account");
+        for width in [720., 1100.] {
+            settings.simulate_resize(size(px(width), px(680.)));
+            settings.run_until_parked();
+            let card = settings.debug_bounds("account-sync-card").unwrap();
+            let description = settings.debug_bounds("settings-sync-description").unwrap();
+            let setup = settings.debug_bounds("settings-sync").unwrap();
+            assert_eq!(setup.size.height, px(28.));
+            assert!((description.center().y - setup.center().y).abs() < px(1.));
+            assert!(description.right() + px(8.) <= setup.left());
+            assert_eq!(setup.right(), card.right() - px(20.));
+        }
         click(&mut settings, "settings-sync");
         click(&mut settings, "request");
         settings.update(|_, cx| assert!(sync.read(cx).result.copy.is_some()));

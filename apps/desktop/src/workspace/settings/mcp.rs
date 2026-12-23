@@ -2,29 +2,17 @@ use super::*;
 use crate::agents;
 #[cfg(target_os = "macos")]
 use crate::agents::approval::notifications;
-use gpui_component::checkbox::Checkbox;
 use terust_mcp::config::{ClientPlan, ClientStatus, Format, Transport};
 use terust_model::Host;
 use terust_vault::mcp::{Access, Client, Files, McpTarget as Target, Policy};
 
 mod access;
+mod jev;
 mod verification;
-
-const CONTROL_TEXT: f32 = 14.;
-const CONTROL_HEIGHT: f32 = 36.;
-pub(super) const PAGE_PADDING: f32 = 30.;
 
 enum SetupAction {
     CopyConfig(Format),
     CopyToken,
-}
-
-fn field(state: &Entity<InputState>) -> Input {
-    // Input::h only applies to multiline editors.
-    Input::new(state)
-        .min_h(px(CONTROL_HEIGHT))
-        .rounded(px(10.))
-        .text_size(px(CONTROL_TEXT))
 }
 
 pub(super) struct Panel {
@@ -36,6 +24,7 @@ pub(super) struct Panel {
     root: Entity<InputState>,
     kube_context: Entity<InputState>,
     kube_namespace: Entity<InputState>,
+    jev: jev::Editor,
     selected: Option<i64>,
     host: Option<HostId>,
     policy: Policy,
@@ -136,6 +125,7 @@ impl Panel {
             root,
             kube_context: cx.new(|cx| InputState::new(w, cx).placeholder("Kubernetes context")),
             kube_namespace: cx.new(|cx| InputState::new(w, cx).placeholder("Namespace")),
+            jev: jev::Editor::new(w, cx),
             host,
             selected: None,
             policy: Default::default(),
@@ -601,19 +591,19 @@ impl Panel {
                     .gap_2()
                     .flex_wrap()
                     .child(
-                        p.pill("mcp-instructions", "Copy Instructions")
-                            .text_color(rgb(BLUE))
-                            .on_click(cx.listener(move |s, _, _, cx| {
+                        primary("mcp-instructions", "Copy Instructions").on_click(cx.listener(
+                            move |s, _, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(
                                     instructions.clone(),
                                 ));
                                 s.message = Some("Instructions copied without a token.".into());
                                 s.error = None;
                                 cx.notify();
-                            })),
+                            },
+                        )),
                     )
                     .when_some(client.cloned(), |r, client| {
-                        r.child(p.pill("mcp-token", "Copy Token").on_click(cx.listener(
+                        r.child(button("mcp-token", "Copy Token").on_click(cx.listener(
                             move |s, _, w, cx| {
                                 s.configure(client.clone(), SetupAction::CopyToken, w, cx)
                             },
@@ -736,7 +726,7 @@ impl Panel {
         body = self.access_controls(body, p, cx);
         if mode != Access::Disabled {
             body = body.child(
-                Checkbox::new("mcp-logs")
+                checkbox("mcp-logs")
                     .checked(self.policy.logs)
                     .label("Allow access to this client’s own session logs")
                     .on_click(cx.listener(|s, b: &bool, _, cx| {
@@ -762,7 +752,7 @@ impl Panel {
                     let code = script.script.clone();
                     body = body
                         .child(
-                            Checkbox::new(("share", id as usize))
+                            checkbox(("share", id as usize))
                                 .checked(allowed)
                                 .label(script.label.clone())
                                 .on_click(cx.listener(move |s, b: &bool, _, cx| {
@@ -804,7 +794,7 @@ impl Panel {
                 .gap_2()
                 .when(!host.profile.group.is_empty(), |d| {
                     d.child(
-                        p.pill("mcp-group", "Apply to Group")
+                        button("mcp-group", "Apply to Group")
                             .when(!group_ready, |b| b.opacity(0.45).cursor_default())
                             .when(group_ready, |b| {
                                 b.on_click(cx.listener(|s, _, w, cx| s.save(true, w, cx)))
@@ -812,8 +802,7 @@ impl Panel {
                     )
                 })
                 .child(
-                    p.pill("mcp-save", "Save Access")
-                        .text_color(rgb(BLUE))
+                    primary("mcp-save", "Save Access")
                         .when(pin.is_none(), |b| b.opacity(0.45).cursor_default())
                         .when(pin.is_some(), |b| {
                             b.on_click(cx.listener(|s, _, w, cx| s.save(false, w, cx)))
@@ -864,10 +853,12 @@ impl Render for Panel {
             });
         }
         let warning = self.status.is_err() || matches!(self.status, Ok(ClientStatus::Stale(_)));
-        let toggle = p
-            .pill("mcp-toggle", if enabled { "Disable" } else { "Enable" })
-            .text_color(rgb(if enabled { p.error } else { BLUE }))
-            .on_click(cx.listener(move |s, _, w, cx| s.toggle(!enabled, w, cx)));
+        let toggle = if enabled {
+            button("mcp-toggle", "Disable").text_color(rgb(p.error))
+        } else {
+            primary("mcp-toggle", "Enable")
+        }
+        .on_click(cx.listener(move |s, _, w, cx| s.toggle(!enabled, w, cx)));
         let http_status = match (running, http) {
             (true, _) => "Local HTTP · Running",
             (false, true) => "Local HTTP · Unavailable",
@@ -882,21 +873,19 @@ impl Render for Panel {
             .gap_2()
             .when(http && !running, |r| {
                 r.child(
-                    p.pill("mcp-retry", "Retry")
+                    button("mcp-retry", "Retry")
                         .on_click(cx.listener(|s, _, w, cx| s.toggle_http(true, w, cx))),
                 )
             })
             .child(
-                p.pill("mcp-http", if http { "Stop HTTP" } else { "Start HTTP" })
+                button("mcp-http", if http { "Stop HTTP" } else { "Start HTTP" })
                     .on_click(cx.listener(move |s, _, w, cx| s.toggle_http(!http, w, cx))),
             );
-        let copy_url = p
-            .pill("mcp-url", "Copy URL")
-            .on_click(cx.listener(|s, _, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(terust_mcp::http::endpoint()));
-                s.message = Some("Local URL copied without a token.".into());
-                cx.notify();
-            }));
+        let copy_url = button("mcp-url", "Copy URL").on_click(cx.listener(|s, _, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(terust_mcp::http::endpoint()));
+            s.message = Some("Local URL copied without a token.".into());
+            cx.notify();
+        }));
         let transport = pick(
             "mcp-transport",
             Selection::Value(self.setup),
@@ -958,7 +947,7 @@ impl Render for Panel {
         #[cfg(target_os = "macos")]
         let card = card.when_some(notifications::setting(cx), |card, (on, hint)| {
             card.child(
-                Checkbox::new("mcp-notifications")
+                checkbox("mcp-notifications")
                     .debug_selector(|| "mcp-notifications".into())
                     .checked(on)
                     .label("Notify me of pending approvals")
@@ -966,12 +955,7 @@ impl Render for Panel {
             )
             .child(p.note(hint).w_full().whitespace_normal())
         });
-        let mut page = col()
-            .w_full()
-            .items_center()
-            .p(px(PAGE_PADDING))
-            .gap(px(20.))
-            .flex_none()
+        let mut page = stack()
             .child(card)
             .child(
                 p.card()
@@ -1014,13 +998,11 @@ impl Render for Panel {
                                 } else {
                                     "mcp-connect"
                                 };
-                                r.child(p.pill(id, label).text_color(rgb(BLUE)).on_click(
-                                    cx.listener(|s, _, w, cx| {
-                                        s.configure_agent(s.agent, None, s.setup, w, cx)
-                                    }),
-                                ))
+                                r.child(primary(id, label).on_click(cx.listener(|s, _, w, cx| {
+                                    s.configure_agent(s.agent, None, s.setup, w, cx)
+                                })))
                             })
-                            .child(p.pill("mcp-check", "Check again").on_click(cx.listener(
+                            .child(button("mcp-check", "Check again").on_click(cx.listener(
                                 |s, _, w, cx| {
                                     s.message = None;
                                     s.error = None;
@@ -1028,7 +1010,7 @@ impl Render for Panel {
                                 },
                             )))
                             .child(
-                                p.pill(
+                                button(
                                     "mcp-advanced",
                                     if self.advanced {
                                         "Hide clients"
@@ -1059,12 +1041,14 @@ impl Render for Panel {
             if self.advanced {
                 page = page.child(self.manual_setup(None, p, cx));
             }
-            return page;
+            return page.child(self.jev_card(p, cx));
         }
         let selected = clients.iter().find(|c| Some(c.id) == self.selected);
         if !self.advanced {
             let linked = selected.filter(|c| self.agent_client.as_ref() == Some(*c));
-            return page.when_some(linked, |d, client| d.child(self.permissions(client, p, cx)));
+            return page
+                .when_some(linked, |d, client| d.child(self.permissions(client, p, cx)))
+                .child(self.jev_card(p, cx));
         }
         let mut card = p.card().gap_3().child(p.heading("Clients")).child(
             row()
@@ -1077,8 +1061,7 @@ impl Render for Panel {
                         .child(field(&self.name)),
                 )
                 .child(
-                    p.pill("mcp-add", "Add Client")
-                        .text_color(rgb(BLUE))
+                    primary("mcp-add", "Add Client")
                         .on_click(cx.listener(|s, _, w, cx| s.add(w, cx))),
                 ),
         );
@@ -1142,7 +1125,7 @@ impl Render for Panel {
                             },
                             cx,
                         ))
-                        .child(p.pill("mcp-toml", "Copy Codex TOML").on_click(cx.listener(
+                        .child(button("mcp-toml", "Copy Codex TOML").on_click(cx.listener(
                             move |s, _, w, cx| {
                                 s.configure(
                                     codex.clone(),
@@ -1152,7 +1135,7 @@ impl Render for Panel {
                                 )
                             },
                         )))
-                        .child(p.pill("mcp-json", "Copy JSON").on_click(cx.listener(
+                        .child(button("mcp-json", "Copy JSON").on_click(cx.listener(
                             move |s, _, w, cx| {
                                 s.configure(
                                     client.clone(),
@@ -1164,7 +1147,7 @@ impl Render for Panel {
                         )))
                         .child(
                             row().flex_grow().justify_end().child(
-                                p.pill("mcp-revoke", "Revoke")
+                                button("mcp-revoke", "Revoke")
                                     .text_color(rgb(p.error))
                                     .on_click(cx.listener(move |s, _, w, cx| s.revoke(id, w, cx))),
                             ),
@@ -1176,6 +1159,7 @@ impl Render for Panel {
             .when_some(selected, |d, client| {
                 d.child(self.permissions(client, p, cx))
             })
+            .child(self.jev_card(p, cx))
     }
 }
 
@@ -1183,6 +1167,93 @@ impl Render for Panel {
 mod tests {
     use super::{ClientPlan, ClientStatus, Format, Panel, Root, Vault, agent_state, preferences};
     use gpui::{AppContext, Modifiers, TestAppContext, VisualTestContext, px, size};
+
+    #[gpui::test]
+    fn jev_is_opt_in_and_forgets_the_key_when_disabled(cx: &mut TestAppContext) {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let vault = Vault::open(std::path::Path::new(":memory:")).unwrap();
+        vault
+            .save_desktop_preferences(r#"{"session_logs":true}"#)
+            .unwrap();
+        cx.update(gpui_component::init);
+        cx.update(|cx| {
+            preferences::install(vault.clone(), cx);
+            crate::agents::install(
+                vault.clone(),
+                &dir.path().join("vault"),
+                runtime.handle().clone(),
+                cx,
+            );
+        });
+        let window = cx.add_window(|w, cx| {
+            let panel = cx.new(|cx| Panel::new(None, runtime.handle().clone(), w, cx));
+            Root::new(panel, w, cx)
+        });
+        let mut ui = VisualTestContext::from_window(window.into(), cx);
+        ui.simulate_resize(size(px(900.), px(1500.)));
+        ui.run_until_parked();
+        for width in [900., 500.] {
+            ui.simulate_resize(size(px(width), px(1500.)));
+            ui.run_until_parked();
+            for id in [
+                "mcp-toggle",
+                "mcp-agent",
+                "mcp-check",
+                "mcp-advanced",
+                "mcp-jev-save",
+            ] {
+                let bounds = ui.debug_bounds(id).expect(id);
+                assert_eq!(bounds.size.height, px(28.), "{id} at {width}");
+            }
+            let key = ui.debug_bounds("mcp-jev-key").unwrap();
+            let enable = ui.debug_bounds("mcp-jev-save").unwrap();
+            assert_eq!(key.size.height, enable.size.height);
+            assert_eq!(key.top(), enable.top());
+            assert!(key.right() + px(6.) <= enable.left());
+            assert_eq!(
+                enable.right(),
+                ui.debug_bounds("mcp-toggle").unwrap().right()
+            );
+            assert!(
+                !ui.debug_bounds("mcp-check")
+                    .unwrap()
+                    .intersects(&ui.debug_bounds("mcp-advanced").unwrap())
+            );
+        }
+        let click = |ui: &mut VisualTestContext, id: &'static str| {
+            let point = ui.debug_bounds(id).expect(id).center();
+            ui.simulate_click(point, Modifiers::default());
+            ui.run_until_parked();
+        };
+        click(&mut ui, "mcp-jev-save");
+        assert!(vault.jev_settings().unwrap().is_none());
+        click(&mut ui, "mcp-jev-key");
+        ui.simulate_input("samplekey");
+        ui.run_until_parked();
+        click(&mut ui, "mcp-jev-save");
+        let settings = vault.jev_settings().unwrap().unwrap();
+        assert_eq!(vault.open_jev_key(&settings).unwrap().as_str(), "samplekey");
+        assert!(!settings.cache);
+        assert!(
+            !vault
+                .desktop_preferences()
+                .unwrap()
+                .unwrap()
+                .contains("samplekey")
+        );
+        click(&mut ui, "mcp-jev-cache");
+        assert!(vault.jev_settings().unwrap().unwrap().cache);
+        ui.update(|_, cx| {
+            preferences::install(vault.clone(), cx);
+            assert!(preferences::get(cx).logs);
+            assert!(preferences::get(cx).mcp_jev.is_some());
+        });
+        click(&mut ui, "mcp-jev-save");
+        assert!(vault.jev_settings().unwrap().is_none());
+        assert!(ui.debug_bounds("mcp-jev-key").is_some());
+        assert!(!vault.mcp_enabled().unwrap());
+    }
 
     #[gpui::test]
     fn host_access_opens_the_selected_clients_granted_and_disabled_hosts(cx: &mut TestAppContext) {
@@ -1280,6 +1351,11 @@ mod tests {
         check(&mut settings, second.id, dest, Access::AskBeforeChanges);
         let mode = settings.debug_bounds("mcp-mode").unwrap();
         let host = settings.debug_bounds("mcp-host").unwrap();
+        assert_eq!(mode.size.height, px(28.));
+        assert_eq!(
+            mode.size.height,
+            settings.debug_bounds("mcp-save").unwrap().size.height
+        );
         assert_eq!(mode.size, host.size);
         assert_eq!(mode.left(), host.left());
         toggle(&mut settings, "mcp-mode");

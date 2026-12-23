@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 use terust_model::{Host, HostId, SavedSnippet, SshTarget};
 use zeroize::Zeroizing;
 
+mod jev;
+pub use jev::JevSettings;
 mod logs;
 pub use logs::LogAction;
 #[cfg(test)]
