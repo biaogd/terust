@@ -82,6 +82,7 @@ pub struct Terminal {
     cancel_prompt: FocusHandle,
     save_prompt: FocusHandle,
     prompt: Option<AuthPrompt>,
+    connection_stage: usize,
     challenge: Option<ChallengeInputs>,
     password: PromptField,
     can_edit_host: bool,
@@ -207,6 +208,7 @@ impl Terminal {
             cancel_prompt: cx.focus_handle().tab_stop(true),
             save_prompt: cx.focus_handle().tab_stop(true),
             prompt: None,
+            connection_stage: 0,
             challenge: None,
             password: PromptField::new(password),
             can_edit_host: false,
@@ -380,6 +382,7 @@ impl Terminal {
                 }
             }
             Event::Connected => {
+                self.connection_stage = 3;
                 self.start_log(cx);
                 self.state = State::Active;
                 self.was_active = true;
@@ -441,8 +444,21 @@ impl Terminal {
                     }
                 }
             }
-            Event::JumpHost(host) => self.jump_host = host,
+            Event::JumpHost(host) => {
+                self.connection_stage = 0;
+                self.record_log(match &host {
+                    Some(jump) => format!("Connecting to jump host {jump}"),
+                    None => format!("Continuing to {}", self.endpoint),
+                });
+                self.jump_host = host;
+            }
             Event::Prompt(prompt) => {
+                // Keep the last observed step when the prompt is dismissed or login fails.
+                self.connection_stage = match &prompt {
+                    AuthPrompt::Username(_) => 0,
+                    AuthPrompt::Trust(..) => 1,
+                    AuthPrompt::Secret(..) | AuthPrompt::Challenge(..) => 2,
+                };
                 self.password_options = false;
                 self.show_logs = false;
                 self.record_log(

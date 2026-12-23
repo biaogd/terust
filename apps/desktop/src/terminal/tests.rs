@@ -8,6 +8,58 @@ use terust_session::{
 use tokio::sync::oneshot;
 
 #[gpui::test]
+fn failed_ssh_login_retains_stage_and_copies_diagnostics_without_secrets(cx: &mut TestAppContext) {
+    let (session, backend) = terust_session::channel();
+    cx.update(gpui_component::init);
+    let mut terminal = None;
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let view = cx.new(|cx| Terminal::new(session, "qa:22".into(), SessionKind::Ssh, w, cx));
+        view.read(cx).take_focus(w, cx);
+        terminal = Some(view.clone());
+        Root::new(view, w, cx)
+    });
+    let terminal = terminal.unwrap();
+    let (answer, mut reply) = oneshot::channel();
+    backend
+        .events
+        .try_send(Event::JumpHost(Some("gateway:22".into())))
+        .unwrap();
+    backend
+        .events
+        .try_send(Event::Prompt(AuthPrompt::Secret(
+            SecretKind::Password,
+            answer,
+        )))
+        .unwrap();
+    w.run_until_parked();
+    w.simulate_input("fixture-secret");
+    let accept = w.debug_bounds("accept").unwrap().center();
+    w.simulate_click(accept, gpui::Modifiers::default());
+    w.run_until_parked();
+    assert_eq!(reply.try_recv().unwrap().as_str(), "fixture-secret");
+    let failure = "Connection interrupted during SSH authentication.\nCheck SSH server logs.";
+    backend
+        .events
+        .try_send(Event::Finished(ExitReason::Failed(failure.into())))
+        .unwrap();
+    w.executor()
+        .advance_clock(std::time::Duration::from_millis(20));
+    w.run_until_parked();
+    assert!(w.debug_bounds("connection-failed-log").is_some());
+    let copy = w.debug_bounds("copy-logs").unwrap().center();
+    w.simulate_click(copy, gpui::Modifiers::default());
+    w.run_until_parked();
+    w.update(|_, cx| {
+        let copied = cx.read_from_clipboard().unwrap().text().unwrap();
+        let view = terminal.read(cx);
+        assert_eq!(view.connection_stage, 2);
+        assert_eq!(copied, view.log_text());
+        assert!(copied.contains("gateway:22") && copied.ends_with(failure));
+        assert!(!copied.contains("fixture-secret"));
+    });
+}
+
+#[gpui::test]
 fn wheel_reaches_vim_and_returns_to_local_history_after_exit(cx: &mut TestAppContext) {
     use gpui::{ScrollDelta, ScrollWheelEvent, point, px};
     use terust_session::Command;

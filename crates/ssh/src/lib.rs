@@ -2,6 +2,7 @@
 mod algorithms;
 mod auth;
 mod connection;
+mod diagnostics;
 mod fido;
 pub use fido::enroll_fido;
 pub mod forwarding;

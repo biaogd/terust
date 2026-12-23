@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use russh::{Channel, ChannelMsg, client};
 use std::path::PathBuf;
 use terust_session::codec::{Charset, Decoder};
@@ -89,10 +89,16 @@ async fn read_output(
                     backend.events.send(Event::Connected).await?;
                 }
             }
-            ChannelMsg::Failure if accepted == 1 && path.is_some() => {
-                bail!("The server refused SSH agent forwarding.")
+            ChannelMsg::Failure => {
+                let reason = match accepted {
+                    0 => "The server refused the PTY. Check the account's terminal permissions.",
+                    1 if path.is_some() => "The server refused SSH agent forwarding.",
+                    _ => {
+                        "The server refused the interactive shell. Check the account's login shell."
+                    }
+                };
+                return Ok(ExitReason::Failed(reason.into()));
             }
-            ChannelMsg::Failure => bail!("The server refused the PTY or interactive shell."),
             ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
                 let output = decoder.decode(&data, false)?;
                 if !output.is_empty() {
@@ -107,6 +113,11 @@ async fn read_output(
     let tail = decoder.decode(&[], true)?;
     if !tail.is_empty() {
         backend.events.send(Event::Data(tail)).await?;
+    }
+    if accepted < expected && matches!(exit, ExitReason::Disconnected) {
+        return Ok(ExitReason::Failed(
+            "SSH login succeeded, but the channel closed before the shell started.\nCheck terminal permissions and the account's login shell.".into(),
+        ));
     }
     Ok(exit)
 }

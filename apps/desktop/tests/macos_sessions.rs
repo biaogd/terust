@@ -39,6 +39,57 @@ async fn next(session: &Session) -> Result<Event> {
 }
 
 #[tokio::test]
+async fn ssh_failure_distinguishes_early_eof_from_tcp_refusal() -> Result<()> {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+    let target = SshTarget {
+        endpoint: Endpoint {
+            address: Ipv4Addr::LOCALHOST.to_string(),
+            port: listener.local_addr()?.port(),
+        },
+        username: "demo".into(),
+        auth: Authentication::Password,
+    };
+    let vault = Vault::open(Path::new(":memory:"))?;
+    let client = SshClient::new(tokio::runtime::Handle::current(), Arc::new(vault));
+    let open = || {
+        client.open_with_password(
+            target.clone(),
+            Some(Zeroizing::new("fixture-secret".into())),
+        )
+    };
+    let session = open();
+    let (mut socket, _) = tokio::time::timeout(Duration::from_secs(5), listener.accept()).await??;
+    let mut greeting = String::new();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        BufReader::new(&mut socket).read_line(&mut greeting),
+    )
+    .await??;
+    assert!(greeting.starts_with("SSH-"));
+    socket.write_all(b"private pre-banner\r\n").await?;
+    socket.shutdown().await?;
+    let Event::Finished(ExitReason::Failed(reason)) = next(&session).await? else {
+        anyhow::bail!("Expected handshake failure");
+    };
+    assert!(
+        reason.contains("handshake") && reason.contains("port"),
+        "{reason}"
+    );
+    assert!(!reason.contains("fixture-secret") && !reason.contains("private pre-banner"));
+
+    drop(listener);
+    let Event::Finished(ExitReason::Failed(reason)) = next(&open()).await? else {
+        anyhow::bail!("Expected TCP refusal");
+    };
+    assert!(reason.contains("TCP connection refused"), "{reason}");
+    assert!(reason.contains(&target.endpoint.to_string()));
+    assert!(!reason.contains("handshake"));
+    Ok(())
+}
+
+#[tokio::test]
 async fn shells_share_one_authenticated_transport_and_close_independently() -> Result<()> {
     use auth_server::{AuthServer, GREETING, PASSWORD, USER};
     use tokio::{io::copy_bidirectional, net, time::timeout};

@@ -1,4 +1,4 @@
-use super::{Purpose, SshClient, auth, shell};
+use super::{Purpose, SshClient, auth, diagnostics, shell};
 use anyhow::{Context, Result};
 use async_channel::Sender;
 use russh::{Disconnect, client};
@@ -13,7 +13,6 @@ use std::{
 use terust_model::{Endpoint, ForwardTarget, SshLogin, validate_local_forward};
 use terust_session::{AuthPrompt, Backend, Event, ExitReason, Session};
 use tokio::{
-    net::TcpStream,
     runtime::Handle,
     sync::{oneshot, watch},
 };
@@ -178,21 +177,21 @@ impl SshConnection {
             );
             let channel = tokio::time::timeout(limit, opening)
                 .await
-                .context("SSH forwarding timed out")?
-                .with_context(|| format!("Could not reach {endpoint} through {}", hop.endpoint))?;
+                .with_context(|| format!(
+                    "SSH forwarding from {} to {endpoint} timed out after {}s.\nCheck the route from the jump host",
+                    hop.endpoint, limit.as_secs()
+                ))?
+                .with_context(|| format!(
+                    "Could not reach {endpoint} through {}.\nCheck forwarding permissions and connectivity from the jump host",
+                    hop.endpoint
+                ))?;
             (
                 Box::new(channel.into_stream()),
                 via.transport.peer,
                 via.transport.timed_out.clone(),
             )
         } else {
-            let socket = tokio::time::timeout(
-                limit,
-                TcpStream::connect((endpoint.address.as_str(), endpoint.port)),
-            )
-            .await
-            .context("Connection timed out")?
-            .context("Could not reach SSH server")?;
+            let socket = diagnostics::connect(endpoint, proxy.is_some(), limit).await?;
             let peer = socket.peer_addr()?;
             (Box::new(socket), peer, Arc::new(AtomicBool::new(false)))
         };
@@ -202,8 +201,13 @@ impl SshConnection {
                 super::proxy::tunnel(&mut socket, &proxy, &target.endpoint),
             )
             .await
-            .context("Proxy handshake timed out")?
-            .context("Cannot open SSH proxy tunnel")?;
+            .with_context(|| format!(
+                "Proxy handshake with {} timed out after {}s", proxy.endpoint, limit.as_secs()
+            ))?
+            .with_context(|| format!(
+                "Cannot open SSH proxy tunnel through {}.\nCheck the proxy settings and destination access",
+                proxy.endpoint
+            ))?;
         }
         // Dropping the dial future also wakes the host-key check running in russh's task.
         let (_handshake, cancelled) = async_channel::bounded::<()>(1);
@@ -219,13 +223,19 @@ impl SshConnection {
             transport_alive,
         );
         let fingerprint = verifier.fingerprint.clone();
+        let disconnect = verifier.disconnect.clone();
         let routes = verifier.routes.clone();
         let mut socket = super::transport::ReadAhead::new(socket, config.window_size);
         if matches!(purpose, Purpose::Interactive) {
             socket.limit_stalled_writes(keepalive * 4, timed_out.clone());
         }
-        let mut client = client::connect_stream(Arc::new(config), socket, verifier).await?;
-        auth::authenticate(&mut client, &target, password, events, keys.as_deref()).await?;
+        let started = tokio::time::Instant::now();
+        let mut client = client::connect_stream(Arc::new(config), socket, verifier)
+            .await
+            .map_err(|error| diagnostics::handshake(error, disconnect.get(), started.elapsed()))?;
+        auth::authenticate(&mut client, &target, password, events, keys.as_deref())
+            .await
+            .map_err(|error| diagnostics::authentication(error, disconnect.get()))?;
         let fingerprint = fingerprint
             .get()
             .context("SSH host key was not verified")?
@@ -485,7 +495,9 @@ impl SshConnection {
                     Ok(()) = expired => Ok(ExitReason::TimedOut),
                 }
             }
-            Err(error) => Err(error.into()),
+            Err(error) => Ok(ExitReason::Failed(format!(
+                "SSH login succeeded, but the session channel could not open.\nCheck the server's session limit and access policy.\nDetail: {error}"
+            ))),
         };
         let exit = if self.transport.timed_out.load(Ordering::Acquire)
             && !matches!(result, Ok(ExitReason::Exited(_)))

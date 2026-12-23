@@ -80,6 +80,7 @@ pub(super) struct Verifier {
     agent: watch::Receiver<Option<PathBuf>>,
     pub(super) routes: crate::forwarding::RemoteRoutes,
     pub(super) fingerprint: Arc<OnceLock<String>>,
+    pub(super) disconnect: Arc<OnceLock<russh::Disconnect>>,
     endpoint: Endpoint,
     known_hosts: Arc<dyn KnownHosts>,
     events: Sender<Event>,
@@ -102,6 +103,7 @@ impl Verifier {
             agent,
             routes: Default::default(),
             fingerprint: Arc::new(OnceLock::new()),
+            disconnect: Arc::new(OnceLock::new()),
             endpoint,
             known_hosts,
             events,
@@ -217,7 +219,11 @@ impl client::Handler for Verifier {
 
     async fn disconnected(&mut self, reason: client::DisconnectReason<Self::Error>) -> Result<()> {
         match reason {
-            client::DisconnectReason::ReceivedDisconnect(_) => Ok(()),
+            client::DisconnectReason::ReceivedDisconnect(info) => {
+                // Never copy a server-controlled disconnect message into the user's log.
+                let _ = self.disconnect.set(info.reason_code);
+                Ok(())
+            }
             client::DisconnectReason::Error(error) => {
                 if matches!(
                     error.downcast_ref::<russh::Error>(),
@@ -439,5 +445,14 @@ pub(super) async fn authenticate(
             return Ok(());
         }
     }
-    bail!("Authentication failed ({method}) for {}.", target.username)
+    // A closed reply channel can also look like a rejection with no remaining methods.
+    let hint = if client.is_closed() {
+        "The connection closed during login. Check the account's login policy and SSH server logs."
+    } else {
+        "Check the username and authentication methods allowed by the server."
+    };
+    bail!(
+        "Authentication failed ({method}) for {}.\n{hint}",
+        target.username
+    )
 }

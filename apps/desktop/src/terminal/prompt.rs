@@ -74,12 +74,6 @@ impl Terminal {
             .as_deref()
             .unwrap_or(self.title.as_str())
             .to_owned();
-        let stage = match self.prompt.as_ref() {
-            Some(AuthPrompt::Trust(..)) => 1,
-            Some(_) => 2,
-            None if matches!(self.state, State::Active) => 3,
-            None => 0,
-        };
         let view_id = if is_files {
             "sftp-connection-view"
         } else {
@@ -152,7 +146,11 @@ impl Terminal {
                                         self.connection_logs_button(cx)
                                     }),
                             )
-                            .child(connection_stepper(stage, closed, self.forwarding))
+                            .child(connection_stepper(
+                                self.connection_stage,
+                                closed,
+                                self.forwarding,
+                            ))
                             .when(self.show_logs && !closed, |body| {
                                 body.child(
                                     div()
@@ -226,11 +224,12 @@ impl Terminal {
                     .text_size(px(14.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(palette().error))
-                    .child("Connection failed with connection log:"),
+                    .child("Connection failed"),
             )
             .child(
                 div()
                     .id("connection-failed-log")
+                    .debug_selector(|| "connection-failed-log".into())
                     .w_full()
                     .max_h(px(230.))
                     .overflow_y_scroll()
@@ -607,13 +606,14 @@ fn connection_stepper(stage: usize, failed: bool, forwarding: bool) -> Div {
     } else {
         &["plug", "shield", "key", "terminal"]
     };
+    let stage = stage.min(steps.len() - 1);
     let mut bar = row().w_full().items_center().py_1();
     if forwarding {
         bar = bar.px_2().py(px(10.));
     }
     for (index, glyph) in steps.iter().enumerate() {
         let reached = index <= stage;
-        let circle_bg = if failed && reached {
+        let circle_bg = if failed && index == stage {
             palette().error
         } else if reached {
             CONN_BLUE
@@ -631,9 +631,7 @@ fn connection_stepper(stage: usize, failed: bool, forwarding: bool) -> Div {
                 .child(icon(glyph, 14., glyph_color)),
         );
         if index + 1 < steps.len() {
-            let line_color = if failed && index < stage {
-                palette().error
-            } else if index < stage {
+            let line_color = if index < stage {
                 CONN_BLUE
             } else {
                 palette().separator
