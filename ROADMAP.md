@@ -4,6 +4,12 @@
 
 ## 公开源码验收
 
+- **v0.2.5 · SSH 连接诊断**。连接失败时显示失败阶段和错误详情。[会话测试](apps/desktop/src/terminal/tests.rs)覆盖重试、日志和凭据保护。
+
+- **v0.2.5 · MCP 命令审批**。macOS Termius 10.4.1 未见对应 MCP 入口。Terust 在本机分析整批命令，展示审批原因和风险位置。可选的 [Jev 只读复核](docs/mcp.md#jev-只读复核)默认关闭。[规则测试](crates/automation/src/readonly/tests.rs)和[模拟接口测试](crates/automation/src/jev/tests.rs)覆盖授权范围、脱敏、置信度阈值、超时和缓存失效。沿用 Vault v32。
+
+- **v0.2.5 · Settings**。参照 macOS Termius 10.4.1 的设置窗口和分区。Terust 精简设置控件，调整同步按钮位置。[桌面回归](apps/desktop/src/workspace/tests.rs)和[同步测试](apps/desktop/src/sync.rs)覆盖 720 和 1100 点宽度下的布局。
+
 - **v0.2.4 · macOS MCP 审批通知**。macOS Termius 10.4.1 未见对应 MCP 入口。Terust 可在后台发送包含客户端、操作和任务名的通知，默认关闭，审批保留在应用内。[通知测试](apps/desktop/src/agents/approval/notifications/tests.rs)覆盖授权、去重、超时和撤销。独立测试包在 macOS 27.0 验证系统投递。详见[配置说明](docs/mcp.md)。
 
 - **v0.2.4 · Settings**。参照 macOS Termius 10.4.1 的应用菜单与设置分区。移除独立同步菜单，保留云朵图标和 Settings → Sync。[同步回归](apps/desktop/src/sync.rs)覆盖窗口复用和配对状态。[下拉框测试](apps/desktop/src/workspace/settings/mcp.rs)覆盖权限切换、主机名显示和窄窗口布局。

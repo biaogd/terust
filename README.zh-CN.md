@@ -4,7 +4,7 @@
 
 **适用于 macOS、Windows 和 Linux 的 SSH 与 SFTP 客户端，支持通过 MCP 授权 Agent 操作主机。**
 
-[English](README.md) · 简体中文 · [正式版 v0.2.4](#安装-terust) · [桌面使用指南](docs/guide.zh-CN.md) · [同步部署](docs/sync-design.md) · [MCP 接入](docs/mcp.md)
+[English](README.md) · 简体中文 · [正式版 v0.2.5](#安装-terust) · [桌面使用指南](docs/guide.zh-CN.md) · [同步部署](docs/sync-design.md) · [MCP 接入](docs/mcp.md)
 
 用 Terust 管理主机、打开终端、传输文件和转发端口。Vault 保存在本机，无需注册账号。加密同步和 MCP 默认关闭。
 
@@ -14,18 +14,18 @@
 
 ## 安装 Terust
 
-从 [Terust v0.2.4](https://github.com/biaogd/terust/releases/tag/v0.2.4) 下载对应平台的安装包和 [SHA256SUMS](https://github.com/biaogd/terust/releases/download/v0.2.4/SHA256SUMS)，安装前请按[安装与校验步骤](docs/release.md#安装与校验)核对文件。
+从 [Terust v0.2.5](https://github.com/biaogd/terust/releases/tag/v0.2.5) 下载对应平台的安装包和 [SHA256SUMS](https://github.com/biaogd/terust/releases/download/v0.2.5/SHA256SUMS)，安装前请按[安装与校验步骤](docs/release.md#安装与校验)核对文件。
 
 | 平台 | 下载 | 签名状态 |
 | --- | --- | --- |
-| macOS · Apple Silicon | [DMG](https://github.com/biaogd/terust/releases/download/v0.2.4/Terust-0.2.4-macOS-arm64-adhoc.dmg) | 临时签名，未经 Apple 公证 |
-| Windows · x64 | [Setup EXE](https://github.com/biaogd/terust/releases/download/v0.2.4/Terust-0.2.4-Windows-x64-Setup.exe) | 未签名 |
-| Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.2.4/Terust-0.2.4-Linux-amd64.deb) | 未签名 |
-| Linux · x86_64，glibc 2.39+ | [tar.gz](https://github.com/biaogd/terust/releases/download/v0.2.4/Terust-0.2.4-Linux-amd64.tar.gz) | 未签名，[手动安装](docs/release.md#linux-x86_64-archive) |
+| macOS · Apple Silicon | [DMG](https://github.com/biaogd/terust/releases/download/v0.2.5/Terust-0.2.5-macOS-arm64-adhoc.dmg) | 临时签名，未经 Apple 公证 |
+| Windows · x64 | [Setup EXE](https://github.com/biaogd/terust/releases/download/v0.2.5/Terust-0.2.5-Windows-x64-Setup.exe) | 未签名 |
+| Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.2.5/Terust-0.2.5-Linux-amd64.deb) | 未签名 |
+| Linux · x86_64，glibc 2.39+ | [tar.gz](https://github.com/biaogd/terust/releases/download/v0.2.5/Terust-0.2.5-Linux-amd64.tar.gz) | 未签名，[手动安装](docs/release.md#linux-x86_64-archive) |
 
-**升级前请退出 Terust 和所有 MCP 客户端，备份整个 Vault 目录。** v0.2.4 首次打开旧库会升级到 v32。v0.2.2 和 v0.2.3 已使用 v32。v0.2.3 之前的版本无法识别新增的 MCP 权限档位。回退到 v0.2.2-beta.2 或更早版本需恢复[升级前的备份](docs/guide.zh-CN.md#安装与升级)。
+**升级前请退出 Terust 和所有 MCP 客户端，备份整个 Vault 目录。** v0.2.5 首次打开旧库会升级到 v32。v0.2.2 至 v0.2.4 已使用 v32。v0.2.3 之前的版本无法识别新增的 MCP 权限档位。回退到 v0.2.2-beta.2 或更早版本需恢复[升级前的备份](docs/guide.zh-CN.md#安装与升级)。
 
-v0.1.2 至 v0.2.3 用户可在 [Settings → Version](docs/guide.zh-CN.md#应用内更新) 检查更新。v0.1.1 或更早版本请手动安装 v0.2.4。
+v0.1.2 至 v0.2.4 用户可在 [Settings → Version](docs/guide.zh-CN.md#应用内更新) 检查更新。v0.1.1 或更早版本请手动安装 v0.2.5。
 
 打开 **Vaults → Hosts → New host** 添加第一台服务器。要打开本地终端，macOS 按 `⌘L`，Windows 和 Linux 按 `Ctrl+Shift+L`。主机指纹验证、文件传输和更多快捷键见[桌面使用指南](docs/guide.zh-CN.md)。
 

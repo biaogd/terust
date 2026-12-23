@@ -1,5 +1,14 @@
 [Terust](README.md) · [简体中文](#中文版)
 
+# Terust 0.2.5 · SSH diagnostics and MCP command review · 2026-12-23
+
+**Back up your vault before upgrading.** Finish transfers and quit Terust and all MCP clients. Terust 0.2.5 keeps the v32 vault format used by 0.2.4. Restart your MCP clients after installation.
+
+- **SSH diagnostics** show which connection step failed and include the available error details in the connection log.
+- **MCP command review** checks a whole batch, including pipelines, conditions and supported variables. Approval requests explain why review is needed and highlight commands to check. Approving a request still authorizes the entire batch.
+- **Optional Jev review** is off by default. With Ask Before Changes, you can use **Settings → MCP** to send redacted diagnostic templates to TypeSafe. Terust automatically runs the locally prepared checks only when Jev classifies them as read-only with confidence above 90%. Lower scores, a score of exactly 90%, timeouts and errors require approval. Read Only and mandatory approvals keep their existing rules.
+- **Settings** uses more compact controls. The sync setup button now sits beside the vault description.
+
 # Terust 0.2.4 · MCP approval notifications and Settings · 2026-12-22
 
 **Back up your vault before upgrading.** Finish transfers and quit Terust and all MCP clients. Terust 0.2.4 keeps the v32 vault format used by 0.2.3. Restart your MCP clients after installation.
@@ -119,6 +128,15 @@ The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includ
 - Back up your vault before upgrading to schema v26. Keep databases, invitations, recovery codes and MCP tokens out of source control.
 
 ## 中文版
+
+**Terust 0.2.5 SSH 连接诊断与 MCP 命令审批 · 2026-12-23**
+
+**升级前请完成传输，退出 Terust 和所有 MCP 客户端，并备份整个 Vault。** 0.2.5 沿用 0.2.4 的 Vault v32 格式。安装后请重启 MCP 客户端。
+
+- **SSH 连接诊断**标出失败阶段，并在连接日志中显示可获取的具体错误。
+- **MCP 命令审批**会检查整批命令，支持管道、条件组合和部分变量。审批时展示原因并高亮需要核对的命令。点击允许仍会授权整批命令。
+- **Jev 只读复核**默认关闭。使用 Ask Before Changes 时，可在 **Settings → MCP** 中启用，将本地规则未确认的受限诊断模板脱敏后交给 TypeSafe。只有 Jev 判断为只读且置信度高于 90% 时，才自动执行本地重建的检查。置信度等于或低于 90%、超时或出错时仍需审批。Read Only 与逐条审批的规则保持不变。
+- **Settings** 统一了按钮、输入框和下拉框的尺寸，同步设置按钮与 Vault 说明改为同排显示。
 
 **Terust 0.2.4 MCP 审批通知与设置页优化 · 2026-12-22**
 
