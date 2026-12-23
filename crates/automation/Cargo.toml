@@ -6,6 +6,8 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+tree-sitter.workspace = true
+tree-sitter-bash.workspace = true
 terust-ssh.workspace = true
 terust-session.workspace = true
 terust-terminal.workspace = true

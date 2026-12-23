@@ -1,49 +1,90 @@
-//! Small, closed grammar for unattended Unix diagnostics. Never run the
-//! caller's shell text on a match. Build each stage from validated words
-//! with a system-only PATH, no inherited pager, aliases or tool options.
+//! Closed grammar for unattended Unix diagnostics. Only the compiler can
+//! construct a query. An unrecognized operation requires the same approval
+//! as a write, even when it is in a branch that might never execute.
+mod shell;
+mod text;
+pub(super) use shell::compile;
+
 const ENV: &str = "/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C";
 
-pub(super) fn compile(input: &str) -> Option<String> {
-    if !input
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b" \t|_./:@%+=,-".contains(&b))
-    {
-        return None;
-    }
-    let mut pipeline = Vec::new();
-    for stage in input.split('|') {
-        let words: Vec<_> = stage.split_ascii_whitespace().collect();
-        let (&cmd, args) = words.split_first()?;
-        if words.len() > 32 || pipeline.len() >= 5 {
-            return None;
-        }
-        let cmd = ["/usr/bin/", "/bin/", "/usr/sbin/", "/sbin/"]
-            .iter()
-            .find_map(|prefix| cmd.strip_prefix(prefix))
-            .unwrap_or(cmd);
-        let allowed = if pipeline.is_empty() {
-            query(cmd, args)
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum Review {
+    Unknown,
+    Write,
+}
+
+fn command(cmd: &str, args: &[&str], piped: bool) -> Result<String, Review> {
+    let cmd = ["/usr/bin/", "/bin/", "/usr/sbin/", "/sbin/"]
+        .iter()
+        .find_map(|prefix| cmd.strip_prefix(prefix))
+        .unwrap_or(cmd);
+    let permitted = if piped {
+        text::filter(cmd, args)
+    } else {
+        query(cmd, args)
+    };
+    if !permitted {
+        return Err(if writes(cmd, args) {
+            Review::Write
         } else {
-            filter(cmd, args)
-        };
-        if !allowed {
-            return None;
-        }
-        let mut out = format!("{ENV} {cmd}");
-        if matches!(
-            cmd,
-            "systemctl" | "journalctl" | "hostnamectl" | "timedatectl"
-        ) {
-            out.push_str(" --no-pager");
-        }
-        for arg in args {
-            out.push_str(" '");
-            out.push_str(arg);
-            out.push('\'');
-        }
-        pipeline.push(out);
+            Review::Unknown
+        });
     }
-    Some(pipeline.join(" | "))
+    let mut out = format!("{ENV} {cmd}");
+    if matches!(
+        cmd,
+        "systemctl" | "journalctl" | "hostnamectl" | "timedatectl"
+    ) {
+        out.push_str(" --no-pager");
+    }
+    for arg in args {
+        out.push_str(" '");
+        out.push_str(&arg.replace('\'', "'\\''"));
+        out.push('\'');
+    }
+    Ok(out)
+}
+
+// This classification only explains a refusal. It can never grant access.
+fn writes(cmd: &str, args: &[&str]) -> bool {
+    match cmd {
+        "rm" | "rmdir" | "mv" | "cp" | "touch" | "install" | "mkdir" | "chmod" | "chown"
+        | "kill" | "pkill" | "tee" | "reboot" | "shutdown" | "truncate" => true,
+        "systemctl" => args
+            .iter()
+            .find(|arg| !arg.starts_with('-'))
+            .is_some_and(|verb| {
+                matches!(
+                    *verb,
+                    "restart"
+                        | "start"
+                        | "stop"
+                        | "reload"
+                        | "enable"
+                        | "disable"
+                        | "mask"
+                        | "unmask"
+                        | "daemon-reload"
+                        | "edit"
+                        | "set-property"
+                        | "reset-failed"
+                )
+            }),
+        "journalctl" => args
+            .iter()
+            .any(|a| a.starts_with("--vacuum-") || matches!(*a, "--rotate" | "--flush")),
+        "sort" => args
+            .iter()
+            .any(|a| a.starts_with("-o") || a.starts_with("--output")),
+        "sed" => args
+            .iter()
+            .any(|a| a.starts_with("-i") || a.starts_with("--in-place")),
+        "date" => args
+            .iter()
+            .any(|a| a.starts_with("-s") || a.starts_with("--set")),
+        "find" => args.contains(&"-delete"),
+        _ => false,
+    }
 }
 
 fn flags(args: &[&str], allowed: &str) -> bool {
@@ -64,24 +105,25 @@ fn name(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"_@.-".contains(&b))
 }
 
-fn filter(cmd: &str, args: &[&str]) -> bool {
-    match (cmd, args) {
-        ("head" | "tail", []) => true,
-        ("head" | "tail", ["-n", n]) => count(n),
-        ("head" | "tail", [n]) => n
-            .strip_prefix('-')
-            .is_some_and(|n| count(n.strip_prefix('n').unwrap_or(n))),
-        ("wc", args) => flags(args, "lcwm"),
-        // No file operands, option-like patterns, regex programs or recursion.
-        ("grep", [opts @ .., needle]) => {
-            flags(opts, "Finvwc") && !needle.starts_with('-') && needle.len() <= 128
-        }
-        _ => false,
-    }
-}
-
 fn query(cmd: &str, args: &[&str]) -> bool {
     match cmd {
+        "true" | "false" => args.is_empty(),
+        "echo" => {
+            let rest = args.strip_prefix(&["-n"]).unwrap_or(args);
+            !rest
+                .first()
+                .is_some_and(|s| matches!(*s, "-e" | "-E" | "--version" | "--help"))
+                && rest.iter().all(|s| !s.contains('\\'))
+        }
+        "printf" => text::printf(args),
+        "test" => match args {
+            ["-e" | "-r" | "-f" | "-d" | "-s" | "-L" | "-x" | "-w", path] => {
+                directory(path) || system_file(path)
+            }
+            ["-n" | "-z", _] => true,
+            [a, "=" | "!=", b] => !a.starts_with('-') && !b.starts_with('-'),
+            _ => false,
+        },
         "whoami" | "groups" | "users" | "logname" | "nproc" | "arch" | "lscpu" | "lsusb"
         | "lsmod" | "lsns" | "vmstat" | "iostat" | "mpstat" => args.is_empty(),
         "swapon" => matches!(args, ["--show"] | ["-s"]),
@@ -105,7 +147,12 @@ fn query(cmd: &str, args: &[&str]) -> bool {
         "lsblk" => flags(args, "abdfilmnprSt"),
         "mount" | "findmnt" | "lspci" => args.is_empty(),
         "ps" => processes(args),
-        "pgrep" | "pidof" => matches!(args, [process] if name(process)),
+        "pgrep" => matches!(args, [opts @ .., process] if name(process) && flags(opts, "aflxonc")),
+        "pidof" => matches!(args, [process] if name(process)),
+        "pstree" => match args.split_last() {
+            Some((pid, opts)) if pid.parse::<u32>().is_ok() => flags(opts, "apnsuAclg"),
+            _ => flags(args, "apnsuAclg"),
+        },
         "top" => matches!(args, ["-bn1"] | ["-b", "-n", "1"] | ["-b", "-n1"]),
         "ip" => {
             let args = match args {
@@ -127,13 +174,14 @@ fn query(cmd: &str, args: &[&str]) -> bool {
         "systemctl" => service(args),
         "journalctl" => journal(args),
         "dmesg" => flags(args, "THkx"),
-        "cat" | "head" | "tail" | "wc" | "grep" => {
+        "cat" | "sha256sum" | "md5sum" => !args.is_empty() && args.iter().all(|p| system_file(p)),
+        "head" | "tail" | "wc" | "grep" | "cut" | "sort" | "uniq" => {
             let Some((path, opts)) = args.split_last() else {
                 return false;
             };
-            system_file(path) && (cmd == "cat" && opts.is_empty() || filter(cmd, opts))
+            system_file(path) && text::filter(cmd, opts)
         }
-        "ls" | "du" | "stat" => {
+        "ls" | "du" | "stat" | "file" | "readlink" => {
             let opts = match args.split_last() {
                 Some((path, rest)) if directory(path) || system_file(path) => rest,
                 _ if cmd == "ls" => args,
@@ -142,7 +190,16 @@ fn query(cmd: &str, args: &[&str]) -> bool {
             match cmd {
                 "ls" => flags(opts, "laAhitrdnFS1"),
                 "du" => flags(opts, "shxkm"),
-                _ => opts.is_empty(),
+                "file" => flags(opts, "bi"),
+                "readlink" => flags(opts, "fen"),
+                "stat" => matches!(
+                    opts,
+                    [] | [
+                        "-c",
+                        "%s" | "%n" | "%a" | "%U" | "%G" | "%y" | "%Y" | "%n %s" | "%n %s %y"
+                    ]
+                ),
+                _ => false,
             }
         }
         _ => false,
@@ -159,29 +216,39 @@ fn processes(args: &[&str]) -> bool {
     };
     match args {
         [] | ["aux" | "ax" | "auxww" | "-ef" | "-e" | "-A" | "-aux" | "-efH"] => true,
-        ["-p", pid] => pid.bytes().all(|b| b.is_ascii_digit()),
-        ["-eo", fields] => fields.split(',').all(|f| {
-            matches!(
-                f,
-                "pid"
-                    | "ppid"
-                    | "user"
-                    | "uid"
-                    | "comm"
-                    | "cmd"
-                    | "args"
-                    | "stat"
-                    | "rss"
-                    | "vsz"
-                    | "etime"
-                    | "pcpu"
-                    | "pmem"
-                    | "%cpu"
-                    | "%mem"
-            )
-        }),
+        ["-p", pid] => pid.parse::<u32>().is_ok(),
+        ["-p", pid, "-o", fields] if pid.parse::<u32>().is_ok() => process_fields(fields),
+        ["-eo" | "-o", fields] | ["-e", "-o", fields] => process_fields(fields),
         _ => false,
     }
+}
+
+fn process_fields(fields: &str) -> bool {
+    fields.split(',').all(|f| {
+        matches!(
+            f.strip_suffix('=').unwrap_or(f),
+            "pid"
+                | "ppid"
+                | "user"
+                | "uid"
+                | "comm"
+                | "cmd"
+                | "args"
+                | "stat"
+                | "rss"
+                | "vsz"
+                | "etime"
+                | "etimes"
+                | "time"
+                | "state"
+                | "start"
+                | "lstart"
+                | "pcpu"
+                | "pmem"
+                | "%cpu"
+                | "%mem"
+        )
+    })
 }
 
 // Arbitrary application files belong to the separately rooted SFTP tools.
@@ -212,50 +279,122 @@ fn system_file(path: &str) -> bool {
 }
 
 fn directory(path: &str) -> bool {
-    matches!(
-        path.trim_end_matches('/'),
-        "" | "."
-            | "/etc"
-            | "/var"
-            | "/var/log"
-            | "/opt"
-            | "/usr"
-            | "/usr/local"
-            | "/srv"
-            | "/home"
-            | "/tmp"
-            | "/run"
-            | "/boot"
-    )
+    !path.is_empty()
+        && matches!(
+            path.trim_end_matches('/'),
+            "" | "."
+                | "/etc"
+                | "/var"
+                | "/var/log"
+                | "/opt"
+                | "/usr"
+                | "/usr/local"
+                | "/srv"
+                | "/home"
+                | "/tmp"
+                | "/run"
+                | "/boot"
+        )
 }
 
-fn service(args: &[&str]) -> bool {
-    let args: Vec<_> = args
-        .iter()
-        .copied()
-        .filter(|a| {
-            !matches!(
-                *a,
-                "--no-pager"
-                    | "--no-legend"
-                    | "--failed"
-                    | "--all"
-                    | "-l"
-                    | "--full"
-                    | "--type=service"
-                    | "--state=running"
-                    | "--state=failed"
-            )
-        })
-        .collect();
-    match args.as_slice() {
-        [] | ["list-units" | "list-unit-files" | "list-timers" | "is-system-running"] => true,
-        [
-            "status" | "is-active" | "is-enabled" | "is-failed",
-            units @ ..,
-        ] => units.iter().all(|unit| name(unit)),
-        _ => false,
+fn service(mut args: &[&str]) -> bool {
+    let mut verb = None;
+    let mut units = 0;
+    let mut properties = false;
+    let mut value_only = false;
+    while let Some((&arg, rest)) = args.split_first() {
+        args = rest;
+        match arg {
+            "--no-pager" | "--no-legend" | "--failed" | "--all" | "-l" | "--full" | "-q"
+            | "--quiet" | "--type=service" | "--state=running" | "--state=failed" | "--plain" => {}
+            "--type" | "-t" if args.first() == Some(&"service") => args = &args[1..],
+            "--state" if matches!(args.first(), Some(&"running" | &"failed")) => args = &args[1..],
+            "--value" => value_only = true,
+            "-p" | "--property" => {
+                let Some((&list, rest)) = args.split_first() else {
+                    return false;
+                };
+                if !property_list(list) {
+                    return false;
+                }
+                args = rest;
+                properties = true;
+            }
+            _ if arg
+                .strip_prefix("--property=")
+                .or_else(|| arg.strip_prefix("-p"))
+                .is_some_and(property_list) =>
+            {
+                properties = true
+            }
+            _ if verb.is_none() => verb = Some(arg),
+            _ if name(arg) => units += 1,
+            _ => return false,
+        }
     }
+    if verb == Some("show") {
+        // Unfiltered show also exposes environment variables and command lines.
+        return properties;
+    }
+    !properties
+        && !value_only
+        && match verb {
+            None | Some("list-units" | "list-unit-files" | "list-timers" | "is-system-running") => {
+                units == 0
+            }
+            Some("status" | "is-active" | "is-enabled" | "is-failed") => true,
+            _ => false,
+        }
+}
+
+fn property_list(list: &str) -> bool {
+    list.split(',').all(|p| {
+        matches!(
+            p,
+            "Id" | "Names"
+                | "Description"
+                | "Type"
+                | "LoadState"
+                | "ActiveState"
+                | "SubState"
+                | "UnitFileState"
+                | "MainPID"
+                | "ExecMainPID"
+                | "ExecMainCode"
+                | "ExecMainStatus"
+                | "StatusText"
+                | "Result"
+                | "NRestarts"
+                | "Restart"
+                | "FragmentPath"
+                | "DropInPaths"
+                | "WorkingDirectory"
+                | "User"
+                | "Group"
+                | "StandardOutput"
+                | "StandardError"
+                | "TimeoutStartUSec"
+                | "TimeoutStopUSec"
+                | "ActiveEnterTimestamp"
+                | "ActiveExitTimestamp"
+                | "InactiveEnterTimestamp"
+                | "ExecMainStartTimestamp"
+                | "ExecMainExitTimestamp"
+                | "MemoryCurrent"
+                | "MemoryMax"
+                | "CPUUsageNSec"
+                | "TasksCurrent"
+                | "ControlGroup"
+        )
+    })
+}
+
+fn journal_time(value: &str) -> bool {
+    !value.trim().is_empty()
+        && value.len() <= 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b" +:-.".contains(&b))
 }
 
 fn journal(mut args: &[&str]) -> bool {
@@ -267,6 +406,20 @@ fn journal(mut args: &[&str]) -> bool {
             ] => rest,
             ["-u" | "--unit", unit, rest @ ..] if name(unit) => rest,
             ["-n" | "--lines", n, rest @ ..] if count(n) => rest,
+            ["-S" | "--since" | "-U" | "--until", value, rest @ ..] if journal_time(value) => rest,
+            [
+                "-o" | "--output",
+                "short" | "short-iso" | "short-precise" | "cat" | "json",
+                rest @ ..,
+            ] => rest,
+            [opt, rest @ ..]
+                if opt
+                    .strip_prefix("--since=")
+                    .or_else(|| opt.strip_prefix("--until="))
+                    .is_some_and(journal_time) =>
+            {
+                rest
+            }
             [
                 "-p",
                 "err" | "warning" | "crit" | "info" | "0" | "1" | "2" | "3" | "4",

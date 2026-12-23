@@ -53,7 +53,7 @@ impl Operation {
                     "invalid_command"
                 );
                 if matches!(p.access, Access::ReadOnly | Access::AskBeforeChanges) {
-                    if let Some(query) = readonly::compile(command) {
+                    if let Ok(query) = readonly::compile(command) {
                         return Ok(Self::Query(query));
                     }
                     ensure!(p.access != Access::ReadOnly, "read_only");

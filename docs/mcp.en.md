@@ -16,7 +16,7 @@ For stdio on Windows, point the client at the full path of `terust.exe` with the
 
 1. Move Terust to its intended location first. Choose **Settings → MCP → Connect Codex**. Review the destination before confirming. Terust enables MCP, creates or reuses a client and merges the server entry into the user configuration.
 2. Restart Codex and call `list_hosts`. A new client should receive an empty list. This is a successful connection with no grants.
-3. [Grant access](#grant-access) to one test host. Call `list_hosts` again and check that only the expected host appears. With **Ask Before Changes**, `uptime` runs automatically. Try `printf hello` to test one-time approval.
+3. [Grant access](#grant-access) to one test host. Call `list_hosts` again and check that only the expected host appears. With **Ask Before Changes**, `uptime && id -un` runs automatically. Try `printf hello; sleep 1` to test one-time approval of a batch.
 4. Review the call in [Agents → Activity](#grouping-calls-in-agents). When finished, turn off **Enable host access** and save it. Revoke the whole client if you no longer use it.
 
 ## Optional local HTTP
@@ -62,7 +62,24 @@ Existing Vault v32 grants keep their restrictions under **Ask Before Changes →
 
 SFTP and log access start off. Enable SFTP for an absolute remote folder. Writes, uploads and renames follow the host level. A previous read-only SFTP limit stays in place until you toggle SFTP off and back on. Local file uploads always require one confirmation per file. Restricting SFTP cannot constrain a shell. Use a dedicated remote account with only the permissions required. **Apply to Group** overwrites the selected group's existing grants as one operation. New or moved hosts require separate approval.
 
-Built-in checks include `uptime`, `id -u`, `uname -a`, `cat /etc/os-release`, `lscpu`, `free -h`, `ps aux | grep nginx`, `df -h /`, `lsblk -f`, `ip route`, `ss -tulnp`, `systemctl status nginx` and `journalctl -u nginx -n 50`. The [rules](../crates/automation/src/readonly.rs) check every argument and allow up to four limited filters using `grep`, `wc`, `head` or `tail`. Quotes, substitutions, redirection, command lists and unknown options require review or are denied. Use SFTP for application files. Checks run with a clean environment and system search path and depend on trusted Unix login shells, `/usr/bin/env` and system utilities. Missing programs do not trigger a retry with the original command. Process arguments and logs may contain sensitive data. Enforce strict read-only access on the server.
+One `exec` can run a batch of built-in checks with a shared timeout, output and shell exit code.
+
+```sh
+set -e
+uname -m; pwd; id -un
+systemctl show web-service -p ActiveState -p MainPID
+if systemctl is-active --quiet web-service; then
+    journalctl -u web-service --since "10 minutes ago" -n 100 | grep -Ei 'warn|error' || true
+fi
+```
+
+The [parser](../crates/automation/src/readonly/shell.rs) checks every argument and branch before dispatch, including branches that might be skipped. One change or unsupported operation blocks the entire batch in **Read Only** or requests one approval for the original batch in **Ask Before Changes**. No prefix runs before approval. Once dispatched, normal shell execution and exit rules apply. Errors do not roll back earlier operations.
+
+- Supported syntax includes newlines, semicolons, `&&`, `||`, groups, comments, static quotes, simple `if/elif/else`, `test`, unary brackets, `set -e`, `set -u` and `set -eu`. Only `2>&1` and stdout or stderr redirects to `/dev/null` qualify.
+- The input limit is 8192 bytes. Automatic checks allow up to 64 simple commands, 32 words per command and four filters per pipeline. Filters include restricted forms of `grep`, `head`, `tail`, `wc`, `cut`, `sort`, `uniq`, `tr`, `sha256sum` and `md5sum`. Excessive nesting, expansions, loops, interpreters and unrecognized options require review or are denied.
+- The [rules](../crates/automation/src/readonly.rs) restrict file operands to specific system paths and require selected properties for `systemctl show`. Use SFTP for application files. Examples include `uptime`, `free -h`, `ps aux | grep nginx`, `df -h /`, `ss -tulnp`, `file /etc/hosts` and `sha256sum /etc/os-release`.
+
+Terust rebuilds approved queries and runs external tools with a clean environment and system search path. Checks depend on a trusted Unix login shell, `/usr/bin/env` and system utilities. Missing programs do not trigger a retry with the original command. Process arguments and logs may contain sensitive data. Enforce strict read-only access on the server.
 
 The agent does not use an interactive Desktop login. Preapproved tasks can run with Desktop closed when credentials are available without a prompt. Keep Desktop open for approvals. Changes to the endpoint, effective port, authentication method or trusted fingerprint can require another grant.
 

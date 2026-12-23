@@ -37,7 +37,7 @@ SOFTWARE.
 
 ## Source dependency inventory
 
-The table lists **908 external Rust package versions** resolved from `Cargo.lock`, including build, test and platform-specific dependencies. Crates are fetched separately by Cargo. Each link points to the exact upstream release. License expressions are preserved as declared, including older slash notation. To reproduce this inventory with Cargo, select packages with a non-null `source` from `cargo metadata --format-version 1 --locked` and compare the `name`, `version` and `license` fields.
+The table lists **909 external Rust package versions** resolved from `Cargo.lock`, including build, test and platform-specific dependencies. Crates are fetched separately by Cargo. Each link points to the exact upstream release. License expressions are preserved as declared, including older slash notation. To reproduce this inventory with Cargo, select packages with a non-null `source` from `cargo metadata --format-version 1 --locked` and compare the `name`, `version` and `license` fields.
 
 - For `self_cell`, use the Apache-2.0 option. For `r-efi`, use MIT. Honor all parts of expressions joined by `AND`, including ring's Apache-2.0 and ISC notices and Unicode data notices.
 - Keep the MPL-2.0 notices and corresponding source for `cbindgen`, `dwrote` and `option-ext` wherever applicable. These upstream crates have not been modified here.
@@ -769,6 +769,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [tracing-attributes](https://crates.io/crates/tracing-attributes/0.1.31) | 0.1.31 | `MIT` |
 | [tracing-core](https://crates.io/crates/tracing-core/0.1.36) | 0.1.36 | `MIT` |
 | [tree-sitter](https://crates.io/crates/tree-sitter/0.25.10) | 0.25.10 | `MIT` |
+| [tree-sitter-bash](https://crates.io/crates/tree-sitter-bash/0.25.1) | 0.25.1 | `MIT` |
 | [tree-sitter-json](https://crates.io/crates/tree-sitter-json/0.24.8) | 0.24.8 | `MIT` |
 | [tree-sitter-language](https://crates.io/crates/tree-sitter-language/0.1.9) | 0.1.9 | `MIT` |
 | [triomphe](https://crates.io/crates/triomphe/0.1.17) | 0.1.17 | `MIT OR Apache-2.0` |

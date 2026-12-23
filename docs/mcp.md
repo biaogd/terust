@@ -23,7 +23,7 @@ Terust 的本地 MCP 服务与 Desktop 共用 Vault、Keychain 和已信任主�
 
 默认的 stdio 由客户端启动本机子进程，不需要 TCP 监听、服务器、云账号或 Cloudflare。在客户端提供的进程环境中使用 `TERUST_MCP_TOKEN`。自定义数据目录时，生成的配置也会包含 `TERUST_DATA_DIR`。
 
-首次验证时，可以只让 Agent 调用 `list_hosts`。授权前列表为空，授权后应只列出预期主机。测试主机打开 **Enable host access**，保存默认的 **Ask Before Changes**。请求执行 `uptime` 应直接返回，`printf hello` 应等待 Desktop 确认。测试完关闭开关并保存。
+首次验证时，可以只让 Agent 调用 `list_hosts`。授权前列表为空，授权后应只列出预期主机。测试主机打开 **Enable host access**，保存默认的 **Ask Before Changes**。请求执行 `uptime && id -un` 应直接返回，`printf hello; sleep 1` 应等待 Desktop 确认整批命令。测试完关闭开关并保存。
 
 ## 可选的本机 HTTP
 
@@ -129,8 +129,27 @@ stdio 和本机 HTTP 共用这套授权。更改路径或跳板身份后需要�
 | 文件系统和磁盘 | `df -h /`、`lsblk -f`、`ls -lah /var/log`、`du -sh /var/log`、`iostat` |
 | 网络状态 | `ip -br addr`、`ip route`、`ss -tulnp`、`netstat -an` |
 | 服务和日志 | `systemctl status nginx`、`systemctl --failed`、`journalctl -u nginx -n 50`、`dmesg` |
+| 文件信息和校验 | `test -f /etc/hosts`、`stat -c '%n %s' /etc/hosts`、`file /etc/hosts`、`readlink -f /etc/os-release`、`sha256sum /etc/hosts`、`md5sum /etc/hosts` |
+| 输出和过滤 | `echo '--- status ---'`、`printf '%s\n' ready`、`ps aux \| grep -Ei 'nginx\|java' \| wc -l`、`cat /etc/hosts \| cut -d ' ' -f1 \| sort \| uniq -c` |
 
-只接受单条查询，可接至多四段受限的 `grep`、`head`、`tail`、`wc` 过滤。任意文件请使用已授权的 SFTP 工具。引号、变量替换、通配符、重定向、连续命令、解释器和未识别选项均不自动执行。匹配后使用系统路径和清空后的环境重建命令，依赖可信的远端登录 Shell、`/usr/bin/env` 和系统工具。工具缺失时不会退回原命令。进程参数和日志可能含敏感信息。严格只读请配合服务器端低权限账号。
+一次 `exec` 可以提交一整批巡检。以下示例只产生一个任务，共用超时、输出和 Shell 退出码。
+
+```sh
+set -e
+uname -m; pwd; id -un
+systemctl show web-service -p ActiveState -p MainPID
+if systemctl is-active --quiet web-service; then
+    journalctl -u web-service --since "10 minutes ago" -n 100 | grep -Ei 'warn|error' || true
+fi
+```
+
+Terust 会先解析整批，检查每个子命令、参数和所有分支，包括短路时可能跳过的部分。只要一处涉及修改或无法识别，**Read Only** 就拒绝整批，**Ask Before Changes** 则对完整原文请求一次审批。审批前不会执行前面的查询。获准执行后遵循 Shell 的顺序和退出规则，失败不会回滚已执行的操作。
+
+- 支持换行、分号、`&&`、`||`、分组、注释、静态引号、简单 `if/elif/else`、`test`、单项 `[ -f … ]` 等判断，以及 `set -e`、`set -u`、`set -eu`。只自动接受固定的 `2>&1` 和标准输出、错误输出到 `/dev/null`。
+- 每批最多 8192 字节，自动执行最多 64 个简单命令，每条含命令名最多 32 个词，每条管道最多接四段受限过滤。支持 `grep`、`head`、`tail`、`wc`、`cut`、`sort`、`uniq`、`tr` 和校验和工具。超出解析预算或嵌套限制的命令需要审批或被拒绝。
+- `systemctl show` 需指定允许的属性，例如 `-p ActiveState -p MainPID`。文件操作仅限[内置系统路径](../crates/automation/src/readonly.rs)，应用文件请使用授权的 SFTP 工具。变量展开、命令替换、通配符展开、循环、解释器及未知选项均不自动执行。
+
+通过检查后仅执行重建的命令，外部工具使用清空后的环境和系统路径。工具缺失时不会退回原命令。此机制依赖可信的远端登录 Shell、`/usr/bin/env` 和系统工具。进程参数和日志可能含敏感信息。严格只读请配合服务器端低权限账号。
 
 - Full Access 具有远端 SSH 用户的权限。限制 SFTP 工具无法限制通过 shell 访问的路径。高权限场景建议使用低权限远程账户和服务端隔离。SFTP 目录校验会拒绝越界、上级目录和可见的符号链接。远端文件系统可并发改变，客户端路径校验无法提供服务端沙箱的隔离保证。
 - 每个 MCP 会话单独管理任务，最多保留 32 个任务，每台主机最多同时运行 4 个。空闲连接约 5 分钟后回收。普通命令默认 30 秒，持久会话默认 1 小时。单次审批最多等待 90 秒。会话终止、撤权、超时或取消会关闭相应通道，已经在远端脱离会话的进程可能继续运行。

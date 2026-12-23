@@ -71,7 +71,7 @@ async fn restricted_grants_cover_every_execution_path() -> Result<()> {
     let save = |p: &Policy| owner.vault.grant_mcp(owner.client.id, &targets, p);
     save(&p)?;
     let grant = owner.grants()?.remove(0);
-    let query = json!({"host_id":id, "command":"uptime"});
+    let query = json!({"host_id":id, "command":"uptime; uname -m && id -un"});
     assert!(matches!(
         Operation::parse(&owner, &grant, "exec", &query)?,
         Operation::Query(_)
@@ -84,7 +84,14 @@ async fn restricted_grants_cover_every_execution_path() -> Result<()> {
     }
     let snippet_args = json!({"host_id":id,"snippet_id":snippet});
     let requests = [
-        ("exec", json!({"host_id":id,"command":"uname; echo done"})),
+        (
+            "exec",
+            json!({"host_id":id,"command":"uname; systemctl restart nginx; echo done"}),
+        ),
+        (
+            "exec",
+            json!({"host_id":id,"command":"uname && custom-tool"}),
+        ),
         ("run_snippet", snippet_args.clone()),
         (
             "write_file",

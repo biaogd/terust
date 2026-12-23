@@ -307,6 +307,18 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
         let result = agent.tool("exec", query).await?;
         assert_eq!(result["outcome"], "success", "{result}");
         assert!(!result["stdout"].as_str().unwrap().trim().is_empty());
+        let batch = "set -e; echo begin\nif test -f /etc/hosts; then (echo nginx; echo java) | grep -E 'nginx|httpd'; else false; fi\nfalse || echo end";
+        let result = agent
+            .tool("exec", json!({"host_id":id, "command":batch}))
+            .await?;
+        assert_eq!(result["stdout"], "begin\nnginx\nend\n", "{result}");
+        assert_eq!(result["exit_code"], 0);
+        let mixed = "echo begin; if false; then systemctl restart nginx; fi";
+        let result = agent
+            .tool("exec", json!({"host_id":id,"command":mixed}))
+            .await?;
+        assert_eq!(result["error"], expected, "{result}");
+        assert!(result.get("exit_code").is_none());
         assert_eq!(agent.tool("exec", run.clone()).await?["error"], expected);
     }
     let mut policy = Policy {

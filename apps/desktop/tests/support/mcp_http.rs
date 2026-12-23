@@ -236,7 +236,7 @@ async fn http_three_sessions_share_approvals_but_never_tasks_or_outputs() -> Res
     let mut second = Http::new(listener.port(), &vault.mcp_token(&a)?)?;
     let mut third = Http::new(listener.port(), &vault.mcp_token(&b)?)?;
     tokio::try_join!(first.init(), second.init(), third.init())?;
-    let query = json!({"host_id":id,"command":"id -u"});
+    let query = json!({"host_id":id,"command":"id -u; printf ready | grep -E 'ready|ok'"});
     let result = timeout(Duration::from_secs(6), first.tool("exec", query.clone())).await??;
     assert_eq!(result["outcome"], "success", "{result}");
     let approve = async {
@@ -256,7 +256,9 @@ async fn http_three_sessions_share_approvals_but_never_tasks_or_outputs() -> Res
                     // HTTP initialization identifies both sessions as "test".
                     // The approval must identify the locally registered client.
                     assert_eq!(r.label, a.label);
-                    Some((*peer, j.id, j.approval.as_ref().unwrap().contains("first")))
+                    let request = j.approval.as_ref().unwrap();
+                    assert!(request.ends_with("; sleep 0; true"), "{request}");
+                    Some((*peer, j.id, request.contains("first")))
                 })
                 .collect();
             if pending.len() == 2 {
@@ -276,8 +278,8 @@ async fn http_three_sessions_share_approvals_but_never_tasks_or_outputs() -> Res
         }
     };
     let (x, y, z, done) = tokio::join!(
-        first.tool("exec", json!({"host_id":id,"command":"printf first","task_name":"Shared name","task_group_id":"release"})),
-        second.tool("exec", json!({"host_id":id,"command":"printf second","task_name":"Shared name","task_group_id":"release"})),
+        first.tool("exec", json!({"host_id":id,"command":"printf first; sleep 0; true","task_name":"Shared name","task_group_id":"release"})),
+        second.tool("exec", json!({"host_id":id,"command":"printf second; sleep 0; true","task_name":"Shared name","task_group_id":"release"})),
         third.tool("exec", json!({"host_id":id,"command":"printf third","task_name":"Shared name","task_group_id":"release"})),
         timeout(Duration::from_secs(6), approve)
     );
@@ -365,7 +367,10 @@ async fn http_three_sessions_share_approvals_but_never_tasks_or_outputs() -> Res
     )?;
     assert_eq!(first.tool("exec", query).await?["outcome"], "success");
     let denied = second
-        .tool("exec", json!({"host_id":id,"command":"printf hi"}))
+        .tool(
+            "exec",
+            json!({"host_id":id,"command":"printf hi; sleep 0; true"}),
+        )
         .await?;
     assert_eq!(denied["error"], "read_only");
     listener.shutdown().await;

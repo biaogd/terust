@@ -36,7 +36,7 @@ const TOOLS: &[(&str, &str, &str)] = &[
     ),
     (
         "exec",
-        "Run a command on a fresh non-PTY channel. read_only permits only built-in Unix queries (e.g. uptime, df -h, ps aux, systemctl status nginx, journalctl -u nginx -n 50). ask_before_changes asks for other commands. Use SFTP for application files. Timeout in seconds (default 30). Set background to return a task ID. Check outcome and exit_code even when completed. For unknown, verify remote state before retrying.",
+        "Run a command or batch on one fresh non-PTY channel. Group related Unix checks in one call with newlines, ;, && or || (e.g. uptime; df -h; ps aux | grep -Ei 'nginx|java'; systemctl show nginx -p ActiveState -p MainPID). Static quotes, limited filters and simple if/test branches are supported. Every branch must pass read_only. A change or unsupported operation blocks the whole batch in read_only or prompts once in ask_before_changes. Use SFTP for application files. Timeout in seconds (default 30). Set background to return a task ID. Check outcome and exit_code even when completed. For unknown, verify remote state before retrying.",
         "host_id command background? timeout? task_group_id? task_name?",
     ),
     (
