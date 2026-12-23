@@ -258,6 +258,11 @@ async fn http_three_sessions_share_approvals_but_never_tasks_or_outputs() -> Res
                     assert_eq!(r.label, a.label);
                     let request = j.approval.as_ref().unwrap();
                     assert!(request.ends_with("; sleep 0; true"), "{request}");
+                    let detail = j.approval_detail.as_ref().unwrap();
+                    assert_eq!(detail.reason, ipc::ApprovalReason::Command);
+                    assert_eq!(detail.risks.len(), 1);
+                    assert_eq!(detail.risks[0].kind, ipc::RiskKind::Unverified);
+                    assert_eq!(&request[detail.risks[0].range.clone()], "sleep 0");
                     Some((*peer, j.id, request.contains("first")))
                 })
                 .collect();

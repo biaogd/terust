@@ -2,6 +2,72 @@ use super::*;
 use terust_vault::mcp::{Access, ClusterReads, Files, Policy};
 
 #[test]
+fn approval_marks_only_rejected_spans_in_original_source_order() {
+    use crate::ipc::RiskKind::*;
+    for (input, expected) in [
+        (
+            "echo 'rm old'; uptime; rm old; echo done",
+            vec![("rm old", Delete)],
+        ),
+        (
+            "echo '巡检'\nif false; then systemctl restart web; else id; fi",
+            vec![("systemctl restart web", Service)],
+        ),
+        (
+            "echo '你好' > out; uptime | tee log; sudo id",
+            vec![
+                ("> out", Redirect),
+                ("tee log", Change),
+                ("sudo id", Elevated),
+            ],
+        ),
+        (
+            "echo x 2>/dev/null; id; bash check.sh",
+            vec![("bash check.sh", Script)],
+        ),
+        (
+            "id; docker ps; pwd; custom --status",
+            vec![
+                ("docker ps", ToolPermission),
+                ("custom --status", Unverified),
+            ],
+        ),
+        (
+            "false && chmod 640 file; true || touch marker",
+            vec![("chmod 640 file", Permissions), ("touch marker", Change)],
+        ),
+        (
+            "case x in x) uptime;; y) rm old;; *) systemctl stop redis;; esac",
+            vec![("rm old", Delete), ("systemctl stop redis", Service)],
+        ),
+        (
+            "for x in a b; do echo $x; rm \"$x\"; done",
+            vec![("rm \"$x\"", Delete)],
+        ),
+        ("id &&", vec![("id &&", Syntax)]),
+    ] {
+        let risks = plan(input, &Policy::default()).unwrap_err().into_risks();
+        let found = risks
+            .iter()
+            .map(|s| (&input[s.range.clone()], s.kind))
+            .collect::<Vec<_>>();
+        assert_eq!(found, expected, "{input}");
+        assert!(risks.windows(2).all(|w| w[0].range.end <= w[1].range.start));
+        assert_eq!(
+            risks[0].range.start,
+            input.rfind(expected[0].0).unwrap(),
+            "{input}"
+        );
+    }
+    let excessive = "id;".repeat(65);
+    let risks = plan(&excessive, &Policy::default())
+        .unwrap_err()
+        .into_risks();
+    assert_eq!(risks[0].kind, Limit);
+    assert_eq!(risks[0].range, 0..excessive.len());
+}
+
+#[test]
 fn typed_variables_bounded_loops_and_all_case_arms_are_checked() {
     for input in [
         "SERVICE=web-service; systemctl status \"$SERVICE\" --no-pager; journalctl -u \"$SERVICE\" -n 50",

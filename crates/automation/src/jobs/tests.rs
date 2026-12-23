@@ -51,9 +51,68 @@ fn retry_identity_tracks_the_remote_target_and_exact_command_within_one_group() 
     assert_ne!(key, upload.retry_key(session, &[3; 32], &first));
     assert_ne!(key, upload.retry_key(SessionId([4; 16]), &group, &first));
     let command =
-        |cmd: &str| Operation::Command(cmd.into()).retry_key(session, &group, &Value::Null);
+        |cmd: &str| Operation::Command(cmd.into(), vec![]).retry_key(session, &group, &Value::Null);
     assert_eq!(command("build"), command("build"));
     assert_ne!(command("build"), command("build\ncheck"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn approval_metadata_tracks_the_exact_request_and_expires_with_it() -> Result<()> {
+    let (owner, host) = fixture()?;
+    let code = "echo '检查'\nif false; then systemctl restart web; fi\npwd";
+    let snippet = owner.vault.save_snippet(None, "Service", code)?;
+    let mut p = Policy {
+        access: Access::AskBeforeChanges,
+        ..Default::default()
+    };
+    p.allow_snippet(&owner.vault.snippets()?[0]);
+    owner
+        .vault
+        .grant_mcp(owner.client.id, &owner.vault.mcp_targets()?, &p)?;
+    for (op, args, reason) in [
+        (
+            "exec",
+            json!({"host_id":host,"command":code,"background":true}),
+            ApprovalReason::Command,
+        ),
+        (
+            "run_snippet",
+            json!({"host_id":host,"snippet_id":snippet,"background":true}),
+            ApprovalReason::SharedSnippet,
+        ),
+    ] {
+        let pending = owner.call(op, args, CancellationToken::new()).await?;
+        let id = pending["task_id"].as_u64().unwrap();
+        tokio::task::yield_now().await;
+        let job = owner.jobs.lock().unwrap()[&id].clone();
+        let activity = job.activity(None);
+        let request = activity.approval.unwrap();
+        let prefix = if op == "exec" {
+            ""
+        } else {
+            "Run shared snippet\n\n"
+        };
+        assert_eq!(
+            request,
+            format!("test@fixture.invalid:22\n\n{prefix}{code}")
+        );
+        let detail = activity.approval_detail.unwrap();
+        assert_eq!(detail.reason, reason);
+        assert_eq!(detail.risks.len(), 1);
+        assert_eq!(detail.risks[0].kind, ipc::RiskKind::Service);
+        assert_eq!(
+            &request[detail.risks[0].range.clone()],
+            "systemctl restart web"
+        );
+        assert!(job.summary().get("approval_detail").is_none());
+        owner.control(Action::Deny(id));
+        tokio::task::yield_now().await;
+        let closed = job.activity(None);
+        assert!(closed.approval.is_none() && closed.approval_detail.is_none());
+        assert_eq!(job.summary()["error"], "approval_denied");
+    }
+    assert!(owner.slots.lock().unwrap().is_empty());
+    Ok(())
 }
 
 #[tokio::test(start_paused = true)]

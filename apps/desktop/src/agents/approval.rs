@@ -9,6 +9,7 @@ use gpui::{prelude::*, *};
 use gpui_component::scroll::{Scrollbar, ScrollbarShow};
 use std::{collections::BTreeSet, time::Duration};
 
+mod explanation;
 #[cfg(target_os = "macos")]
 pub(crate) mod notifications;
 #[cfg(test)]
@@ -242,9 +243,10 @@ impl Render for Overlay {
         };
         let agent = visible(&report.label);
         let host = visible(&job.label);
-        let Some(request) = job.approval.as_deref().map(visible) else {
+        let Some(request) = job.approval.as_deref() else {
             return Empty.into_any_element();
         };
+        let (reason, request) = explanation::render(request, job.approval_detail.as_ref());
         let remaining = job.approval_remaining_ms.map(|ms| {
             let secs = ms.div_ceil(1000);
             format!("{:02}:{:02}", secs / 60, secs % 60)
@@ -295,6 +297,7 @@ impl Render for Overlay {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(format!("{agent}  →  {host}")),
             )
+            .child(reason)
             .child(
                 div()
                     .debug_selector(|| "approval-command".into())

@@ -361,6 +361,11 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
                     {
                         reviewed = job.id;
                         assert!(job.approval.as_ref().unwrap().contains("printf hello"));
+                        let detail = job.approval_detail.as_ref().unwrap();
+                        assert_eq!(detail.reason, ipc::ApprovalReason::EveryCommand);
+                        assert!(detail.risks.iter().any(|risk| {
+                            &job.approval.as_ref().unwrap()[risk.range.clone()] == "exit 7"
+                        }));
                         monitor.send(
                             peer,
                             if allow {

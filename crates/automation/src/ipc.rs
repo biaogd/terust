@@ -27,6 +27,47 @@ use tokio::{
 };
 use zeroize::Zeroizing;
 
+/// Display-only metadata for a pending decision. No command text is duplicated
+/// here, and no part of this structure can grant permission to execute.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ApprovalDetail {
+    pub reason: ApprovalReason,
+    pub risks: Vec<RiskSpan>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalReason {
+    Command,
+    EveryCommand,
+    SharedSnippet,
+    FileChange,
+    LocalUpload,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RiskSpan {
+    /// UTF-8 byte offsets in Activity::approval, before escaping for display.
+    pub range: std::ops::Range<usize>,
+    pub kind: RiskKind,
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RiskKind {
+    Change,
+    Delete,
+    Permissions,
+    Service,
+    Redirect,
+    Elevated,
+    Script,
+    ToolPermission,
+    Unverified,
+    Syntax,
+    Limit,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Activity {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -40,6 +81,8 @@ pub struct Activity {
     pub status: String,
     pub duration: i64,
     pub approval: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval_detail: Option<ApprovalDetail>,
     /// Older MCP processes report only the overall job duration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval_remaining_ms: Option<u64>,

@@ -34,6 +34,10 @@ Expect 401 for missing or invalid credentials, 403 for a mismatched host or orig
 
 With **Ask Before Changes**, requests appear in a floating panel in the main Terust window and Settings. The terminal keeps keyboard focus. Check the agent, target, SSH user and full command or file operation, scrolling if needed. Click **Allow Once** or **Deny**. The decision applies to one request across all windows.
 
+The panel explains why approval is needed. Red highlights mark potential changes, user switches and output redirections that need review. Amber highlights mark scripts, disabled tool queries and other operations that could not be verified as read-only. For example, in `uptime; systemctl restart web; pwd` the service command is highlighted. Checks include branches that may be skipped. If parsing fails or exceeds its limits, review the entire request.
+
+**Allow Once** authorizes the full original request, including unmarked text. Mandatory approval, shared snippets, remote file changes and local uploads have their own explanations. Analysis runs locally without an external model. Older MCP processes still show the original request without highlights.
+
 Drag the header to move the panel. Use the arrows to switch requests. Click × to hide the panel, then click the shield count in the title bar or **Review** in Agents to reopen it. Each request expires independently after 90 seconds, even when hidden. Restart older MCP clients to load the version that reports time remaining.
 
 ### Background approval alerts on macOS

@@ -4,6 +4,7 @@ use super::{
     Review::{self, Unknown, Write},
     command, tools,
 };
+use crate::ipc::{RiskKind, RiskSpan};
 use std::collections::BTreeMap;
 use terust_vault::mcp::Policy;
 use tree_sitter::{Node, ParseOptions, Parser};
@@ -18,19 +19,26 @@ pub(crate) enum Plan {
     Files(crate::files::Batch),
 }
 
-pub(crate) fn plan(input: &str, policy: &Policy) -> Result<Plan, Review> {
-    if input.len() > 8192
-        || input.chars().any(|c| {
-            c.is_control() && !matches!(c, '\n' | '\t')
-                || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        })
-    {
-        return Err(Unknown);
+#[derive(Debug)]
+pub(crate) struct Refusal {
+    pub(super) severity: Review,
+    pub(crate) risks: Vec<RiskSpan>,
+}
+
+fn parse(input: &str) -> Result<tree_sitter::Tree, RiskKind> {
+    if input.len() > 8192 {
+        return Err(RiskKind::Limit);
+    }
+    if input.chars().any(|c| {
+        c.is_control() && !matches!(c, '\n' | '\t')
+            || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    }) {
+        return Err(RiskKind::Syntax);
     }
     let mut parser = Parser::new();
     parser
         .set_language(&tree_sitter_bash::LANGUAGE.into())
-        .map_err(|_| Unknown)?;
+        .map_err(|_| RiskKind::Syntax)?;
     // Bound work on ambiguous or malformed input, including error recovery.
     let mut budget = 1000usize;
     let mut stop = |_: &tree_sitter::ParseState| {
@@ -43,19 +51,86 @@ pub(crate) fn plan(input: &str, policy: &Policy) -> Result<Plan, Review> {
             None,
             Some(ParseOptions::new().progress_callback(&mut stop)),
         )
-        .ok_or(Unknown)?;
+        .ok_or(RiskKind::Limit)?;
     let root = tree.root_node();
-    if root.has_error() || root.descendant_count() > 2048 {
-        return Err(Unknown);
+    if root.descendant_count() > 2048 {
+        return Err(RiskKind::Limit);
     }
+    if root.has_error() {
+        return Err(RiskKind::Syntax);
+    }
+    Ok(tree)
+}
+
+pub(crate) fn plan(input: &str, policy: &Policy) -> Result<Plan, Refusal> {
+    let whole = |kind| Refusal {
+        severity: Unknown,
+        risks: vec![RiskSpan {
+            range: 0..input.len(),
+            kind,
+        }],
+    };
+    let tree = parse(input).map_err(whole)?;
+    let root = tree.root_node();
     let mut compiler = Compiler::new(input, policy);
-    match compiler.statement(root, false, 0) {
-        Ok(result) if result.len() <= 65536 => Ok(Plan::Shell(result)),
-        Err(Unknown) if policy.files != terust_vault::mcp::Files::Disabled => {
-            Compiler::new(input, policy).paths(root).map(Plan::Files)
+    let severity = match compiler.statement(root, false, 0) {
+        Ok(result) if result.len() <= 65536 => return Ok(Plan::Shell(result)),
+        Ok(_) => return Err(whole(RiskKind::Limit)),
+        Err(reason) => reason,
+    };
+    if severity == Unknown
+        && policy.files != terust_vault::mcp::Files::Disabled
+        && let Ok(batch) = Compiler::new(input, policy).paths(root)
+    {
+        return Ok(Plan::Files(batch));
+    }
+    if compiler.commands > 64 || compiler.iterations > 32 || compiler.risks.len() > 64 {
+        return Err(whole(RiskKind::Limit));
+    }
+    Err(Refusal {
+        severity,
+        risks: compiler.risks,
+    })
+}
+
+impl Refusal {
+    pub(crate) fn into_risks(self) -> Vec<RiskSpan> {
+        debug_assert!(self.severity != Write || !self.risks.is_empty());
+        self.risks
+    }
+}
+
+fn risk_kind(node: Node, input: &str, severity: Review, policy: &Policy) -> RiskKind {
+    if node.kind() != "command" {
+        return if severity == Write {
+            RiskKind::Change
+        } else {
+            RiskKind::Syntax
+        };
+    }
+    let name = node
+        .child_by_field_name("name")
+        .map(|n| &input[n.byte_range()])
+        .unwrap_or("");
+    let command = name.rsplit('/').next().unwrap_or(name);
+    if severity == Write {
+        return match command {
+            "rm" | "rmdir" | "find" => RiskKind::Delete,
+            "chmod" | "chown" => RiskKind::Permissions,
+            "systemctl" => RiskKind::Service,
+            _ => RiskKind::Change,
+        };
+    }
+    let q = &policy.queries;
+    match command {
+        "sudo" | "doas" | "su" => RiskKind::Elevated,
+        "bash" | "sh" | "zsh" | "eval" | "source" | "." | "python" | "python3" | "node" => {
+            RiskKind::Script
         }
-        Err(reason) => Err(reason),
-        _ => Err(Unknown),
+        "docker" if !q.docker => RiskKind::ToolPermission,
+        "git" if !q.git => RiskKind::ToolPermission,
+        "kubectl" if q.kubernetes.is_none() => RiskKind::ToolPermission,
+        _ => RiskKind::Unverified,
     }
 }
 
@@ -71,6 +146,7 @@ struct Compiler<'a> {
     commands: usize,
     iterations: usize,
     vars: BTreeMap<String, Value>,
+    risks: Vec<RiskSpan>,
 }
 
 impl<'a> Compiler<'a> {
@@ -81,6 +157,7 @@ impl<'a> Compiler<'a> {
             commands: 0,
             iterations: 0,
             vars: BTreeMap::new(),
+            risks: Vec::new(),
         }
     }
 
@@ -225,6 +302,22 @@ impl<'a> Compiler<'a> {
     }
 
     fn statement(&mut self, node: Node, piped: bool, depth: usize) -> Checked {
+        // Only mark the innermost rejected statement, never its enclosing
+        // list/branch. The decision itself is made solely by lower().
+        let before = self.risks.len();
+        let result = self.lower(node, piped, depth);
+        if let Err(severity) = result
+            && self.risks.len() == before
+        {
+            self.risks.push(RiskSpan {
+                range: node.byte_range(),
+                kind: risk_kind(node, self.input, severity, self.policy),
+            });
+        }
+        result
+    }
+
+    fn lower(&mut self, node: Node, piped: bool, depth: usize) -> Checked {
         if depth > 32 {
             return Err(Unknown);
         }
@@ -252,7 +345,14 @@ impl<'a> Compiler<'a> {
                         ">/dev/null" | "> /dev/null" | "1>/dev/null" | "1> /dev/null" => {
                             " >/dev/null"
                         }
-                        _ if op.contains('>') => return Err(Write),
+                        _ if op.contains('>') => {
+                            self.risks.push(RiskSpan {
+                                range: redirect.byte_range(),
+                                kind: RiskKind::Redirect,
+                            });
+                            out = Err(Write);
+                            continue;
+                        }
                         _ => return Err(Unknown),
                     };
                     if let Ok(text) = &mut out {

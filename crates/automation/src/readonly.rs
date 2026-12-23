@@ -8,7 +8,7 @@ pub(super) use shell::{Plan, plan};
 
 #[cfg(test)]
 fn compile(input: &str) -> Result<String, Review> {
-    match plan(input, &Default::default())? {
+    match plan(input, &Default::default()).map_err(|e| e.severity)? {
         Plan::Shell(script) => Ok(script),
         Plan::Files(_) => Err(Review::Unknown),
     }

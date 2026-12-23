@@ -158,6 +158,7 @@ impl Compiler<'_> {
         }
         let value = self.literal(*expr)?;
         let mut selected = None;
+        let mut refusal = None;
         for arm in arms {
             if arm.kind() != "case_item" {
                 return Err(Unknown);
@@ -179,18 +180,22 @@ impl Compiler<'_> {
                         matches |= pat == "*" || pat == value;
                     }
                     ";" | ";;" if !patterns => {}
-                    _ if !patterns && n.is_named() => {
-                        statements.push(self.statement(n, false, depth + 1)?)
-                    }
+                    _ if !patterns && n.is_named() => match self.statement(n, false, depth + 1) {
+                        Ok(code) => statements.push(code),
+                        Err(reason) => refusal = refusal.max(Some(reason)),
+                    },
                     _ => return Err(Unknown),
                 }
             }
-            if patterns || statements.is_empty() {
+            if patterns || (statements.is_empty() && refusal.is_none()) {
                 return Err(Unknown);
             }
             if matches && selected.is_none() {
                 selected = Some(format!("{{ {}; }}", statements.join("; ")));
             }
+        }
+        if let Some(reason) = refusal {
+            return Err(reason);
         }
         Ok(selected.unwrap_or_else(|| ":".into()))
     }

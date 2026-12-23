@@ -1,4 +1,5 @@
 use super::*;
+use crate::ipc::{ApprovalDetail, ApprovalReason, RiskSpan};
 use terust_session::{Command, ExitReason};
 use terust_ssh::ExecEvent;
 use terust_vault::{LogInfo, mcp::Record};
@@ -8,7 +9,7 @@ const CAP: usize = 256 * 1024;
 pub(super) enum Operation {
     Query(String),
     Inspect(files::Batch),
-    Command(String),
+    Command(String, Vec<RiskSpan>),
     Snippet(i64, String),
     ReadFile,
     WriteFile(Option<files::LocalUpload>),
@@ -23,7 +24,7 @@ impl Operation {
         let mut tag = hmac::Context::with_key(&key);
         tag.update(group);
         match self {
-            Self::Command(cmd) | Self::Query(cmd) => tag.update(cmd.as_bytes()),
+            Self::Command(cmd, _) | Self::Query(cmd) => tag.update(cmd.as_bytes()),
             Self::Inspect(_) => tag.update(args["command"].as_str()?.as_bytes()),
             Self::Snippet(id, script) => {
                 tag.update(&id.to_le_bytes());
@@ -55,15 +56,14 @@ impl Operation {
                     "invalid_command"
                 );
                 if matches!(p.access, Access::ReadOnly | Access::AskBeforeChanges) {
-                    if let Ok(query) = readonly::plan(command, p) {
-                        return Ok(match query {
-                            readonly::Plan::Shell(script) => Self::Query(script),
-                            readonly::Plan::Files(batch) => Self::Inspect(batch),
-                        });
-                    }
-                    ensure!(p.access != Access::ReadOnly, "read_only");
+                    return match readonly::plan(command, p) {
+                        Ok(readonly::Plan::Shell(script)) => Ok(Self::Query(script)),
+                        Ok(readonly::Plan::Files(batch)) => Ok(Self::Inspect(batch)),
+                        Err(_) if p.access == Access::ReadOnly => bail!("read_only"),
+                        Err(refusal) => Ok(Self::Command(command.into(), refusal.into_risks())),
+                    };
                 }
-                Ok(Self::Command(command.into()))
+                Ok(Self::Command(command.into(), Vec::new()))
             }
             "run_snippet" => {
                 let id = number(args, "snippet_id")?;
@@ -138,6 +138,7 @@ impl Output {
 
 struct Approval {
     request: String,
+    detail: ApprovalDetail,
     reply: oneshot::Sender<bool>,
     deadline: tokio::time::Instant,
 }
@@ -260,6 +261,7 @@ impl Job {
             duration: self.duration(&s),
             preview,
             approval: s.approval.as_ref().map(|a| a.request.clone()),
+            approval_detail: s.approval.as_ref().map(|a| a.detail.clone()),
             approval_remaining_ms: s.approval.as_ref().map(|a| {
                 a.deadline
                     .saturating_duration_since(tokio::time::Instant::now())
@@ -358,7 +360,12 @@ impl Job {
         }
         Ok(v)
     }
-    async fn approve(&self, owner: &Session, command: &str) -> Result<()> {
+    async fn approve(
+        &self,
+        owner: &Session,
+        command: String,
+        mut detail: ApprovalDetail,
+    ) -> Result<()> {
         for _ in 0..10 {
             if owner.online.load(Ordering::Acquire) {
                 break;
@@ -367,6 +374,15 @@ impl Job {
         }
         ensure!(owner.online.load(Ordering::Acquire), "approval_required");
         let target = &self.grant.host.profile.target;
+        let mut request = format!("{}@{}\n\n", target.username, target.endpoint);
+        if detail.reason == ApprovalReason::SharedSnippet {
+            request.push_str("Run shared snippet\n\n");
+        }
+        for risk in &mut detail.risks {
+            risk.range.start += request.len();
+            risk.range.end += request.len();
+        }
+        request.push_str(&command);
         let (tx, rx) = oneshot::channel();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
         {
@@ -374,7 +390,8 @@ impl Job {
             ensure!(!self.stop.is_cancelled(), "cancelled");
             s.status = "awaiting_approval";
             s.approval = Some(Approval {
-                request: format!("{}@{}\n\n{}", target.username, target.endpoint, command),
+                request,
+                detail,
                 reply: tx,
                 deadline,
             });
@@ -393,23 +410,44 @@ impl Job {
         operation: Operation,
         args: &Value,
     ) -> Result<Value> {
-        let access = self.grant.policy.access;
+        let policy = &self.grant.policy;
+        let access = policy.access;
+        // Under mandatory approval, analysis is advisory only. A successful
+        // plan must never replace the original command or skip the prompt.
+        let explain = |code: &str| {
+            readonly::plan(code, policy)
+                .err()
+                .map(|e| e.into_risks())
+                .unwrap_or_default()
+        };
         let review = match &operation {
-            Operation::Command(command) if access != Access::Full => Some(command.clone()),
+            Operation::Command(command, _) if access == Access::Ask => Some((
+                command.clone(),
+                ApprovalReason::EveryCommand,
+                explain(command),
+            )),
+            Operation::Command(command, risks) if access != Access::Full => {
+                Some((command.clone(), ApprovalReason::Command, risks.clone()))
+            }
             Operation::Snippet(_, code)
                 if !matches!(access, Access::Full | Access::SnippetsOnly) =>
             {
-                Some(format!("Run shared snippet\n\n{code}"))
+                Some((code.clone(), ApprovalReason::SharedSnippet, explain(code)))
             }
             // One combined decision for both the local read and remote write.
-            Operation::WriteFile(Some(upload)) => Some(upload.request(args)?),
-            Operation::WriteFile(None) if access != Access::Full => {
-                Some(files::review(&self.op, args)?)
+            Operation::WriteFile(Some(upload)) => {
+                Some((upload.request(args)?, ApprovalReason::LocalUpload, vec![]))
             }
+            Operation::WriteFile(None) if access != Access::Full => Some((
+                files::review(&self.op, args)?,
+                ApprovalReason::FileChange,
+                vec![],
+            )),
             _ => None,
         };
-        if let Some(request) = review {
-            self.approve(owner, &request).await?;
+        if let Some((request, reason, risks)) = review {
+            self.approve(owner, request, ApprovalDetail { reason, risks })
+                .await?;
             owner.verify(&self.grant)?;
         }
         self.state.lock().unwrap().status = "connecting";
@@ -442,7 +480,7 @@ impl Job {
                     }
                     Operation::Snippet(_, command)
                     | Operation::Query(command)
-                    | Operation::Command(command) => {
+                    | Operation::Command(command, _) => {
                         if self.epoch.is_some() {
                             self.state.lock().unwrap().logged_command =
                                 Some(zeroize::Zeroizing::new(command.clone()));

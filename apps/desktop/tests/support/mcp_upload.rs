@@ -21,6 +21,10 @@ pub(super) async fn review_writes(
                         {
                             assert!(request.contains("change.txt"));
                             assert!(request.contains("7 bytes"));
+                            assert_eq!(
+                                job.approval_detail.unwrap().reason,
+                                ipc::ApprovalReason::FileChange
+                            );
                             assert!(request.contains("Allow overwrite  true"));
                             assert_eq!(std::fs::read_to_string(&path)?, "original");
                             monitor.send(
@@ -72,6 +76,10 @@ async fn review(monitor: &Monitor, after: u64, allow: bool) -> Result<u64> {
                             request.contains("Remote file") && request.contains("received.bin")
                         );
                         assert!(request.contains("Allow overwrite  Yes"));
+                        assert_eq!(
+                            job.approval_detail.unwrap().reason,
+                            ipc::ApprovalReason::LocalUpload
+                        );
                         assert!(job.command.is_none() && job.preview.is_empty());
                         monitor.send(
                             peer,

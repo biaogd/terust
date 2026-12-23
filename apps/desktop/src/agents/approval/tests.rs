@@ -6,7 +6,7 @@ use gpui::{
 };
 use gpui_component::Root;
 use std::{path::Path, sync::Arc, time::Duration};
-use terust_automation::ipc::Activity;
+use terust_automation::ipc::{Activity, ApprovalDetail, ApprovalReason, RiskKind, RiskSpan};
 use terust_vault::Vault;
 
 pub(super) fn report(peer: u64, task: u64) -> (u64, Report) {
@@ -26,6 +26,7 @@ pub(super) fn report(peer: u64, task: u64) -> (u64, Report) {
                 status: "awaiting_approval".into(),
                 duration: 1000,
                 approval: Some("demo@localhost:22\n\nprintf demo".into()),
+                approval_detail: None,
                 approval_remaining_ms: Some(89_000),
                 preview: String::new(),
             }],
@@ -43,6 +44,7 @@ fn earlier_reports_without_a_countdown_can_still_be_reviewed() {
         .unwrap()
         .remove("approval_remaining_ms");
     let report: Report = serde_json::from_value(old).unwrap();
+    assert!(report.jobs[0].approval_detail.is_none());
     let mut q = Queue::default();
     q.sync(&[(7, report)]);
     assert!(matches!(q.decide((7, 3), true), Some(Control::Allow(3))));
@@ -337,8 +339,22 @@ fn long_requests_scroll_and_drag_inside_the_window(cx: &mut TestAppContext) {
     let v = Vault::open(Path::new(":memory:")).unwrap();
     let (_, mut ui) = workspace(cx, &v, &rt, Path::new("unused"));
     let mut request = report(4, 8);
-    request.1.jobs[0].approval = Some(format!("qa@demo:22\n\n{}", "printf demo\n".repeat(500)));
+    let header = "qa@demo:22\n\n";
+    let cmd = "systemctl restart web";
+    request.1.jobs[0].approval = Some(format!("{header}{cmd}\n{}", "printf demo\n".repeat(500)));
+    request.1.jobs[0].approval_detail = Some(ApprovalDetail {
+        reason: ApprovalReason::Command,
+        risks: vec![RiskSpan {
+            range: header.len()..header.len() + cmd.len(),
+            kind: RiskKind::Service,
+        }],
+    });
     publish(&mut ui, vec![request]);
+    assert!(ui.debug_bounds("approval-risk").is_some());
+    assert!(
+        ui.debug_bounds("approval-reason").unwrap().bottom()
+            <= ui.debug_bounds("approval-command").unwrap().top()
+    );
     let before = ui.debug_bounds("approval-card").unwrap();
     let grip = ui.debug_bounds("approval-grip").unwrap().center();
     let end = grip - point(px(210.), px(0.));
@@ -361,6 +377,7 @@ fn long_requests_scroll_and_drag_inside_the_window(cx: &mut TestAppContext) {
         "{card:?}"
     );
     let text = ui.debug_bounds("approval-request").unwrap();
+    let with_risk = ui.debug_bounds("approval-reason").unwrap().size.height;
     assert!(text.size.height > px(90.), "{text:?}");
     assert!(text.bottom() <= ui.debug_bounds("approval-allow").unwrap().top());
     let command = ui.debug_bounds("approval-command").unwrap();
@@ -373,6 +390,9 @@ fn long_requests_scroll_and_drag_inside_the_window(cx: &mut TestAppContext) {
     ui.run_until_parked();
     assert!(ui.debug_bounds("approval-command").unwrap().top() < command.top());
     publish(&mut ui, vec![report(4, 9)]);
+    // GPUI retains old debug selectors across frames. Measure the reason
+    // block that is repainted in both requests instead.
+    assert!(ui.debug_bounds("approval-reason").unwrap().size.height < with_risk);
     let next = ui.debug_bounds("approval-command").unwrap();
     assert!(next.top() >= ui.debug_bounds("approval-request").unwrap().top());
     publish(&mut ui, Vec::new());
@@ -464,6 +484,9 @@ fn card_decisions_reach_the_ssh_job_over_ipc(cx: &mut TestAppContext) {
         ui.update(|_, cx| {
             let job = &agents::reports(cx)[0].1.jobs[0];
             assert!(matches!(job.approval_remaining_ms, Some(1..=90_000)));
+            let detail = job.approval_detail.as_ref().unwrap();
+            assert_eq!(detail.reason, ApprovalReason::EveryCommand);
+            assert!(detail.risks.is_empty());
         });
         click(
             &mut ui,
