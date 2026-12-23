@@ -6,6 +6,7 @@ use gpui_component::{
     Icon, Sizable,
     button::{Button, ButtonVariants},
     input::{Input, InputState},
+    scroll::{Scrollbar, ScrollbarShow},
 };
 use terust_session::{AuthPrompt, SecretKind, TrustDecision};
 
@@ -152,21 +153,7 @@ impl Terminal {
                                 self.forwarding,
                             ))
                             .when(self.show_logs && !closed, |body| {
-                                body.child(
-                                    div()
-                                        .id("connection-logs-box")
-                                        .p_3()
-                                        .max_h(px(180.))
-                                        .overflow_y_scroll()
-                                        .rounded_md()
-                                        .border_1()
-                                        .border_color(rgb(palette().edge))
-                                        .bg(rgb(palette().card))
-                                        .font_family(crate::terminal::themes::UI_MONO)
-                                        .text_size(px(12.))
-                                        .text_color(rgb(palette().ink))
-                                        .child(self.log_text()),
-                                )
+                                body.child(self.connection_log_box())
                             })
                             .map(|body| {
                                 if let Some(prompt) = &self.prompt {
@@ -206,6 +193,63 @@ impl Terminal {
             )
     }
 
+    fn connection_log_box(&self) -> Div {
+        let closed = matches!(self.state, State::Closed(_));
+        let (id, height) = if closed {
+            ("connection-failed-log", 230.)
+        } else {
+            ("connection-logs-box", 180.)
+        };
+        let scroll = self.log_scroll.clone();
+        let offset_y = scroll.offset().y;
+        col()
+            .relative()
+            .w_full()
+            .min_w_0()
+            .flex_none()
+            .rounded_md()
+            .when(closed, |d| d.rounded_lg())
+            .border_1()
+            .border_color(rgb(palette().edge))
+            .bg(rgb(palette().card))
+            .child(
+                div()
+                    .id(id)
+                    .debug_selector(move || id.into())
+                    .flex()
+                    .items_start()
+                    .w_full()
+                    .max_h(px(height))
+                    .overflow_scroll()
+                    .track_scroll(&scroll)
+                    .on_scroll_wheel(move |event, window, cx| {
+                        // Let the page scroll only once the log reaches a vertical edge.
+                        let delta = event.delta.pixel_delta(window.line_height());
+                        if delta.x.abs() > delta.y.abs()
+                            || (delta.y < px(0.) && offset_y > -scroll.max_offset().height)
+                            || (delta.y > px(0.) && offset_y < px(0.))
+                        {
+                            cx.stop_propagation();
+                        }
+                    })
+                    .pl_3()
+                    .pt_3()
+                    .pr_4()
+                    .pb_4()
+                    .child(
+                        div()
+                            .debug_selector(|| "connection-log-text".into())
+                            .flex_none()
+                            .whitespace_nowrap()
+                            .font_family(crate::terminal::themes::UI_MONO)
+                            .text_size(px(12.))
+                            .text_color(rgb(palette().ink))
+                            .child(self.log_text()),
+                    ),
+            )
+            .child(Scrollbar::new(&self.log_scroll).scrollbar_show(ScrollbarShow::Always))
+    }
+
     fn connection_failed_panel(&self, is_files: bool, cx: &Context<Self>) -> Div {
         let close_id = if is_files {
             "close-file-connection"
@@ -226,23 +270,7 @@ impl Terminal {
                     .text_color(rgb(palette().error))
                     .child("Connection failed"),
             )
-            .child(
-                div()
-                    .id("connection-failed-log")
-                    .debug_selector(|| "connection-failed-log".into())
-                    .w_full()
-                    .max_h(px(230.))
-                    .overflow_y_scroll()
-                    .p_3()
-                    .rounded_lg()
-                    .border_1()
-                    .border_color(rgb(palette().edge))
-                    .bg(rgb(palette().card))
-                    .font_family(crate::terminal::themes::UI_MONO)
-                    .text_size(px(12.))
-                    .text_color(rgb(palette().ink))
-                    .child(self.log_text()),
-            )
+            .child(self.connection_log_box())
             .child(
                 row()
                     .pt_1()

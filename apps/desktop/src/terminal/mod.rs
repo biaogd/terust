@@ -96,6 +96,7 @@ pub struct Terminal {
     save_password: bool,
     password_options: bool,
     show_logs: bool,
+    log_scroll: ScrollHandle,
     log: VecDeque<String>,
     activity: logging::Activity,
     kind: SessionKind,
@@ -222,6 +223,7 @@ impl Terminal {
             save_password: false,
             password_options: false,
             show_logs: false,
+            log_scroll: ScrollHandle::new(),
             log: VecDeque::from([format!("Connecting to {endpoint}")]),
             activity: Default::default(),
             state: if is_local {
@@ -419,6 +421,7 @@ impl Terminal {
                     && matches!(exit, ExitReason::Disconnected | ExitReason::TimedOut);
                 self.state = State::Closed(exit);
                 self.record_log(self.status());
+                self.log_scroll.set_offset(Point::default());
                 self.prompt = None;
                 self.challenge = None;
                 if self.focus.contains_focused(window, cx) {

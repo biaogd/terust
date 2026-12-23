@@ -60,6 +60,83 @@ fn failed_ssh_login_retains_stage_and_copies_diagnostics_without_secrets(cx: &mu
 }
 
 #[gpui::test]
+fn connection_logs_scroll_to_the_last_column_and_line(cx: &mut TestAppContext) {
+    use gpui::{ScrollDelta, ScrollWheelEvent, point, px, size};
+
+    let (session, backend) = terust_session::channel();
+    cx.update(gpui_component::init);
+    let (_, w) = cx.add_window_view(|w, cx| {
+        let view = cx.new(|cx| Terminal::new(session, "qa:22".into(), SessionKind::Ssh, w, cx));
+        Root::new(view, w, cx)
+    });
+    w.simulate_resize(size(px(480.), px(380.)));
+    backend
+        .events
+        .try_send(Event::JumpHost(Some("gateway".repeat(24))))
+        .unwrap();
+    w.run_until_parked();
+    let show = w.debug_bounds("trust-logs").unwrap().center();
+    w.simulate_click(show, gpui::Modifiers::default());
+    w.run_until_parked();
+    let wheel = |position, x, y| ScrollWheelEvent {
+        position,
+        delta: ScrollDelta::Pixels(point(px(x), px(y))),
+        ..Default::default()
+    };
+    let live = w.debug_bounds("connection-logs-box").unwrap();
+    let text = w.debug_bounds("connection-log-text").unwrap();
+    assert!(text.right() > live.right());
+    w.simulate_click(
+        point(live.right() - px(32.), live.bottom() - px(8.)),
+        gpui::Modifiers::default(),
+    );
+    w.run_until_parked();
+    let scrolled = w.debug_bounds("connection-log-text").unwrap();
+    assert!(scrolled.right() <= live.right(), "{scrolled:?} in {live:?}");
+
+    let failure = format!(
+        "{}Check that the port serves SSH and review server logs and access rules.\nDetail: Disconnected",
+        "SSH handshake interrupted.\n".repeat(24)
+    );
+    backend
+        .events
+        .try_send(Event::Finished(ExitReason::Failed(failure.clone())))
+        .unwrap();
+    w.executor()
+        .advance_clock(std::time::Duration::from_millis(20));
+    w.run_until_parked();
+    let logs = w.debug_bounds("connection-failed-log").unwrap();
+    let start = w.debug_bounds("connection-log-text").unwrap();
+    let retry = w.debug_bounds("reconnect").unwrap();
+    assert!(start.left() >= logs.left() && start.top() >= logs.top());
+    assert!(
+        start.right() > logs.right() && start.bottom() > logs.bottom(),
+        "{start:?} in {logs:?}"
+    );
+    w.simulate_event(wheel(logs.center(), -3000., 0.));
+    w.run_until_parked();
+    w.simulate_event(wheel(logs.center(), 0., -3000.));
+    w.run_until_parked();
+    let end = w.debug_bounds("connection-log-text").unwrap();
+    assert!(
+        end.right() <= logs.right() && end.bottom() <= logs.bottom(),
+        "{end:?} in {logs:?}"
+    );
+    assert_eq!(w.debug_bounds("reconnect").unwrap(), retry);
+    let copy = w.debug_bounds("copy-logs").unwrap().center();
+    w.simulate_click(copy, gpui::Modifiers::default());
+    w.run_until_parked();
+    w.update(|_, cx| {
+        let copied = cx.read_from_clipboard().unwrap().text().unwrap();
+        assert!(copied.starts_with("Connecting to qa:22") && copied.ends_with(&failure));
+    });
+    // At the bottom of the log, keep scrolling to reach the buttons in a short window.
+    w.simulate_event(wheel(logs.center(), 0., -100.));
+    w.run_until_parked();
+    assert!(w.debug_bounds("reconnect").unwrap().top() < retry.top());
+}
+
+#[gpui::test]
 fn wheel_reaches_vim_and_returns_to_local_history_after_exit(cx: &mut TestAppContext) {
     use gpui::{ScrollDelta, ScrollWheelEvent, point, px};
     use terust_session::Command;
