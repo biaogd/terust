@@ -4,7 +4,7 @@
 
 **An SSH and SFTP client for macOS, Windows and Linux with built-in MCP support.**
 
-English · [简体中文](README.zh-CN.md) · [Stable v0.2.5](#install-terust) · [Desktop guide](docs/guide.md) · [Sync](docs/sync.md) · [MCP](docs/mcp.en.md)
+English · [简体中文](README.zh-CN.md) · [Stable v0.2.6](#install-terust) · [Desktop guide](docs/guide.md) · [Sync](docs/sync.md) · [MCP](docs/mcp.en.md)
 
 Manage hosts, open terminals, transfer files and forward ports in one window. Your vault stays on your computer. No account is required. Encrypted sync and MCP are off by default.
 
@@ -14,18 +14,18 @@ Manage hosts, open terminals, transfer files and forward ports in one window. Yo
 
 ## Install Terust
 
-Download your installer and [SHA256SUMS](https://github.com/biaogd/terust/releases/download/v0.2.5/SHA256SUMS) from [Terust v0.2.5](https://github.com/biaogd/terust/releases/tag/v0.2.5). [Verify the download](docs/release.md) before installing.
+Download your installer and [SHA256SUMS](https://github.com/biaogd/terust/releases/download/v0.2.6/SHA256SUMS) from [Terust v0.2.6](https://github.com/biaogd/terust/releases/tag/v0.2.6). [Verify the download](docs/release.md) before installing.
 
 | Platform | Download | Signing status |
 | --- | --- | --- |
-| macOS · Apple Silicon | [DMG](https://github.com/biaogd/terust/releases/download/v0.2.5/Terust-0.2.5-macOS-arm64-adhoc.dmg) | Ad hoc signature, no Apple notarization |
-| Windows · x64 | [Setup EXE](https://github.com/biaogd/terust/releases/download/v0.2.5/Terust-0.2.5-Windows-x64-Setup.exe) | Unsigned |
-| Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.2.5/Terust-0.2.5-Linux-amd64.deb) | Unsigned |
-| Linux · x86_64, glibc 2.39+ | [tar.gz](https://github.com/biaogd/terust/releases/download/v0.2.5/Terust-0.2.5-Linux-amd64.tar.gz) | Unsigned, [manual installation](docs/release.md#linux-x86_64-archive) |
+| macOS · Apple Silicon | [DMG](https://github.com/biaogd/terust/releases/download/v0.2.6/Terust-0.2.6-macOS-arm64-adhoc.dmg) | Ad hoc signature, no Apple notarization |
+| Windows · x64 | [Setup EXE](https://github.com/biaogd/terust/releases/download/v0.2.6/Terust-0.2.6-Windows-x64-Setup.exe) | Unsigned |
+| Ubuntu 24.04 · amd64 | [DEB](https://github.com/biaogd/terust/releases/download/v0.2.6/Terust-0.2.6-Linux-amd64.deb) | Unsigned |
+| Linux · x86_64, glibc 2.39+ | [tar.gz](https://github.com/biaogd/terust/releases/download/v0.2.6/Terust-0.2.6-Linux-amd64.tar.gz) | Unsigned, [manual installation](docs/release.md#linux-x86_64-archive) |
 
-**Quit Terust and all MCP clients and back up your vault before upgrading.** v0.2.5 migrates older vaults to v32 on first open. v0.2.2 through v0.2.4 already use v32. Builds before v0.2.3 cannot read the newer MCP access levels. To return to v0.2.2-beta.2 or earlier, restore your [pre-upgrade backup](docs/guide.md#installation-and-upgrades).
+**Quit Terust and all MCP clients and back up your vault before upgrading.** v0.2.6 migrates older vaults to v32 on first open. v0.2.2 through v0.2.5 already use v32. Builds before v0.2.3 cannot read the newer MCP access levels. To return to v0.2.2-beta.2 or earlier, restore your [pre-upgrade backup](docs/guide.md#installation-and-upgrades).
 
-On v0.1.2 through v0.2.4, open [Settings → Version](docs/guide.md#in-app-updates) to update. On v0.1.1 or earlier, install v0.2.5 manually.
+On v0.1.2 through v0.2.5, open [Settings → Version](docs/guide.md#in-app-updates) to update. On v0.1.1 or earlier, install v0.2.6 manually.
 
 Open **Vaults → Hosts → New host** to add your first server. For a local terminal, press `⌘L` on macOS or `Ctrl+Shift+L` on Windows and Linux. See the [desktop guide](docs/guide.md) for host verification, file transfers and keyboard shortcuts.
 

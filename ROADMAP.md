@@ -4,6 +4,10 @@
 
 ## 公开源码验收
 
+- **v0.2.6 · MCP 混合巡检与 Jev 复核**。macOS Termius 10.4.1 未见对应 MCP 入口。Terust 可在一次调用中按顺序执行系统检查和授权目录内的文件查询。[组合测试](crates/automation/src/readonly/tests/combinations.rs)、[模拟接口测试](crates/automation/src/jev/tests.rs)和[回环 SSH 测试](apps/desktop/tests/mcp.rs)覆盖条件执行、授权边界和脱敏模板。沿用 Vault v32。
+
+- **v0.2.6 · 连接日志滚动**。参照 macOS Termius 10.4.1 的认证失败页和离线重试页。Terust 对超长日志增加横向和纵向滚动，原版横向滚动待对照。[桌面回归](apps/desktop/src/terminal/tests.rs)覆盖窄窗口下的行尾、末行、完整复制和重试按钮。
+
 - **v0.2.5 · SSH 连接诊断**。连接失败时显示失败阶段和错误详情。[会话测试](apps/desktop/src/terminal/tests.rs)覆盖重试、日志和凭据保护。
 
 - **v0.2.5 · MCP 命令审批**。macOS Termius 10.4.1 未见对应 MCP 入口。Terust 在本机分析整批命令，展示审批原因和风险位置。可选的 [Jev 只读复核](docs/mcp.md#jev-只读复核)默认关闭。[规则测试](crates/automation/src/readonly/tests.rs)和[模拟接口测试](crates/automation/src/jev/tests.rs)覆盖授权范围、脱敏、置信度阈值、超时和缓存失效。沿用 Vault v32。

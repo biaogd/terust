@@ -18,7 +18,7 @@ Choose an installer from [GitHub Releases](https://github.com/biaogd/terust/rele
 
 **Before upgrading**, quit Terust and its MCP clients. Back up the entire vault directory, including `vault.sqlite3`. Retain access to macOS Keychain, your Windows account (DPAPI) or your Linux Secret Service keyring. The database alone cannot restore saved credentials.
 
-Terust v0.2.5 migrates the vault to v32 on first open, including when started through MCP or the CLI. Terust v0.2.2-beta.2 and earlier cannot open a v32 database. Versions before v0.2.3 cannot read the newer MCP access levels. Keep the backup for rollback and upgrade all paired clients before using newer record types. Only one Desktop process can open the same vault at a time. A different `TERUST_DATA_DIR` selects another directory. It does not isolate your shell or agent configuration.
+Terust v0.2.6 migrates the vault to v32 on first open, including when started through MCP or the CLI. Terust v0.2.2-beta.2 and earlier cannot open a v32 database. Versions before v0.2.3 cannot read the newer MCP access levels. Keep the backup for rollback and upgrade all paired clients before using newer record types. Only one Desktop process can open the same vault at a time. A different `TERUST_DATA_DIR` selects another directory. It does not isolate your shell or agent configuration.
 
 ### In-app updates
 

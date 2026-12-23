@@ -1,5 +1,13 @@
 [Terust](README.md) · [简体中文](#中文版)
 
+# Terust 0.2.6 · MCP inspections and scrollable connection logs · 2026-12-23
+
+**Back up your vault before upgrading.** Finish transfers and quit Terust and all MCP clients. Terust 0.2.6 keeps the v32 vault format used by 0.2.5. Restart your MCP clients after installation.
+
+- **MCP inspections** can combine system checks and file queries in one `exec` call. With SFTP enabled, an agent can check disk space and read a log in an authorized directory in sequence. Terust checks the batch before it starts and applies one timeout across all steps.
+- **Optional Jev review** covers more diagnostics, including resource samples, port lookups and log filters. Redacted templates retain useful options, numeric limits and pipeline structure. Under Ask Before Changes, automatic approval still requires a read-only decision with confidence above 90%. Read Only continues to use local rules alone.
+- **Connection logs** now scroll horizontally and vertically in Show logs and Connection failed. You can read the end of long lines and copy the entire log.
+
 # Terust 0.2.5 · SSH diagnostics and MCP command review · 2026-12-23
 
 **Back up your vault before upgrading.** Finish transfers and quit Terust and all MCP clients. Terust 0.2.5 keeps the v32 vault format used by 0.2.4. Restart your MCP clients after installation.
@@ -128,6 +136,14 @@ The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includ
 - Back up your vault before upgrading to schema v26. Keep databases, invitations, recovery codes and MCP tokens out of source control.
 
 ## 中文版
+
+**Terust 0.2.6 MCP 混合巡检与连接日志滚动 · 2026-12-23**
+
+**升级前请完成传输，退出 Terust 和所有 MCP 客户端，并备份整个 Vault。** 0.2.6 沿用 0.2.5 的 Vault v32 格式。安装后请重启 MCP 客户端。
+
+- **MCP 混合巡检**支持在一次 `exec` 调用中依次执行系统检查和文件查询。例如，启用 SFTP 后，Agent 可以先检查磁盘空间，再读取授权目录中的日志。Terust 在开始前检查整批命令，所有步骤共用一个超时时限。
+- **可选的 Jev 只读复核**覆盖更多资源采样、端口查询和日志过滤命令。脱敏模板会保留相关选项、数值限制和管道结构。在 Ask Before Changes 下，Jev 仍需判定为只读且置信度高于 90% 才能自动放行。Read Only 仍只使用本地规则。
+- **连接日志**在 Show logs 和 Connection failed 中支持横向和纵向滚动，长行可以滚到行尾，Copy logs 仍会复制完整日志。
 
 **Terust 0.2.5 SSH 连接诊断与 MCP 命令审批 · 2026-12-23**
 
