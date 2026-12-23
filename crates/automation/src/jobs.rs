@@ -58,7 +58,7 @@ impl Operation {
                 if matches!(p.access, Access::ReadOnly | Access::AskBeforeChanges) {
                     return match readonly::plan(command, p) {
                         Ok(readonly::Plan::Shell(script)) => Ok(Self::Query(script)),
-                        Ok(readonly::Plan::Files(batch)) => Ok(Self::Inspect(batch)),
+                        Ok(readonly::Plan::Batch(batch)) => Ok(Self::Inspect(batch)),
                         Err(_) if p.access == Access::ReadOnly => bail!("read_only"),
                         Err(refusal) => Ok(Self::Command(command.into(), refusal.into_risks())),
                     };
@@ -406,7 +406,7 @@ impl Job {
     }
     async fn execute(
         self: &Arc<Self>,
-        owner: &Session,
+        owner: &Arc<Session>,
         operation: Operation,
         args: &Value,
     ) -> Result<Value> {
@@ -421,7 +421,7 @@ impl Job {
                     owner.verify(&self.grant)?;
                     operation = match plan {
                         readonly::Plan::Shell(script) => Operation::Query(script),
-                        readonly::Plan::Files(batch) => Operation::Inspect(batch),
+                        readonly::Plan::Batch(batch) => Operation::Inspect(batch),
                     };
                     reviewed = Some(settings);
                 }
@@ -471,13 +471,21 @@ impl Job {
         let work =
             async {
                 let conn = owner.connect(&self.grant).await?;
-                owner.verify(&self.grant)?;
-                if let Some(settings) = reviewed {
-                    ensure!(
-                        owner.vault.jev_settings()? == Some(settings),
-                        "access_revoked"
-                    );
-                }
+                let verify = {
+                    let owner = owner.clone();
+                    let job = self.clone();
+                    move || {
+                        owner.verify(&job.grant)?;
+                        if let Some(settings) = &reviewed {
+                            ensure!(
+                                owner.vault.jev_settings()?.as_ref() == Some(settings),
+                                "access_revoked"
+                            );
+                        }
+                        Ok(())
+                    }
+                };
+                verify()?;
                 self.state.lock().unwrap().status = "running";
                 if let Operation::Snippet(id, code) = &operation {
                     ensure!(
@@ -493,11 +501,9 @@ impl Job {
                             self.state.lock().unwrap().logged_command =
                                 Some(zeroize::Zeroizing::new(string(args, "command")?.to_owned()));
                         }
+                        let job = self.clone();
                         let code = batch
-                            .run(conn, &self.grant.policy.root, |event| {
-                                owner.verify(&self.grant)?;
-                                self.exec_event(event)
-                            })
+                            .run(conn, verify, move |event| job.exec_event(event))
                             .await?;
                         Ok(json!({"exit_code": code}))
                     }
@@ -600,6 +606,7 @@ impl Job {
                     | "invalid_timeout"
                     | "snippet_changed"
                     | "file_too_large"
+                    | "binary_file"
                     | "directory_too_large"
                     | "local_file_unavailable"
                     | "source_changed"

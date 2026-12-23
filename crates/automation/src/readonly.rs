@@ -10,7 +10,7 @@ pub(super) use shell::{Plan, candidate, plan};
 fn compile(input: &str) -> Result<String, Review> {
     match plan(input, &Default::default()).map_err(|e| e.severity)? {
         Plan::Shell(script) => Ok(script),
-        Plan::Files(_) => Err(Review::Unknown),
+        Plan::Batch(_) => Err(Review::Unknown),
     }
 }
 
@@ -26,11 +26,15 @@ pub(super) enum Review {
     Write,
 }
 
-fn command(cmd: &str, args: &[&str], piped: bool) -> Result<String, Review> {
-    let cmd = ["/usr/bin/", "/bin/", "/usr/sbin/", "/sbin/"]
+fn system_command(cmd: &str) -> &str {
+    ["/usr/bin/", "/bin/", "/usr/sbin/", "/sbin/"]
         .iter()
         .find_map(|prefix| cmd.strip_prefix(prefix))
-        .unwrap_or(cmd);
+        .unwrap_or(cmd)
+}
+
+fn command(cmd: &str, args: &[&str], piped: bool) -> Result<String, Review> {
+    let cmd = system_command(cmd);
     let permitted = if piped {
         text::filter(cmd, args)
     } else {
@@ -50,9 +54,13 @@ fn render(cmd: &str, args: &[&str]) -> String {
     let mut out = format!("{ENV} {cmd}");
     if matches!(
         cmd,
-        "systemctl" | "journalctl" | "hostnamectl" | "timedatectl"
+        "systemctl" | "journalctl" | "hostnamectl" | "timedatectl" | "systemd-analyze"
     ) {
         out.push_str(" --no-pager");
+    }
+    if cmd == "lsof" {
+        // Keep port lookups numeric, including when the caller omitted -nP.
+        out.push_str(" -nP");
     }
     for arg in args {
         out.push(' ');
@@ -188,7 +196,7 @@ fn query(cmd: &str, args: &[&str]) -> bool {
         "netstat" => flags(args, "46atuxlnpsrei"),
         "ifconfig" => matches!(args, [] | ["-a"]),
         "systemctl" => service(args),
-        "journalctl" => journal(args),
+        "journalctl" => journal(args, false, |_| {}),
         "dmesg" => flags(args, "THkx"),
         "cat" | "sha256sum" | "md5sum" => !args.is_empty() && args.iter().all(|p| system_file(p)),
         "head" | "tail" | "wc" | "grep" | "cut" | "sort" | "uniq" | "sed" | "awk" => {
@@ -413,45 +421,64 @@ fn journal_time(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b" +:-.".contains(&b))
 }
 
-fn journal(mut args: &[&str]) -> bool {
+// Emit only the validated portion of each option. Unit names and free-form
+// times are always replaced, including the --option=value spellings.
+fn journal(mut args: &[&str], extended: bool, mut emit: impl FnMut(&[&str])) -> bool {
     while !args.is_empty() {
-        args = match args {
+        let (safe, rest) = match args {
+            [
+                "--utc" | "--no-hostname" | "--reverse" | "--list-boots" | "--header" | "--quiet"
+                | "-q",
+                rest @ ..,
+            ] if extended => (&args[..1], rest),
+            [
+                "-o" | "--output",
+                "short-full" | "short-unix" | "short-iso-precise" | "short-monotonic",
+                rest @ ..,
+            ] if extended => (&args[..2], rest),
             [
                 "--no-pager" | "-b" | "-k" | "-xe" | "-x" | "-e" | "-r" | "--disk-usage",
                 rest @ ..,
-            ] => rest,
-            ["-u" | "--unit", unit, rest @ ..] if name(unit) => rest,
-            ["-n" | "--lines", n, rest @ ..] if count(n) => rest,
-            ["-S" | "--since" | "-U" | "--until", value, rest @ ..] if journal_time(value) => rest,
+            ] => (&args[..1], rest),
+            ["-u" | "--unit", unit, rest @ ..] if name(unit) => (&["-u", "UNIT"][..], rest),
+            ["-n" | "--lines", n, rest @ ..] if count(n) => (&args[..2], rest),
+            ["-S" | "--since", value, rest @ ..] if journal_time(value) => {
+                (&["--since", "TIME"][..], rest)
+            }
+            ["-U" | "--until", value, rest @ ..] if journal_time(value) => {
+                (&["--until", "TIME"][..], rest)
+            }
             [
                 "-o" | "--output",
                 "short" | "short-iso" | "short-precise" | "cat" | "json",
                 rest @ ..,
-            ] => rest,
-            [opt, rest @ ..]
-                if opt
-                    .strip_prefix("--since=")
-                    .or_else(|| opt.strip_prefix("--until="))
-                    .is_some_and(journal_time) =>
-            {
-                rest
+            ] => (&args[..2], rest),
+            [opt, rest @ ..] if opt.strip_prefix("--since=").is_some_and(journal_time) => {
+                (&["--since", "TIME"][..], rest)
+            }
+            [opt, rest @ ..] if opt.strip_prefix("--until=").is_some_and(journal_time) => {
+                (&["--until", "TIME"][..], rest)
             }
             [
                 "-p",
                 "err" | "warning" | "crit" | "info" | "0" | "1" | "2" | "3" | "4",
                 rest @ ..,
-            ] => rest,
+            ] => (&args[..2], rest),
+            [opt, rest @ ..] if opt.strip_prefix("--unit=").is_some_and(name) => {
+                (&["-u", "UNIT"][..], rest)
+            }
             [opt, rest @ ..]
-                if opt.strip_prefix("--unit=").is_some_and(name)
-                    || opt
-                        .strip_prefix("--lines=")
-                        .or_else(|| opt.strip_prefix("-n"))
-                        .is_some_and(count) =>
+                if opt
+                    .strip_prefix("--lines=")
+                    .or_else(|| opt.strip_prefix("-n"))
+                    .is_some_and(count) =>
             {
-                rest
+                (&args[..1], rest)
             }
             _ => return false,
         };
+        emit(safe);
+        args = rest;
     }
     true
 }

@@ -1,5 +1,5 @@
-//! Virtual cwd and read operations on the granted SFTP filesystem. Paths
-//! never cross over to a shell (its filesystem may differ from SFTP).
+//! Ordered inspections. Only precompiled system queries use SSH exec.
+//! The virtual cwd, application paths and file contents stay on the SFTP side.
 use super::*;
 use crate::readonly::text::Lines;
 use md5::{Digest, Md5};
@@ -19,6 +19,7 @@ pub(crate) enum Gate {
 
 #[derive(Debug)]
 enum Action {
+    Query(String),
     Cd,
     Test(String),
     Echo(String),
@@ -160,7 +161,7 @@ impl Step {
                 self.lines(bytes)?
             }
             Action::List { .. } | Action::Find { .. } => self.walk(conn, root, meta).await?,
-            Action::End => unreachable!(),
+            Action::Query(_) | Action::End => unreachable!(),
         };
         let mut output = (0, data);
         for filter in &self.filters {
@@ -318,17 +319,35 @@ impl Batch {
     }
 
     pub(crate) fn finish(self) -> Option<Self> {
-        (!self.steps.is_empty()).then_some(self)
+        // A failed Shell plan cannot re-enter as a series of smaller execs.
+        let mut bytes = 0;
+        let mut files = false;
+        for step in &self.steps {
+            match &step.action {
+                Action::Query(script) => bytes += script.len(),
+                Action::End => {}
+                _ => files = true,
+            }
+        }
+        (files && bytes <= 65536).then_some(self)
+    }
+
+    fn control(&mut self, gate: Gate, action: Action) {
+        self.steps.push(Step {
+            gate,
+            path: String::new(),
+            operand: String::new(),
+            action,
+            filters: vec![],
+        });
     }
 
     pub(crate) fn end_branch(&mut self) {
-        self.steps.push(Step {
-            gate: Gate::Always,
-            path: String::new(),
-            operand: String::new(),
-            action: Action::End,
-            filters: vec![],
-        });
+        self.control(Gate::Always, Action::End);
+    }
+
+    pub(crate) fn query(&mut self, gate: Gate, script: String) {
+        self.control(gate, Action::Query(script));
     }
 
     pub(crate) fn push(&mut self, gate: Gate, cmd: &str, args: &[&str]) -> Option<()> {
@@ -337,7 +356,15 @@ impl Batch {
                 self.errexit = true;
                 return Some(());
             }
-            ("cd", [dir]) if self.steps.is_empty() && gate == Gate::Always => (*dir, Action::Cd),
+            ("cd", [dir])
+                if gate == Gate::Always
+                    && self
+                        .steps
+                        .iter()
+                        .all(|s| matches!(s.action, Action::Query(_))) =>
+            {
+                (*dir, Action::Cd)
+            }
             ("pwd", []) => (".", Action::Echo(self.cwd.clone())),
             ("echo", args)
                 if !args.first().is_some_and(|s| s.starts_with('-'))
@@ -399,7 +426,9 @@ impl Batch {
             }
             _ => return None,
         };
-        if gate == Gate::Check && !matches!(action, Action::Test(_)) {
+        if gate == Gate::Check
+            && !matches!(action, Action::Test(_) | Action::Read(_) | Action::Tail(_))
+        {
             return None;
         }
         if operand.is_empty() || operand.starts_with('-') {
@@ -429,6 +458,16 @@ impl Batch {
         Some(())
     }
 
+    // Use the validated read limit, never the original file operand.
+    pub(crate) fn source_template(&self) -> Option<String> {
+        match &self.steps.last()?.action {
+            Action::Read(None) => Some("cat FILE".into()),
+            Action::Read(Some(Lines::Range(1, n))) => Some(format!("head -n {n} FILE")),
+            Action::Tail(n) => Some(format!("tail -n {n} FILE")),
+            _ => None,
+        }
+    }
+
     pub(crate) fn filter(&mut self, cmd: &str, args: &[&str], file: bool) -> Option<String> {
         let step = self.steps.last_mut()?;
         if !matches!(step.action, Action::Read(_) | Action::Tail(_)) {
@@ -442,8 +481,8 @@ impl Batch {
     pub(crate) async fn run(
         self,
         conn: SshConnection,
-        root: &str,
-        mut notify: impl FnMut(ExecEvent<'_>) -> Result<()>,
+        verify: impl Fn() -> Result<()> + Clone + Send + 'static,
+        notify: impl Fn(ExecEvent<'_>) -> Result<()> + Clone + Send + 'static,
     ) -> Result<u32> {
         let sftp = conn.open_sftp().await.context("sftp_unavailable")?;
         let mut status = 0;
@@ -463,20 +502,38 @@ impl Batch {
                 branch = None;
                 continue;
             }
-            notify(ExecEvent::Dispatching)?;
-            let (code, data) = step.read(&conn, sftp.filesystem(), root).await?;
-            notify(ExecEvent::Output {
-                stderr: false,
-                data: &data,
-            })?;
-            status = code;
+            status = if let Action::Query(script) = &step.action {
+                let report = notify.clone();
+                let check = verify.clone();
+                conn.exec_with_events(script.clone(), move |event| match event {
+                    // An intermediate exit must not make the whole job appear
+                    // completed if a later read fails or the batch is cancelled.
+                    ExecEvent::ExitStatus(_) | ExecEvent::Rejected => Ok(()),
+                    ExecEvent::Dispatching => {
+                        check()?;
+                        report(event)
+                    }
+                    ExecEvent::Output { .. } => report(event),
+                })
+                .await?
+            } else {
+                verify()?;
+                notify(ExecEvent::Dispatching)?;
+                let (code, data) = step.read(&conn, sftp.filesystem(), &self.root).await?;
+                verify()?;
+                notify(ExecEvent::Output {
+                    stderr: false,
+                    data: &data,
+                })?;
+                code
+            };
             if step.gate == Gate::Check {
-                branch = Some(code == 0);
+                branch = Some(status == 0);
                 ran = false;
             } else {
                 ran = true;
                 if self.errexit
-                    && code != 0
+                    && status != 0
                     && !self
                         .steps
                         .get(index + 1)
@@ -486,6 +543,7 @@ impl Batch {
                 }
             }
         }
+        verify()?;
         notify(ExecEvent::ExitStatus(status))?;
         Ok(status)
     }

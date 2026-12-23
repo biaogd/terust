@@ -16,13 +16,14 @@ fn argv(prefix: &str, args: &[&str]) -> String {
     out
 }
 
-fn logs(args: &[&str]) -> bool {
-    match args {
-        ["--tail", n, target] | [target, "--tail", n] if count(n) => name(target),
-        [opt, target] if opt.strip_prefix("--tail=").is_some_and(count) => name(target),
-        [target, opt] if opt.strip_prefix("--tail=").is_some_and(count) => name(target),
-        _ => false,
-    }
+fn log_tail(args: &[&str]) -> Option<u32> {
+    let n = match args {
+        ["--tail", n, target] | [target, "--tail", n] if name(target) => *n,
+        [opt, target] if name(target) => opt.strip_prefix("--tail=")?,
+        [target, opt] if name(target) => opt.strip_prefix("--tail=")?,
+        _ => return None,
+    };
+    n.parse().ok().filter(|_| count(n))
 }
 
 pub(super) fn compile(p: &Policy, cmd: &str, args: &[&str]) -> Result<String, Review> {
@@ -58,7 +59,7 @@ pub(super) fn compile(p: &Policy, cmd: &str, args: &[&str]) -> Result<String, Re
                     }) => {}
                 ["version" | "info"] | ["stats", "--no-stream"] => {}
                 ["stats", "--no-stream", target] if name(target) => {}
-                ["logs", opts @ ..] if q.docker_logs && logs(opts) => {}
+                ["logs", opts @ ..] if q.docker_logs && log_tail(opts).is_some() => {}
                 [
                     "inspect",
                     "--format",
@@ -95,7 +96,7 @@ pub(super) fn compile(p: &Policy, cmd: &str, args: &[&str]) -> Result<String, Re
                     rest @ ..,
                 ] if matches!(rest, [] | ["-o", "wide"])
                     || matches!(rest, [target] if name(target)) => {}
-                ["logs", opts @ ..] if k.logs && logs(opts) => {}
+                ["logs", opts @ ..] if k.logs && log_tail(opts).is_some() => {}
                 _ => return Err(Unknown),
             }
             let pinned = argv(
@@ -109,6 +110,56 @@ pub(super) fn compile(p: &Policy, cmd: &str, args: &[&str]) -> Result<String, Re
         ("git", _) if q.git && p.files != terust_vault::mcp::Files::Disabled => git(&p.root, args),
         _ => Err(Unknown),
     }
+}
+
+// Normalize additional read-only forms, then apply the same tool/log grants,
+// target pinning and argument validation as for a built-in query.
+pub(super) fn review(
+    policy: &Policy,
+    cmd: &str,
+    args: &[&str],
+) -> Result<(String, String), Review> {
+    let (args, template) = match (cmd, args) {
+        ("docker", ["container", "ls", opts @ ..]) => (
+            [&["ps"], opts].concat(),
+            format!("docker {}", args.join(" ")),
+        ),
+        ("docker", ["image", "ls", opts @ ..]) => (
+            [&["images"], opts].concat(),
+            format!("docker {}", args.join(" ")),
+        ),
+        ("docker", ["container", "logs", opts @ ..]) => (
+            [&["logs"], opts].concat(),
+            format!(
+                "docker container logs --tail {} CONTAINER",
+                log_tail(opts).ok_or(Unknown)?
+            ),
+        ),
+        ("git", ["log", opt] | ["log", "--oneline", opt] | ["log", opt, "--oneline"]) => {
+            let n = opt
+                .strip_prefix("--max-count=")
+                .or_else(|| opt.strip_prefix("-n"))
+                .or_else(|| opt.strip_prefix('-'))
+                .filter(|s| count(s))
+                .ok_or(Unknown)?;
+            if args.len() == 3 {
+                (
+                    vec!["log", "--oneline", "-n", n],
+                    format!("git log --oneline -n {n}"),
+                )
+            } else {
+                (vec!["log", "-n", n], format!("git log -n {n}"))
+            }
+        }
+        ("kubectl", ["get", resource, "--output=wide"] | ["get", resource, "--output", "wide"]) => {
+            (
+                vec!["get", *resource, "-o", "wide"],
+                format!("kubectl get {resource} -o wide"),
+            )
+        }
+        _ => return Err(Unknown),
+    };
+    Ok((compile(policy, cmd, &args)?, template))
 }
 
 fn git(root: &str, args: &[&str]) -> Result<String, Review> {

@@ -106,6 +106,57 @@ async fn check(owner: &Session, grant: &Grant, command: &str) -> Option<readonly
 }
 
 #[tokio::test]
+async fn mixed_query_sends_one_redacted_request_and_keeps_the_batch() -> Result<()> {
+    let (url, request) = mock(200, reply("read_only", json!(0.96))).await;
+    let (owner, grant) = file_fixture(url)?;
+    let query = "uptime; vmstat 1 3; grep -ic customer /srv/private/app.log; lsof -i :8443";
+    for extra in [
+        "sudo id",
+        "rm file",
+        "cat ../secret",
+        "docker ps",
+        "unknown",
+    ] {
+        assert!(
+            check(&owner, &grant, &format!("{query}; {extra}"))
+                .await
+                .is_none()
+        );
+    }
+    assert!(matches!(
+        check(&owner, &grant, query).await,
+        Some(readonly::Plan::Batch(_))
+    ));
+    let body = request.await?;
+    assert_eq!(
+        body["state"],
+        json!({
+            "command": "vmstat 1 3\ngrep -Fic PATTERN FILE\nlsof -nP -i:PORT"
+        })
+    );
+    for secret in ["/srv", "private", "customer", "app.log", "8443", "uptime"] {
+        assert!(!body.to_string().contains(secret));
+    }
+    assert!(matches!(
+        check(&owner, &grant, query).await,
+        Some(readonly::Plan::Batch(_))
+    ));
+    assert!(owner.slots.lock().unwrap().is_empty());
+    Ok(())
+}
+
+fn file_fixture(url: String) -> Result<(Arc<Session>, Grant)> {
+    let (owner, mut grant) = fixture(url)?;
+    grant.policy.files = Files::Read;
+    grant.policy.root = "/srv/private".into();
+    owner
+        .vault
+        .grant_mcp(owner.client.id, &owner.vault.mcp_targets()?, &grant.policy)?;
+    let grant = owner.grants()?.remove(0);
+    Ok((owner, grant))
+}
+
+#[tokio::test]
 async fn sanitized_request_and_positive_cache_are_scoped_to_exact_command_and_settings()
 -> Result<()> {
     let (url, request) = mock(200, reply("read_only", json!(0.95))).await;
@@ -120,7 +171,7 @@ async fn sanitized_request_and_positive_cache_are_scoped_to_exact_command_and_se
     assert_eq!(body["questions"]["decision"]["type"], "choice");
     assert_eq!(
         body["state"],
-        json!({"command":"ps -C PROCESS -o FIELDS\nhead --lines COUNT"})
+        json!({"command":"ps -C PROCESS -o pid,comm | head --lines 3"})
     );
     for secret in ["private", "confidential", "fixture.invalid", "test-token"] {
         assert!(!body.to_string().contains(secret));
@@ -211,35 +262,41 @@ async fn uncertain_results_retain_one_original_prompt_and_no_ssh_dispatch() -> R
         ),
         (302, reply("read_only", json!(1)), Unavailable),
         (401, reply("read_only", json!(1)), JevIssue::KeyRejected),
+        (403, reply("read_only", json!(1)), JevIssue::KeyRejected),
+        (429, reply("read_only", json!(1)), Unavailable),
         (503, reply("read_only", json!(1)), Unavailable),
     ] {
-        let (url, request) = mock(status, body).await;
-        let (owner, grant) = fixture(url)?;
-        let command = "uname; getconf LONG_BIT && id";
-        let task = owner
-            .call(
-                "exec",
-                json!({"host_id":grant.host.id.0, "command":command,"background":true}),
-                CancellationToken::new(),
-            )
+        for (command, risks) in [
+            ("uname; getconf LONG_BIT && id", 1),
+            ("uptime; grep -c ERR app.log && nginx -v 2>&1", 2),
+        ] {
+            let (url, request) = mock(status, body.clone()).await;
+            let (owner, grant) = file_fixture(url)?;
+            let task = owner
+                .call(
+                    "exec",
+                    json!({"host_id":grant.host.id.0, "command":command,"background":true}),
+                    CancellationToken::new(),
+                )
+                .await?;
+            let id = task["task_id"].as_u64().unwrap();
+            let job = owner.jobs.lock().unwrap()[&id].clone();
+            tokio::time::timeout(Duration::from_secs(3), async {
+                while job.activity(None).approval.is_none() {
+                    tokio::task::yield_now().await;
+                }
+            })
             .await?;
-        let id = task["task_id"].as_u64().unwrap();
-        let job = owner.jobs.lock().unwrap()[&id].clone();
-        tokio::time::timeout(Duration::from_secs(3), async {
-            while job.activity(None).approval.is_none() {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await?;
-        request.await?;
-        let activity = job.activity(None);
-        assert!(activity.approval.unwrap().ends_with(command));
-        let detail = activity.approval_detail.unwrap();
-        assert_eq!(detail.risks.len(), 1);
-        assert_eq!(detail.jev, Some(issue));
-        assert!(owner.jev.entries.lock().await.is_empty());
-        assert!(owner.slots.lock().unwrap().is_empty());
-        owner.control(Action::Deny(id));
+            tokio::time::timeout(Duration::from_secs(3), request).await??;
+            let activity = job.activity(None);
+            assert!(activity.approval.unwrap().ends_with(command));
+            let detail = activity.approval_detail.unwrap();
+            assert_eq!(detail.risks.len(), risks);
+            assert_eq!(detail.jev, Some(issue));
+            assert!(owner.jev.entries.lock().await.is_empty());
+            assert!(owner.slots.lock().unwrap().is_empty());
+            owner.control(Action::Deny(id));
+        }
     }
     Ok(())
 }

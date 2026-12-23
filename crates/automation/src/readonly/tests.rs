@@ -1,6 +1,314 @@
 use super::*;
 use terust_vault::mcp::{Access, ClusterReads, Files, Policy};
 
+mod combinations;
+
+fn review(input: &str, policy: &Policy) -> Option<(Plan, Vec<String>)> {
+    let refusal = plan(input, policy).expect_err(input);
+    candidate(input, policy, &refusal.into_risks())
+}
+
+#[test]
+fn mixed_inspections_are_checked_as_one_unit() {
+    let mut p = Policy {
+        access: Access::ReadOnly,
+        files: Files::Read,
+        root: "/srv/app".into(),
+        ..Default::default()
+    };
+    for input in [
+        "uname -a; ls -lah /srv/app; free -h",
+        "uname -a; cd /srv/app && ls -la; uptime",
+        "set -e; cd /srv/app; pwd; uptime; cat app.log; id",
+        "log=app.log; ps aux | head -10; tail -n 20 \"$log\"; ss -tln",
+        "if systemctl is-active nginx; then cat app.log; else date; fi",
+        "if test -f app.log; then uname -m; else df -h; fi",
+        "test -e app.log && uptime && cat app.log || echo missing",
+        "id 2>/dev/null; stat -c '%s' app.log; uptime",
+        "test -f app.log && ps -ef 2>/dev/null | head -1 || cat app.log",
+        "cat app.log && id | head -1 2>&1",
+    ] {
+        assert!(matches!(plan(input, &p), Ok(Plan::Batch(_))), "{input}");
+    }
+    let combined =
+        "uptime; grep -ic private app.log | tail --lines 4; lsof -nP -iTCP:8123 -sTCP:LISTEN";
+    assert!(review(combined, &p).is_none());
+    p.access = Access::AskBeforeChanges;
+    for separator in ["\n", " && ", " || "] {
+        let input = format!("tail -20 app.log | sort | uniq -c{separator}nginx -v 2>&1");
+        let Some((Plan::Batch(_), templates)) = review(&input, &p) else {
+            panic!("{input}");
+        };
+        assert_eq!(templates, ["tail -n 20 FILE | sort | uniq -c", "nginx -v"]);
+    }
+    assert!(
+        review(
+            "if grep -q ERROR app.log; then uptime; else free -h; fi",
+            &p
+        )
+        .is_some()
+    );
+    assert!(
+        review(
+            "if [ -f /srv/app/app.log ]; then wc -l app.log; else uptime; fi",
+            &p
+        )
+        .is_some()
+    );
+    let Some((Plan::Batch(_), checks)) = review(combined, &p) else {
+        panic!()
+    };
+    assert_eq!(
+        checks,
+        [
+            "grep -Fic PATTERN FILE | tail -n 4",
+            "lsof -nP -iTCP:PORT -sTCP:LISTEN"
+        ]
+    );
+    for input in [
+        "getconf LONG_BIT; cat app.log; sudo id",
+        "cat app.log; if false; then systemctl stop ssh; fi",
+        "cd /srv/app; uname; tail -f app.log",
+        "cd /srv/app; uptime; pwd | head -1",
+        "cd /srv/app; ls -lt; uptime",
+        "cd /srv/app; uname; ls | head -n 1",
+        "id; cat ../private",
+        "nginx -v; cat /srv/app2/private",
+        "nginx -v; cat app.log | grep x /etc/shadow",
+        "ps aux; cat app.log | sh",
+        "cat app.log | grep -c ERROR; echo ok > result",
+        "test -f app.log && ps -ef 2>out | head -1",
+        "tail -20 app.log | sort | uniq -c\nrm app.log",
+        "tail -20 app.log | sort | uniq -c || echo x >>app.log",
+        "cat app.log && ps aux | head -1 | sort | uniq | head | wc -l",
+        "cat app.log && ps aux |& head -1",
+        "cat app.log && uptime 2>&1 | sh",
+        "vmstat 1 3; cat app.log; docker ps",
+        "uptime; cat app.log; git log -1 --oneline",
+        "cat app.log; curl -fsS http://localhost/health",
+        "ls -lah /srv/app; lsof -i :22; bash -c id",
+        "cat app.log; if false; then rm file; fi",
+        "getconf LONG_BIT; test -f app.log; printf '%s' $(whoami)",
+        "uptime; cat app.log; ls /var/private",
+    ] {
+        assert!(review(input, &p).is_none(), "{input}");
+    }
+    assert!(review(&"getconf LONG_BIT; cat app.log;".repeat(17), &p).is_none());
+    assert!(review(&"uptime; cat app.log;".repeat(33), &p).is_none());
+    p.files = Files::Disabled;
+    assert!(review(combined, &p).is_none());
+    assert!(review("uname -a; ls -lah /srv/app", &p).is_none());
+}
+
+#[test]
+fn jev_keeps_validated_options_but_redacts_even_numeric_identifiers() {
+    let mut p = Policy {
+        access: Access::AskBeforeChanges,
+        files: Files::Read,
+        root: "/srv/app".into(),
+        ..Default::default()
+    };
+    p.queries.git = true;
+    p.queries.docker = true;
+    p.queries.docker_logs = true;
+    p.queries.kubernetes = Some(ClusterReads {
+        context: "private".into(),
+        namespace: "private".into(),
+        logs: false,
+    });
+    for (input, expected) in [
+        (
+            "uptime; vmstat 1 3; ps aux --sort=-etime | head --lines=5",
+            "vmstat 1 3\nps aux --sort=-etime | head --lines=5",
+        ),
+        (
+            "mpstat -P ALL 2 4; iostat -xz 1 3",
+            "mpstat -P ALL 2 4\niostat -xz 1 3",
+        ),
+        (
+            "ps -p 8123 -o pid,comm --sort=-etime | sort -k2,2nr",
+            "ps -p PID -o pid,comm --sort=-etime | sort -k2,2nr",
+        ),
+        (
+            "ps -C 8123 -o pid,comm | grep --ignore-case 8123 | tail --lines 30",
+            "ps -C PROCESS -o pid,comm | grep --ignore-case PATTERN | tail --lines 30",
+        ),
+        (
+            "ss -tnp dport = :8123; lsof -t -i UDP:8123",
+            "ss -tnp dport = :PORT\nlsof -nPt -iUDP:PORT",
+        ),
+        (
+            "journalctl --unit=private --utc --since=8123 -U 'private' --lines=10",
+            "journalctl -u UNIT --utc --since TIME --until TIME --lines=10",
+        ),
+        (
+            "journalctl -u 8123 -n 200 --utc -o short-iso-precise | grep --quiet private",
+            "journalctl -u UNIT -n 200 --utc -o short-iso-precise | grep --quiet PATTERN",
+        ),
+        (
+            "systemctl --plain list-dependencies 8123 --no-pager",
+            "systemctl --plain list-dependencies UNIT --no-pager",
+        ),
+        (
+            "date -u '+private 8123'; date '+%F %T'",
+            "date -u +FORMAT\ndate '+%F %T'",
+        ),
+        ("lsblk -o NAME,SIZE,TYPE", "lsblk -o NAME,SIZE,TYPE"),
+        (
+            "head -n 50 /srv/app/8123 | grep -ic 8123",
+            "head -n 50 FILE | grep -Fic PATTERN",
+        ),
+        (
+            "git log -5 --oneline; kubectl get pods --output wide",
+            "git log --oneline -n 5\nkubectl get pods -o wide",
+        ),
+        (
+            "docker container logs --tail=25 8123",
+            "docker container logs --tail 25 CONTAINER",
+        ),
+        (
+            "docker container logs 8123 --tail 25",
+            "docker container logs --tail 25 CONTAINER",
+        ),
+        (
+            "docker container ls -a; docker image ls --digests",
+            "docker container ls -a\ndocker image ls --digests",
+        ),
+    ] {
+        let (_, templates) = review(input, &p).unwrap_or_else(|| panic!("{input}"));
+        assert_eq!(templates.join("\n"), expected, "{input}");
+    }
+}
+
+#[test]
+fn jev_pipeline_formatting_preserves_review_limits_and_step_boundaries() {
+    let p = Policy {
+        access: Access::AskBeforeChanges,
+        ..Default::default()
+    };
+    let pipeline = "ps -C private -o pid,comm | head --lines 5;";
+    let (_, checks) = review(&pipeline.repeat(8), &p).unwrap();
+    assert_eq!(checks.len(), 8);
+    assert!(review(&format!("{} getconf LONG_BIT", pipeline.repeat(8)), &p).is_none());
+    let (_, checks) = review(
+        "ps -C private -o pid,comm | head -5 | grep --quiet private; getconf LONG_BIT && vmstat 1 3",
+        &p,
+    ).unwrap();
+    assert_eq!(
+        checks,
+        [
+            "ps -C PROCESS -o pid,comm",
+            "grep --quiet PATTERN",
+            "getconf LONG_BIT",
+            "vmstat 1 3"
+        ]
+    );
+}
+
+#[test]
+fn expanded_diagnostics_accept_only_bounded_queries_and_hide_operands() {
+    let p = Policy {
+        access: Access::AskBeforeChanges,
+        ..Default::default()
+    };
+    for input in [
+        "vmstat 1 5; iostat -xz 1 3; mpstat -P ALL 2 4",
+        "lsof -i :8123; lsof -nP -iTCP:8123 -sTCP:LISTEN",
+        "nginx -v 2>&1; /usr/bin/openssl version",
+        "systemctl list-dependencies private.service --no-pager",
+        "journalctl -u private --utc -o short-iso-precise -n 50 | grep -qi private",
+        "ps aux --sort=-etime | head --lines=5",
+        "ps -eo pid,comm --sort=-etime,pid | sort -k2,2nr",
+        "grep --ignore-case private /etc/hosts | head -c 50",
+        "df -h --total; free --human; ip -j addr show",
+    ] {
+        let Some((Plan::Shell(script), checks)) = review(input, &p) else {
+            panic!("{input}")
+        };
+        assert!(script.contains(ENV));
+        assert!(!checks.is_empty());
+        for secret in ["8123", "private", "/etc/hosts"] {
+            assert!(!checks.join(" ").contains(secret));
+        }
+    }
+    for input in [
+        "vmstat 1",
+        "vmstat 0 1",
+        "vmstat 1 0",
+        "iostat 5 999",
+        "mpstat -P ALL -1 2",
+        "lsof -i :65536",
+        "lsof -i :22 -D /tmp/cache",
+        "lsof -i :22 /etc/shadow",
+        "nginx -t",
+        "nginx -s reload",
+        "nginx -v -c /tmp/conf",
+        "journalctl --utc --rotate",
+        "journalctl --utc --file /tmp/log",
+        "systemctl --no-pager restart private",
+        "systemctl list-dependencies --root=/tmp",
+        "ps aux | sort -k2 -o /tmp/sorted",
+        "ps aux | grep -qf private",
+        "ps aux | head --bytes=/tmp/data",
+        "grep --ignore-case private /etc/shadow",
+        "curl -fsS http://localhost/health",
+        "/tmp/nginx -v",
+        "custom --version",
+    ] {
+        assert!(review(input, &p).is_none(), "{input}");
+    }
+}
+
+#[test]
+fn reviewed_tool_aliases_keep_target_and_log_grants() {
+    let mut p = Policy {
+        access: Access::AskBeforeChanges,
+        files: Files::Read,
+        root: "/srv/app".into(),
+        ..Default::default()
+    };
+    let cases = [
+        ("git log -1 --oneline", "git log --oneline -n 1"),
+        ("docker container ls -a", "docker ps -a"),
+        (
+            "docker container logs --tail 5 private",
+            "docker logs --tail 5 private",
+        ),
+        ("kubectl get pods --output=wide", "kubectl get pods -o wide"),
+    ];
+    for (input, _) in cases {
+        assert!(review(input, &p).is_none());
+    }
+    p.queries.docker = true;
+    assert!(review(cases[2].0, &p).is_none());
+    p.queries.git = true;
+    p.queries.docker_logs = true;
+    p.queries.kubernetes = Some(ClusterReads {
+        context: "test".into(),
+        namespace: "private".into(),
+        logs: false,
+    });
+    for (input, normal) in cases {
+        let Some((Plan::Shell(script), checks)) = review(input, &p) else {
+            panic!("{input}")
+        };
+        let Plan::Shell(expected) = plan(normal, &p).unwrap() else {
+            panic!()
+        };
+        assert_eq!(script, expected);
+        assert!(!checks.join(" ").contains("private"));
+    }
+    for input in [
+        "git log --ext-diff",
+        "git log -0",
+        "docker container ls -H other",
+        "docker container logs --follow private",
+        "kubectl get secrets --output=wide",
+    ] {
+        assert!(review(input, &p).is_none(), "{input}");
+    }
+}
+
 #[test]
 fn jev_candidates_require_a_complete_safe_plan_within_the_grant() {
     let policy = Policy {
@@ -37,7 +345,7 @@ fn jev_candidates_require_a_complete_safe_plan_within_the_grant() {
         "cd /srv/app; head -n 20 private.log | sort | uniq -c",
         "cat /srv/app/private.log | grep -Fi secret | wc -l",
     ] {
-        let Some((Plan::Files(_), checks)) = second_pass(input, &policy) else {
+        let Some((Plan::Batch(_), checks)) = second_pass(input, &policy) else {
             panic!("{input}")
         };
         assert_eq!(checks.len(), 1);
@@ -286,7 +594,7 @@ fn directory_batches_cannot_escape_or_fall_through_to_a_shell() {
     ] {
         assert!(compile(input).is_err(), "{input}");
         assert!(
-            matches!(plan(input, &policy), Ok(Plan::Files(_))),
+            matches!(plan(input, &policy), Ok(Plan::Batch(_))),
             "{input}"
         );
     }
@@ -504,6 +812,22 @@ fn rebuilt_batches_run_with_shell_branch_and_exit_semantics() {
             0,
         ),
         ("false && echo no || echo yes; echo end", "yes\nend\n", 0),
+        (
+            "echo test | sort | uniq\nprintf last 2>/dev/null",
+            "test\nlast",
+            0,
+        ),
+        (
+            "echo test | sort | uniq && false || printf ok",
+            "test\nok",
+            0,
+        ),
+        (
+            "echo 'A\nB' | sort | uniq\nprintf end 2>/dev/null",
+            "A\nB\nend",
+            0,
+        ),
+        ("printf ok |\n grep ok &&\n printf done", "ok\ndone", 0),
         ("set -e; echo first; false; echo skipped", "first\n", 1),
         (
             "if false; then echo no; elif true; then echo yes; else echo no; fi",

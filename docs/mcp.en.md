@@ -71,10 +71,14 @@ SFTP and log access start off. Enable SFTP for an absolute remote folder. Writes
 In **Settings → MCP → AI Command Review**, enter a TypeSafe API key and click **Enable Jev**. This immediately applies to all agents and hosts using standard **Ask Before Changes** on this device. Terust encrypts the key with the device’s Vault key. Click **Disable and forget key** to stop review and remove the saved key.
 
 1. Local rules check the whole batch first. Known checks run immediately. Changes, privilege escalation, arbitrary scripts, disabled tools, paths outside the grant and requests that cannot be safely rebuilt go directly to you for approval.
-2. For [eligible diagnostics](../crates/automation/src/readonly/shell/fallback.rs), Terust sends the remaining unverified steps to TypeSafe’s `jev-latest` in one request. For example, `ps -C nginx -o pid,comm | head --lines 3` becomes `ps -C PROCESS -o FIELDS` and `head --lines COUNT`. Templates omit host details, process names, paths, search strings and output.
+2. For [eligible diagnostics](../crates/automation/src/readonly/shell/fallback.rs), Terust sends the remaining unverified steps to TypeSafe’s `jev-latest` in one request. Templates preserve validated flags, sampling intervals, counts, line limits, output columns and pipes between adjacent steps under review. For example, `ps -C nginx -o pid,comm | head --lines 3` becomes `ps -C PROCESS -o pid,comm | head --lines 3`. Templates omit host details, ports, process names and IDs, service and container names, paths, search strings and output.
 3. Only a [Choice](https://docs.typesafe.ai/primitives/choice) of `read_only` with `confidence > 0.90` clears the locally rebuilt plan. A score of exactly 0.90, a review decision, a 2-second timeout, a rejected key or an invalid response brings up one prompt with the reason and original batch. Nothing runs before approval.
 
-Examples within the granted SFTP directory include `wc -l app.log`, `grep -n ERROR app.log | tail -20` and `head -20 app.log | sort | uniq -c`. Terust applies these limited text filters locally with the same directory and symlink checks and 512 KiB read limit per file. A runtime failure stops the operation without switching to a shell.
+Each request can contain up to 16 diagnostic templates. Adjacent shell pipeline stages count separately even when shown on one line. Examples include the following queries.
+
+- **System checks** include bounded samples such as `vmstat 1 5`, `iostat -xz 1 3` and `mpstat -P ALL 2 3` with intervals of 1–5 seconds and 1–6 samples. Other examples include `lsof -i :443`, `nginx -v` and `journalctl -u nginx --utc -n 50`. Port lookups use numeric addresses and ports.
+- **Granted files** support `wc -l app.log`, `grep -ic ERROR app.log`, `grep -v DEBUG app.log | tail --lines 20` and `head -20 app.log | sort | uniq -c`. Terust applies limited text filters locally. Paths, search strings and file contents stay between your device and the host.
+- **Authorized tools** accept equivalent spellings such as `git log -1 --oneline`, `docker container ls -a` and `kubectl get pods --output=wide`. The existing repository, container log and cluster restrictions still apply. Jev cannot authorize ungranted tools, arbitrary scripts or HTTP requests.
 
 The optional 5-minute cache starts off. It reuses positive decisions in memory only for identical commands in the same session with unchanged grants and settings. Local checks still run every time. Jev leaves **Read Only**, mandatory approval, snippets-only access, **Full Access**, shared scripts, file changes and local upload approvals unchanged.
 
@@ -100,7 +104,20 @@ The [parser](../crates/automation/src/readonly/shell.rs) checks every argument a
 
 #### Directory and optional queries
 
-Shell file operands remain limited to specific system paths. With SFTP enabled, send a separate [file batch](../crates/automation/src/files/inspect.rs) such as `cd /srv/app; pwd; ls -lah; stat app; sha256sum app`. It starts in the granted SFTP directory and permits one initial directory change, file tests, reads, checksums and searches such as `find . -maxdepth 2 -type f -name '*.log'`. Terust uses SFTP with simplified listing and metadata formats. It rejects parent paths and out-of-scope reads and never follows symlinks. Reads are capped at 512 KiB per file, checksums stream, and traversal is limited to eight levels and 500 entries. Runtime failures never fall back to the shell. Mixing shell commands into a file batch may require review.
+With SFTP enabled, one `exec` can combine system checks and [file queries](../crates/automation/src/files/inspect.rs) in order. For example, the local rules can handle this batch when the granted directory is `/srv/app`.
+
+```sh
+set -e
+uname -a
+cd /srv/app
+ls -lah
+if test -f app.log; then tail -n 20 app.log; fi
+df -h
+```
+
+Mixed batches support newlines, semicolons, `&&`, `||`, simple `if/else` and an initial `set -e`. Steps share one task, output limits and timeout. System queries use separate SSH exec channels with file operands limited to specific system paths. Application files go through SFTP. The virtual working directory starts at the granted root and allows one initial `cd`. This directory change applies only to file operations. File contents never feed a remote shell. Listings and metadata use simplified formats. Terust supports file tests, reads, checksums and searches such as `find . -maxdepth 2 -type f -name '*.log'`. It rejects parent paths and out-of-scope reads and never follows symlinks. Reads are capped at 512 KiB per file, checksums stream, and traversal is limited to eight levels and 500 entries. An SFTP error stops the batch without a shell retry.
+
+For example, `uptime; grep -c ERROR app.log; vmstat 1 3` needs one Jev review covering two templates. With Jev off or no positive decision, standard **Ask Before Changes** asks for approval of the entire batch before the first step. **Read Only** only accepts batches fully covered by local rules.
 
 Enable [optional queries](../crates/automation/src/readonly/tools.rs) per client and host in **Settings → MCP → Host access → Advanced options**. They default to off for new and existing grants. Agents can check `queries` in `get_host`.
 

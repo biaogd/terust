@@ -16,6 +16,25 @@ fn local_file_filters_preserve_counts_no_match_and_pipeline_status() -> Result<(
         (0, b"3 app.log\n".to_vec())
     );
     assert_eq!(apply("grep", &["absent"], true, input)?, (1, vec![]));
+    assert_eq!(
+        apply("grep", &["-ic", "error"], true, input)?,
+        (0, b"2\n".to_vec())
+    );
+    assert_eq!(
+        apply("grep", &["-c", "absent"], true, input)?,
+        (1, b"0\n".to_vec())
+    );
+    assert_eq!(apply("grep", &["-q", "ok"], true, input)?, (0, vec![]));
+    assert_eq!(
+        apply("grep", &["-q", "ok"], true, b"ok\0binary")
+            .unwrap_err()
+            .to_string(),
+        "binary_file"
+    );
+    assert_eq!(
+        apply("grep", &["-iv", "error"], false, input)?,
+        (0, b"ok\nok\n".to_vec())
+    );
     let (code, data) = apply("grep", &["-in", "error"], true, input)?;
     assert_eq!(
         (code, data.as_slice()),
@@ -35,6 +54,14 @@ fn local_file_filters_preserve_counts_no_match_and_pipeline_status() -> Result<(
 }
 
 #[derive(Debug)]
+pub(super) enum GrepOutput {
+    Lines,
+    Numbered,
+    Count,
+    Quiet,
+}
+
+#[derive(Debug)]
 pub(super) enum Filter {
     Count {
         bytes: bool,
@@ -42,8 +69,9 @@ pub(super) enum Filter {
     },
     Grep {
         needle: String,
-        number: bool,
+        output: GrepOutput,
         insensitive: bool,
+        invert: bool,
     },
     Head(usize),
     Tail(usize),
@@ -55,15 +83,15 @@ impl Filter {
     pub(super) fn parse(cmd: &str, args: &[&str], file: bool) -> Option<(Self, String)> {
         let suffix = if file { " FILE" } else { "" };
         match (cmd, args) {
-            ("wc", ["-l" | "-c"]) => Some((
+            ("wc", ["-l" | "-c" | "--lines" | "--bytes"]) => Some((
                 Self::Count {
-                    bytes: args[0] == "-c",
+                    bytes: matches!(args[0], "-c" | "--bytes"),
                     file,
                 },
                 format!("wc {}{suffix}", args[0]),
             )),
             ("grep", [opts @ .., needle])
-                if flags(opts, "inF")
+                if flags(opts, "inFvcq")
                     && !needle.starts_with('-')
                     && !needle.is_empty()
                     && needle.len() <= 256
@@ -74,28 +102,37 @@ impl Filter {
                 if !opts.contains('F') && needle.contains(['.', '^', '$', '[', '*', '\\']) {
                     return None;
                 }
-                let number = opts.contains('n');
                 let insensitive = opts.contains('i');
-                let flags = format!(
-                    "-F{}{}",
-                    if insensitive { "i" } else { "" },
-                    if number { "n" } else { "" }
-                );
+                let invert = opts.contains('v');
+                let output = if opts.contains('q') {
+                    GrepOutput::Quiet
+                } else if opts.contains('c') {
+                    GrepOutput::Count
+                } else if opts.contains('n') {
+                    GrepOutput::Numbered
+                } else {
+                    GrepOutput::Lines
+                };
+                let flags: String = "invcq".chars().filter(|&f| opts.contains(f)).collect();
                 Some((
                     Self::Grep {
                         needle: (*needle).into(),
-                        number,
+                        output,
                         insensitive,
+                        invert,
                     },
-                    format!("grep {flags} PATTERN{suffix}"),
+                    format!("grep -F{flags} PATTERN{suffix}"),
                 ))
             }
             _ if file => None,
             ("head" | "tail", opts) => {
                 let n = match opts {
                     [] => "10",
-                    ["-n", value] => value,
-                    [opt] => opt.strip_prefix("-n").or_else(|| opt.strip_prefix('-'))?,
+                    ["-n" | "--lines", value] => value,
+                    [opt] => opt
+                        .strip_prefix("--lines=")
+                        .or_else(|| opt.strip_prefix("-n"))
+                        .or_else(|| opt.strip_prefix('-'))?,
                     _ => return None,
                 };
                 if !count(n) {
@@ -108,11 +145,11 @@ impl Filter {
                     } else {
                         Self::Tail(n)
                     },
-                    format!("{cmd} -n COUNT"),
+                    format!("{cmd} -n {n}"),
                 ))
             }
             ("sort", []) => Some((Self::Sort, "sort".into())),
-            ("uniq", [] | ["-c"]) => Some((
+            ("uniq", [] | ["-c" | "--count"]) => Some((
                 Self::Uniq(!args.is_empty()),
                 if args.is_empty() { "uniq" } else { "uniq -c" }.into(),
             )),
@@ -139,10 +176,12 @@ impl Filter {
             }
             Self::Grep {
                 needle,
-                number,
+                output,
                 insensitive,
+                invert,
             } => {
                 ensure!(!data.contains(&0), "binary_file");
+                let mut matches = 0;
                 for (i, line) in lines.enumerate() {
                     if line.windows(needle.len()).any(|w| {
                         if *insensitive {
@@ -150,9 +189,16 @@ impl Filter {
                         } else {
                             w == needle.as_bytes()
                         }
-                    }) {
-                        if *number {
-                            out.extend_from_slice(format!("{}:", i + 1).as_bytes());
+                    }) != *invert
+                    {
+                        matches += 1;
+                        match output {
+                            GrepOutput::Quiet => return Ok((0, vec![])),
+                            GrepOutput::Count => continue,
+                            GrepOutput::Numbered => {
+                                out.extend_from_slice(format!("{}:", i + 1).as_bytes())
+                            }
+                            GrepOutput::Lines => {}
                         }
                         out.extend_from_slice(line);
                         if !line.ends_with(b"\n") {
@@ -161,7 +207,10 @@ impl Filter {
                         ensure!(out.len() <= LIMIT, "file_too_large");
                     }
                 }
-                return Ok((u32::from(out.is_empty()), out));
+                if matches!(output, GrepOutput::Count) {
+                    out = format!("{matches}\n").into_bytes();
+                }
+                return Ok((u32::from(matches == 0), out));
             }
             Self::Head(n) => out.extend(lines.take(*n).flatten()),
             Self::Tail(n) => {

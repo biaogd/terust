@@ -463,6 +463,66 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
         let command = "find . -maxdepth 2 -type f -name '*.log'; if test -f absent; then cat absent; else sed -n '1p' app.log; awk '{print $1}' app.log; fi";
         let result = agent.tool("exec", query(command)).await?;
         assert_eq!(result["stdout"], "./app.log\nabcabc\n", "{result}");
+        // One exec, two transports. An early SSH exit must not end the batch,
+        // hide a later file error or bypass short-circuit/errexit semantics.
+        for (command, expected, code) in [
+            (
+                "printf 'A'; cat app.log; printf 'B' | head -n 1; stat -c '%s' app.log",
+                "AabcB3\n",
+                0,
+            ),
+            (
+                "false && cat absent || cat app.log; test -f absent || printf done",
+                "abcdone",
+                0,
+            ),
+            (
+                "if false; then cat absent; else cat app.log; fi; if test -f app.log; then printf end; fi",
+                "abcend",
+                0,
+            ),
+            ("set -e; cat app.log; false; cat absent", "abc", 1),
+            ("false; cat app.log; false", "abc", 1),
+            ("printf start; test -e absent", "start", 1),
+            (
+                "test -f app.log && printf ok 2>/dev/null | grep ok && cat app.log",
+                "ok\nabc",
+                0,
+            ),
+            (
+                "test -f absent && printf wrong 2>&1 || cat app.log",
+                "abc",
+                0,
+            ),
+            (
+                "cat app.log && printf hidden >/dev/null; printf end",
+                "abcend",
+                0,
+            ),
+            (
+                "cat app.log; echo ok | sort | uniq\nprintf done 2>/dev/null",
+                "abcok\ndone",
+                0,
+            ),
+        ] {
+            let result = agent.tool("exec", query(command)).await?;
+            assert_eq!(result["stdout"], expected, "{command}: {result}");
+            assert_eq!(result["exit_code"], code, "{command}: {result}");
+        }
+        let result = agent
+            .tool(
+                "exec",
+                query("printf start; cat link/file; printf forbidden"),
+            )
+            .await?;
+        assert_eq!(result["error"], "symlink_denied", "{result}");
+        assert_eq!(result["stdout"], "start", "{result}");
+        assert!(result.get("exit_code").is_none(), "{result}");
+        let result = agent
+            .tool("exec", query("printf start; cat app.log; touch forbidden"))
+            .await?;
+        assert_eq!(result["error"], "read_only", "{result}");
+        assert!(result.get("stdout").is_none(), "{result}");
         let result = agent.tool("exec", query("cat link/file")).await?;
         assert_eq!(result["error"], "symlink_denied", "{result}");
         for denied in [
@@ -474,6 +534,27 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
             assert_eq!(result["error"], "read_only", "{result}");
         }
         assert!(!repo.join("forbidden").exists());
+        scoped.access = Access::AskBeforeChanges;
+        vault.grant_mcp(client.id, &targets, &scoped)?;
+        let result = agent
+            .tool(
+                "exec",
+                query("printf 'before:'; cat app.log; printf ':after'"),
+            )
+            .await?;
+        assert_eq!(result["stdout"], "before:abc:after", "{result}");
+        // No Jev settings and no approval monitor. Even the first built-in
+        // step must wait for review of the original command.
+        let result = agent
+            .tool(
+                "exec",
+                query("printf start; grep -c abc app.log; vmstat 1 3"),
+            )
+            .await?;
+        assert_eq!(result["error"], "approval_required", "{result}");
+        assert_eq!(result["outcome"], "not_executed", "{result}");
+        assert_eq!(result["stdout"], "", "{result}");
+        scoped.access = Access::ReadOnly;
         let git = |args: &[&str]| {
             std::process::Command::new("git")
                 .current_dir(&repo)

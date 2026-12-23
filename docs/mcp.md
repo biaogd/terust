@@ -127,10 +127,14 @@ stdio 和本机 HTTP 共用这套授权。更改路径或跳板身份后需要�
 在 **Settings → MCP → AI Command Review** 输入 TypeSafe API 密钥，点击 **Enable Jev**。此选项默认关闭，启用后立即影响本机所有使用普通 **Ask Before Changes** 的客户端和主机。密钥通过本机 Vault 密钥加密保存。点击 **Disable and forget key** 可关闭复核并移除已保存的密钥。
 
 1. Terust 先在本机检查整批命令。内置规则已放行的请求直接执行。明确修改、提权、任意脚本、未授权工具、目录越界或无法安全重建的请求直接交给你审批。
-2. 对剩下的[受限查询](../crates/automation/src/readonly/shell/fallback.rs)，Terust 把尚未确认的步骤合并成一次请求，发给 TypeSafe 的 `jev-latest`。例如 `ps -C nginx -o pid,comm | head --lines 3` 对应 `ps -C PROCESS -o FIELDS` 和 `head --lines COUNT`。只发送命令模板，省略实际进程名、路径、搜索词、主机和输出。
+2. 对剩下的[受限查询](../crates/automation/src/readonly/shell/fallback.rs)，Terust 把尚未确认的步骤合并成一次请求，发给 TypeSafe 的 `jev-latest`。模板保留校验过的选项、采样间隔、次数、行数、输出列和相邻待复核步骤之间的管道。例如 `ps -C nginx -o pid,comm | head --lines 3` 会变为 `ps -C PROCESS -o pid,comm | head --lines 3`。路径、搜索词、主机、端口、进程名和 PID、服务名、容器名及输出不会发送。
 3. [Choice](https://docs.typesafe.ai/primitives/choice) 返回 `read_only` 且 `confidence > 0.90` 时才自动执行本机重建的计划。恰好 0.90、模型建议复核、2 秒超时、密钥错误或响应异常都会显示原因，整批原文只需审批一次。审批前不会执行任何步骤。
 
-授权 SFTP 目录内的 `wc -l app.log`、`grep -n ERROR app.log | tail -20` 和 `head -20 app.log | sort | uniq -c` 也可复核。这类过滤在本机完成，沿用每个文件 512 KiB 的读取上限、目录边界和链接检查。仅支持简单文本匹配和受限参数。运行时读取失败不会改用 Shell。
+每批最多向 Jev 提交 16 个诊断模板。相邻的 Shell 管道步骤即使显示在同一行，也分别计入上限。可复核的范围包括以下几类。
+
+- **系统巡检**支持 `vmstat 1 5`、`iostat -xz 1 3` 和 `mpstat -P ALL 2 3` 等有界采样，间隔 1 至 5 秒，次数 1 至 6 次。还可复核 `lsof -i :443`、`nginx -v`、`journalctl -u nginx --utc -n 50` 等查询。端口查询强制使用数字地址和端口。
+- **授权文件**支持 `wc -l app.log`、`grep -ic ERROR app.log`、`grep -v DEBUG app.log | tail --lines 20` 和 `head -20 app.log | sort | uniq -c`。本机只对已授权的文件做简单文本匹配和受限过滤。路径、搜索词和文件内容留在本机与主机之间。
+- **已授权工具**支持 `git log -1 --oneline`、`docker container ls -a` 和 `kubectl get pods --output=wide` 等等价写法。仓库、容器日志和集群范围仍受原授权限制。Jev 不能批准未授权工具、任意脚本或 HTTP 请求。
 
 可选的 5 分钟缓存默认关闭。开启后，只在同一个 MCP 会话、同一主机授权和相同设置下，复用完全相同命令的只读放行结果。缓存只保存在内存里，本机检查每次照常执行。Jev 不改变 **Read Only**、强制逐条审批、仅共享脚本或 **Full Access**，也不处理文件写入或本机上传授权。
 
@@ -169,7 +173,20 @@ Terust 会先解析整批，检查每个子命令、参数和所有分支，包�
 
 #### 授权目录和可选查询
 
-Shell 的文件参数仍限于[内置系统路径](../crates/automation/src/readonly.rs)。开启 SFTP 后，单独提交的[目录查询](../crates/automation/src/files/inspect.rs)可以用授权根目录作工作目录。例如 `cd /srv/app; pwd; ls -lah; stat app; sha256sum app`。开头可以切换一次目录，后续支持简单文件判断、`find . -maxdepth 2 -type f -name '*.log'`、读取和校验。目录查询由 Terust 通过 SFTP 执行，列表与元数据使用简化格式。拒绝上级路径和越界读取，不跟随符号链接。文本文件最多 512 KiB，校验和按流计算。遍历最多 8 层、500 个条目。运行失败不会回退到 Shell。混入 Shell 命令可能导致整批需要审批。
+开启 SFTP 后，一次 `exec` 可以按顺序执行 Shell 巡检和[授权目录查询](../crates/automation/src/files/inspect.rs)。例如授权目录为 `/srv/app` 时，以下命令可由本地规则放行。
+
+```sh
+set -e
+uname -a
+cd /srv/app
+ls -lah
+if test -f app.log; then tail -n 20 app.log; fi
+df -h
+```
+
+混合查询支持换行、分号、`&&`、`||`、简单 `if/else` 和开头的 `set -e`。各步共用任务、输出上限和超时。Shell 巡检各自通过独立的 SSH exec 通道执行，文件参数仍限于[内置系统路径](../crates/automation/src/readonly.rs)。应用文件通过 SFTP 读取，工作目录默认为授权根目录，首次目录操作可以用 `cd` 切换一次。`cd` 只影响虚拟目录，文件内容不会传给远端 Shell。列表和元数据使用简化格式。支持文件判断、`find . -maxdepth 2 -type f -name '*.log'`、读取和校验。拒绝上级路径和越界读取，不跟随符号链接。文本文件最多 512 KiB，校验和按流计算。遍历最多 8 层、500 个条目。SFTP 读取失败会停止整批，不会改用 Shell 重试。
+
+例如 `uptime; grep -c ERROR app.log; vmstat 1 3` 需要 Jev 一次复核两个模板。未启用 Jev 或复核不通过时，普通 **Ask Before Changes** 会在执行第一步前请求整批审批。**Read Only** 仍只执行本地规则完整识别的批次。
 
 在 **Settings → MCP → Host access → Advanced options** 中按客户端和主机授权。[可选查询](../crates/automation/src/readonly/tools.rs)默认关闭，旧授权保持原状。Agent 可从 `get_host` 的 `queries` 查看范围。
 

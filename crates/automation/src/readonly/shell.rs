@@ -13,12 +13,13 @@ mod bindings;
 mod fallback;
 pub(crate) use fallback::candidate;
 mod paths;
+mod pipeline;
 type Checked = Result<String, Review>;
 
 #[derive(Debug)]
 pub(crate) enum Plan {
     Shell(String),
-    Files(crate::files::Batch),
+    Batch(crate::files::Batch),
 }
 
 #[derive(Debug)]
@@ -47,21 +48,67 @@ fn parse(input: &str) -> Result<tree_sitter::Tree, RiskKind> {
         budget = budget.saturating_sub(1);
         budget == 0
     };
-    let tree = parser
-        .parse_with_options(
-            &mut |offset, _| input.as_bytes().get(offset..).unwrap_or_default(),
-            None,
-            Some(ParseOptions::new().progress_callback(&mut stop)),
-        )
-        .ok_or(RiskKind::Limit)?;
-    let root = tree.root_node();
-    if root.descendant_count() > 2048 {
-        return Err(RiskKind::Limit);
+    let mut parse_once = |bytes: &[u8]| {
+        let tree = parser
+            .parse_with_options(
+                &mut |offset, _| bytes.get(offset..).unwrap_or_default(),
+                None,
+                Some(ParseOptions::new().progress_callback(&mut stop)),
+            )
+            .ok_or(RiskKind::Limit)?;
+        let root = tree.root_node();
+        if root.descendant_count() > 2048 {
+            return Err(RiskKind::Limit);
+        }
+        if root.has_error() {
+            return Err(RiskKind::Syntax);
+        }
+        Ok(tree)
+    };
+    let tree = parse_once(input.as_bytes())?;
+    if !input.contains('\n') {
+        return Ok(tree);
     }
-    if root.has_error() {
+    // After a multi-stage pipe, tree-sitter-bash sometimes treats the next
+    // line as arguments of the last command. Only repair whitespace between
+    // argv nodes. Preserve byte offsets, quotes and backslash continuations.
+    let breaks = command_breaks(tree.root_node(), input.as_bytes());
+    if breaks.is_empty() {
+        return Ok(tree);
+    }
+    let mut fixed = input.as_bytes().to_vec();
+    for offset in breaks {
+        fixed[offset] = b';';
+    }
+    let tree = parse_once(&fixed)?;
+    if !command_breaks(tree.root_node(), &fixed).is_empty() {
         return Err(RiskKind::Syntax);
     }
     Ok(tree)
+}
+
+fn command_breaks(root: Node, input: &[u8]) -> Vec<usize> {
+    let mut breaks = vec![];
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        let mut cursor = node.walk();
+        let mut previous = node.start_byte();
+        for child in node.children(&mut cursor) {
+            if node.kind() == "command" {
+                let gap = &input[previous..child.start_byte()];
+                if gap.iter().all(u8::is_ascii_whitespace)
+                    && let Some(index) = gap.iter().position(|&b| b == b'\n')
+                {
+                    breaks.push(previous + index);
+                }
+                previous = child.end_byte();
+            }
+            if child.start_position().row != child.end_position().row {
+                stack.push(child);
+            }
+        }
+    }
+    breaks
 }
 
 pub(crate) fn plan(input: &str, policy: &Policy) -> Result<Plan, Refusal> {
@@ -80,14 +127,14 @@ pub(crate) fn plan(input: &str, policy: &Policy) -> Result<Plan, Refusal> {
         Ok(_) => return Err(whole(RiskKind::Limit)),
         Err(reason) => reason,
     };
+    if compiler.commands > 64 || compiler.iterations > 32 || compiler.risks.len() > 64 {
+        return Err(whole(RiskKind::Limit));
+    }
     if severity == Unknown
         && policy.files != terust_vault::mcp::Files::Disabled
         && let Ok(batch) = Compiler::new(input, policy).paths(root)
     {
-        return Ok(Plan::Files(batch));
-    }
-    if compiler.commands > 64 || compiler.iterations > 32 || compiler.risks.len() > 64 {
-        return Err(whole(RiskKind::Limit));
+        return Ok(Plan::Batch(batch));
     }
     Err(Refusal {
         severity,
@@ -103,6 +150,16 @@ impl Refusal {
 }
 
 fn risk_kind(node: Node, input: &str, severity: Review, policy: &Policy) -> RiskKind {
+    // A valid bracketed file test may depend on the granted SFTP directory.
+    // The second pass still has to validate the operator and the full path.
+    if severity == Unknown
+        && node.kind() == "test_command"
+        && node
+            .named_child(0)
+            .is_some_and(|n| n.kind() == "unary_expression")
+    {
+        return RiskKind::Unverified;
+    }
     if node.kind() != "command" {
         return if severity == Write {
             RiskKind::Change
@@ -142,6 +199,7 @@ enum Value {
     Pid(usize),
 }
 
+#[derive(Clone)]
 struct Compiler<'a> {
     input: &'a str,
     policy: &'a Policy,
@@ -149,8 +207,12 @@ struct Compiler<'a> {
     iterations: usize,
     vars: BTreeMap<String, Value>,
     risks: Vec<RiskSpan>,
+    // A virtual SFTP cwd cannot be inherited by a separate SSH channel.
+    scoped: bool,
     // Only the separate, opt-in second pass may collect Jev candidates.
     checks: Option<Vec<String>>,
+    // Adjacent SSH stages share one template line but still count separately.
+    joined_checks: usize,
 }
 
 impl<'a> Compiler<'a> {
@@ -162,7 +224,9 @@ impl<'a> Compiler<'a> {
             iterations: 0,
             vars: BTreeMap::new(),
             risks: Vec::new(),
+            scoped: false,
             checks: None,
+            joined_checks: 0,
         }
     }
 
@@ -291,6 +355,20 @@ impl<'a> Compiler<'a> {
             _ => return Err(Unknown),
         };
         let args: Vec<_> = args.iter().map(String::as_str).collect();
+        if self.scoped && !piped {
+            match super::system_command(cmd) {
+                "pwd" | "set" => return Err(Unknown),
+                "ls" | "du" | "stat" | "file" | "readlink"
+                    if !args.last().is_some_and(|path| path.starts_with('/')) =>
+                {
+                    return Err(Unknown);
+                }
+                "df" | "test" if args.last().is_some_and(|s| s.trim_end_matches('/') == ".") => {
+                    return Err(Unknown);
+                }
+                _ => {}
+            }
+        }
         // Only emit fixed builtins. They affect this one fresh exec shell.
         if !piped && cmd == "set" {
             return match args.as_slice() {
@@ -301,11 +379,20 @@ impl<'a> Compiler<'a> {
             };
         }
         if !piped && matches!(cmd, "docker" | "kubectl" | "git") {
-            return tools::compile(self.policy, cmd, &args);
+            return match tools::compile(self.policy, cmd, &args) {
+                Err(Unknown) => {
+                    let checks = self.checks.as_mut().ok_or(Unknown)?;
+                    let (script, check) = tools::review(self.policy, cmd, &args)?;
+                    checks.push(check);
+                    Ok(script)
+                }
+                result => result,
+            };
         }
         match command(cmd, &args, piped) {
             Err(Unknown) => {
                 let checks = self.checks.as_mut().ok_or(Unknown)?;
+                let cmd = super::system_command(cmd);
                 checks.push(fallback::diagnostic(cmd, &args, piped).ok_or(Unknown)?);
                 Ok(super::render(cmd, &args))
             }
@@ -338,44 +425,26 @@ impl<'a> Compiler<'a> {
             "variable_assignment" if depth == 1 && !piped => return self.assign(node),
             "for_statement" if !piped => return self.for_loop(node, depth),
             "case_statement" if !piped => return self.case(node, depth),
-            "redirected_statement" => {
-                let mut cursor = node.walk();
-                let mut children = node.children(&mut cursor);
-                let body = children.next().ok_or(Unknown)?;
-                if body.kind() == "file_redirect" {
-                    return Err(Unknown);
-                }
-                let mut out = self.statement(body, piped, depth + 1);
-                for redirect in children {
-                    if redirect.kind() != "file_redirect" {
+            _ if piped => return Err(Unknown),
+            "list" | "pipeline" | "redirected_statement" => {
+                let mut output = String::new();
+                let mut refusal = None;
+                for group in pipeline::split(node, depth)? {
+                    if let Some(success) = group.previous_success {
+                        output.push_str(if success { " && " } else { " || " });
+                    }
+                    match self.pipeline(&group.nodes, depth + 1) {
+                        Ok(script) => output.push_str(&script),
+                        Err(risk) => refusal = refusal.max(Some(risk)),
+                    }
+                    if output.len() > 65536 {
                         return Err(Unknown);
                     }
-                    let op = &self.input[redirect.byte_range()];
-                    let fixed = match op {
-                        "2>&1" | "2>& 1" => " 2>&1",
-                        "2>/dev/null" | "2> /dev/null" => " 2>/dev/null",
-                        ">/dev/null" | "> /dev/null" | "1>/dev/null" | "1> /dev/null" => {
-                            " >/dev/null"
-                        }
-                        _ if op.contains('>') => {
-                            self.risks.push(RiskSpan {
-                                range: redirect.byte_range(),
-                                kind: RiskKind::Redirect,
-                            });
-                            out = Err(Write);
-                            continue;
-                        }
-                        _ => return Err(Unknown),
-                    };
-                    if let Ok(text) = &mut out {
-                        text.push_str(fixed);
-                    }
                 }
-                return out;
+                return refusal.map_or(Ok(output), Err);
             }
-            _ if piped => return Err(Unknown),
-            "program" | "list" | "pipeline" | "subshell" | "compound_statement" | "do_group"
-            | "if_statement" | "elif_clause" | "else_clause" => {}
+            "program" | "subshell" | "compound_statement" | "do_group" | "if_statement"
+            | "elif_clause" | "else_clause" => {}
             _ => return Err(Unknown),
         }
 
@@ -383,21 +452,11 @@ impl<'a> Compiler<'a> {
         // explicitly and preserve list/pipeline precedence and short-circuiting.
         let mut out = String::new();
         let mut refusal = None;
-        let mut stages = 0;
         let mut separator = "";
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
             let token = match child.kind() {
                 "comment" | ";" | "do" | "done" => continue,
-                "|" if node.kind() == "pipeline" => {
-                    stages += 1;
-                    if stages > 4 {
-                        return Err(Unknown);
-                    }
-                    " | "
-                }
-                "&&" if node.kind() == "list" => " && ",
-                "||" if node.kind() == "list" => " || ",
                 "(" => "( ",
                 ")" => " )",
                 "{" => "{ ",
@@ -412,7 +471,7 @@ impl<'a> Compiler<'a> {
                     {
                         return Err(Unknown);
                     }
-                    match self.statement(child, stages > 0, depth + 1) {
+                    match self.statement(child, false, depth + 1) {
                         Ok(statement) => {
                             out.push_str(separator);
                             out.push_str(&statement);

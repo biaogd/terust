@@ -354,6 +354,25 @@ fn observed_exit_survives_interrupted_drain_and_output_is_frozen() -> Result<()>
 }
 
 #[test]
+fn binary_filter_failure_keeps_its_reason_without_leaking_arbitrary_errors() -> Result<()> {
+    let (owner, _) = fixture()?;
+    let grant = owner.grants()?.remove(0);
+    for (cause, expected) in [
+        ("binary_file", "binary_file"),
+        ("private path", "operation_failed"),
+    ] {
+        let job = Job::new(1, grant.clone(), "exec", None, Default::default());
+        job.exec_event(ExecEvent::Dispatching)?;
+        job.finish(&owner, Err(anyhow::anyhow!(cause)));
+        let task = job.command("get_task", &Value::Null)?;
+        assert_eq!(task["status"], "failed");
+        assert_eq!(task["error"], expected);
+        assert!(task.get("exit_code").is_none());
+    }
+    Ok(())
+}
+
+#[test]
 fn open_timeout_and_explicit_rejection_do_not_imply_execution() -> Result<()> {
     let (owner, _) = fixture()?;
     let grant = owner.grants()?.remove(0);
