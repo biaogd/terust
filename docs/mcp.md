@@ -147,7 +147,19 @@ Terust 会先解析整批，检查每个子命令、参数和所有分支，包�
 
 - 支持换行、分号、`&&`、`||`、分组、注释、静态引号、简单 `if/elif/else`、`test`、单项 `[ -f … ]` 等判断，以及 `set -e`、`set -u`、`set -eu`。只自动接受固定的 `2>&1` 和标准输出、错误输出到 `/dev/null`。
 - 每批最多 8192 字节，自动执行最多 64 个简单命令，每条含命令名最多 32 个词，每条管道最多接四段受限过滤。支持 `grep`、`head`、`tail`、`wc`、`cut`、`sort`、`uniq`、`tr` 和校验和工具。超出解析预算或嵌套限制的命令需要审批或被拒绝。
-- `systemctl show` 需指定允许的属性，例如 `-p ActiveState -p MainPID`。文件操作仅限[内置系统路径](../crates/automation/src/readonly.rs)，应用文件请使用授权的 SFTP 工具。变量展开、命令替换、通配符展开、循环、解释器及未知选项均不自动执行。
+- 支持顶层静态赋值、固定列表的 `for`（嵌套合计最多 32 次）、字面量或通配兜底的 `case` 和有限的 `[[ … ]]`。例如 `for svc in nginx redis; do systemctl is-active "$svc"; done`。所有分支都会检查。任意命令替换、动态循环、函数及未知选项仍需审批或被拒绝。
+- `systemctl show` 需指定允许的属性，例如 `-p ActiveState -p MainPID`。允许用它或 `pgrep` 查询单个 PID，再传给 `ps -p`。例如 `P=$(systemctl show nginx -p MainPID --value); ps -p "$P" -o pid,comm,etime`。查询失败、空值、零、多行或非正整数会中止整批并返回 125。
+- 文本过滤限完整匹配的模板，例如 `sed -n '1,100p'`、`awk 'NR<=10'` 和 `awk '{print $1,$2}'`。不能追加其他语句。
+
+#### 授权目录和可选查询
+
+Shell 的文件参数仍限于[内置系统路径](../crates/automation/src/readonly.rs)。开启 SFTP 后，单独提交的[目录查询](../crates/automation/src/files/inspect.rs)可以用授权根目录作工作目录。例如 `cd /srv/app; pwd; ls -lah; stat app; sha256sum app`。开头可以切换一次目录，后续支持简单文件判断、`find . -maxdepth 2 -type f -name '*.log'`、读取和校验。目录查询由 Terust 通过 SFTP 执行，列表与元数据使用简化格式。拒绝上级路径和越界读取，不跟随符号链接。文本文件最多 512 KiB，校验和按流计算。遍历最多 8 层、500 个条目。运行失败不会回退到 Shell。混入 Shell 命令可能导致整批需要审批。
+
+在 **Settings → MCP → Host access → Advanced options** 中按客户端和主机授权。[可选查询](../crates/automation/src/readonly/tools.rs)默认关闭，旧授权保持原状。Agent 可从 `get_host` 的 `queries` 查看范围。
+
+- Docker 固定本机 `/var/run/docker.sock`，支持 `ps`、`images`、`stats --no-stream`、`info`、`version` 和少量容器状态字段。容器日志需另行开启并指定 `--tail`。
+- Git 需要开启 SFTP。仅选择 SSH 与 SFTP 路径相同、配置可信的仓库根目录。支持 `status`、`log -n 10`、`branch --show-current`、`rev-parse HEAD`、`diff --stat` 和 `show --stat` 等固定形式。拒绝外部过滤器、配置包含和未识别的仓库配置。
+- Kubernetes 使用远端受信任的 `/etc/terust/kubeconfig`，固定 context 与 namespace。请配置仅有相应读取权限的凭据。允许 `get pods`、`get services` 和 `get deployments`。Pod 日志需单独开启并指定 `--tail`。Secrets、跨命名空间、远端执行和修改操作均不自动通过。
 
 通过检查后仅执行重建的命令，外部工具使用清空后的环境和系统路径。工具缺失时不会退回原命令。此机制依赖可信的远端登录 Shell、`/usr/bin/env` 和系统工具。进程参数和日志可能含敏感信息。严格只读请配合服务器端低权限账号。
 

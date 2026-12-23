@@ -36,7 +36,7 @@ const TOOLS: &[(&str, &str, &str)] = &[
     ),
     (
         "exec",
-        "Run a command or batch on one fresh non-PTY channel. Group related Unix checks in one call with newlines, ;, && or || (e.g. uptime; df -h; ps aux | grep -Ei 'nginx|java'; systemctl show nginx -p ActiveState -p MainPID). Static quotes, limited filters and simple if/test branches are supported. Every branch must pass read_only. A change or unsupported operation blocks the whole batch in read_only or prompts once in ask_before_changes. Use SFTP for application files. Timeout in seconds (default 30). Set background to return a task ID. Check outcome and exit_code even when completed. For unknown, verify remote state before retrying.",
+        "Run a command or batch. Group Unix checks with newlines, ;, && or || (e.g. uptime; df -h; ps aux | grep -Ei 'nginx|java'). In read_only and ask_before_changes use literal variables, static for lists (32 iterations total), case, if/test, limited awk/sed, and up to 64 commands. Check get_host.queries before Docker, Git, kubectl or log queries. For files under an authorized SFTP root send a separate batch (e.g. cd /srv/app; ls -lah; stat app; sha256sum app). Those checks use SFTP. Every branch is checked. A change or unsupported operation blocks the whole batch in read_only or prompts once in ask_before_changes. Timeout in seconds (default 30). Set background to return a task ID. Check outcome and exit_code even when completed. For unknown, verify remote state before retrying.",
         "host_id command background? timeout? task_group_id? task_name?",
     ),
     (

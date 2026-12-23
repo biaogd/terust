@@ -7,6 +7,7 @@ use tokio::sync::oneshot;
 const CAP: usize = 256 * 1024;
 pub(super) enum Operation {
     Query(String),
+    Inspect(files::Batch),
     Command(String),
     Snippet(i64, String),
     ReadFile,
@@ -23,6 +24,7 @@ impl Operation {
         tag.update(group);
         match self {
             Self::Command(cmd) | Self::Query(cmd) => tag.update(cmd.as_bytes()),
+            Self::Inspect(_) => tag.update(args["command"].as_str()?.as_bytes()),
             Self::Snippet(id, script) => {
                 tag.update(&id.to_le_bytes());
                 tag.update(script.as_bytes());
@@ -53,8 +55,11 @@ impl Operation {
                     "invalid_command"
                 );
                 if matches!(p.access, Access::ReadOnly | Access::AskBeforeChanges) {
-                    if let Ok(query) = readonly::compile(command) {
-                        return Ok(Self::Query(query));
+                    if let Ok(query) = readonly::plan(command, p) {
+                        return Ok(match query {
+                            readonly::Plan::Shell(script) => Self::Query(script),
+                            readonly::Plan::Files(batch) => Self::Inspect(batch),
+                        });
                     }
                     ensure!(p.access != Access::ReadOnly, "read_only");
                 }
@@ -422,6 +427,19 @@ impl Job {
                     );
                 }
                 match operation {
+                    Operation::Inspect(batch) => {
+                        if self.epoch.is_some() {
+                            self.state.lock().unwrap().logged_command =
+                                Some(zeroize::Zeroizing::new(string(args, "command")?.to_owned()));
+                        }
+                        let code = batch
+                            .run(conn, &self.grant.policy.root, |event| {
+                                owner.verify(&self.grant)?;
+                                self.exec_event(event)
+                            })
+                            .await?;
+                        Ok(json!({"exit_code": code}))
+                    }
                     Operation::Snippet(_, command)
                     | Operation::Query(command)
                     | Operation::Command(command) => {
@@ -521,6 +539,7 @@ impl Job {
                     | "invalid_timeout"
                     | "snippet_changed"
                     | "file_too_large"
+                    | "directory_too_large"
                     | "local_file_unavailable"
                     | "source_changed"
                     | "symlink_denied"

@@ -1,4 +1,152 @@
 use super::*;
+use terust_vault::mcp::{Access, ClusterReads, Files, Policy};
+
+#[test]
+fn typed_variables_bounded_loops_and_all_case_arms_are_checked() {
+    for input in [
+        "SERVICE=web-service; systemctl status \"$SERVICE\" --no-pager; journalctl -u \"$SERVICE\" -n 50",
+        "PID=$(systemctl show nginx -p MainPID --value); ps -p \"$PID\" -o pid,comm,etime",
+        "P=$(pgrep -x nginx); ps -p $P",
+        "for service in nginx redis mysql; do echo \"=== $service ===\"; systemctl is-active \"$service\"; systemctl status \"$service\" --no-pager; done",
+        "svc=nginx; case \"$svc\" in nginx|redis) uptime;; *) pwd;; esac",
+        "if [[ -f /etc/hosts ]]; then cat /etc/hosts; fi",
+        "x=hello; if [[ -n \"$x\" && -d /etc ]]; then pwd; fi",
+        "ps aux | awk '{print $1,$2}' | sed -n '1,100p'",
+        "awk 'NR<=10' /proc/meminfo",
+    ] {
+        assert!(compile(input).is_ok(), "{input}");
+    }
+    for input in [
+        "PATH=tmp; uptime",
+        "CMD=uptime; $CMD",
+        "X=$(echo yo); echo $X",
+        "x=nginx; echo $HOME",
+        "P=$(pgrep nginx); systemctl status \"$P\"",
+        "PID=$(pgrep nginx; id); ps -p $PID",
+        "P=$(pgrep nginx); ps -p \"x$P\"",
+        "P=$(pgrep nginx); echo \"$P\"",
+        "for x in a b; do if false; then rm file; fi; done",
+        "for x in *; do echo \"$x\"; done",
+        "while true; do id; done",
+        "case x in x) uptime;; *) systemctl stop nginx;; esac",
+        "[[ -f /etc/shadow ]]",
+        "if false; then VAR=nginx; fi; echo $VAR",
+        "ps aux | awk '{print $1 > \"out\"}'",
+        "id | awk '{system(\"id\")}'",
+        "id | sed -n '1p;w /tmp/out'",
+        "sed -i '1p' /etc/hosts",
+        "for a in a b c d e f; do for b in 1 2 3 4 5 6; do echo $b; done; done",
+    ] {
+        assert!(compile(input).is_err(), "{input}");
+    }
+}
+
+#[test]
+fn optional_tools_pin_targets_and_separate_log_grants() {
+    let mut policy = Policy {
+        access: Access::ReadOnly,
+        files: Files::Read,
+        root: "/app".into(),
+        ..Default::default()
+    };
+    let allowed = [
+        "docker ps -a; docker images; docker stats --no-stream",
+        "docker info; docker version",
+        "docker inspect --format '{{.State.Status}}' web",
+        "git status; git log -n 10; git branch --show-current; git diff --stat; git rev-parse HEAD",
+        "git -C /app status --short",
+        "kubectl get pods; kubectl get services -n ops; kubectl get deployments",
+    ];
+    for input in allowed {
+        assert!(plan(input, &policy).is_err(), "{input}");
+    }
+    policy.queries.docker = true;
+    policy.queries.git = true;
+    policy.queries.kubernetes = Some(ClusterReads {
+        context: "staging".into(),
+        namespace: "ops".into(),
+        logs: false,
+    });
+    for input in allowed {
+        assert!(
+            matches!(plan(input, &policy), Ok(Plan::Shell(_))),
+            "{input}"
+        );
+    }
+    let container = "docker logs --tail 100 nginx";
+    let pod = "kubectl logs --tail=100 web-0";
+    assert!(plan(container, &policy).is_err() && plan(pod, &policy).is_err());
+    policy.queries.docker_logs = true;
+    policy.queries.kubernetes.as_mut().unwrap().logs = true;
+    assert!(plan(container, &policy).is_ok());
+    let Plan::Shell(script) = plan(pod, &policy).unwrap() else {
+        panic!()
+    };
+    assert!(script.contains("'--context' 'staging' '--namespace' 'ops'"));
+    for input in [
+        "docker exec nginx id",
+        "docker logs --follow nginx",
+        "docker -H other ps",
+        "docker inspect nginx",
+        "docker inspect --format '{{.Config.Env}}' nginx",
+        "docker compose up",
+        "docker restart nginx",
+        "git pull",
+        "git -C /other status",
+        "git log --ext-diff",
+        "git -c foo=bar status",
+        "kubectl get secrets",
+        "kubectl --context prod get pods",
+        "kubectl get pods --all-namespaces",
+        "kubectl get pods -n other",
+        "kubectl logs --tail=1 --follow",
+        "kubectl get pods -o yaml",
+        "kubectl exec web -- id",
+        "kubectl delete deployment web",
+    ] {
+        assert!(plan(input, &policy).is_err(), "{input}");
+    }
+}
+
+#[test]
+fn directory_batches_cannot_escape_or_fall_through_to_a_shell() {
+    let policy = Policy {
+        access: Access::ReadOnly,
+        files: Files::Read,
+        root: "/data/app".into(),
+        ..Default::default()
+    };
+    for input in [
+        "cd /data/app; pwd; ls -lah; stat web-service; sha256sum web-service",
+        "cd /data/app && ls -la && md5sum file",
+        "find . -type f -name '*.log'",
+        "find /data/app -maxdepth 2 -type d",
+        "if test -f /data/app/settings; then cat /data/app/settings; else echo missing; fi",
+        "sed -n '1,10p' /data/app/log; awk '{print $1}' /data/app/log",
+    ] {
+        assert!(compile(input).is_err(), "{input}");
+        assert!(
+            matches!(plan(input, &policy), Ok(Plan::Files(_))),
+            "{input}"
+        );
+    }
+    for input in [
+        "cd /data/app; cat ../secret",
+        "cd /data/app2; ls",
+        "cat /data/app/../app/file",
+        "cd /data/app && cat /etc/shadow",
+        "find . -delete",
+        "find . -exec id",
+        "cd /data/app; cat file; touch other",
+        "cd /data/app; cat file > copy",
+        "cd /data/app; cat file | sh",
+        "find . -maxdepth 99",
+        "cd /data/app; stat -L file",
+        "if test -e /data/app/log; then cat /data/app/log; else cat /private; fi",
+    ] {
+        assert!(plan(input, &policy).is_err(), "{input}");
+    }
+}
 
 #[test]
 fn common_diagnostics_are_rebuilt() {
@@ -133,7 +281,7 @@ fn every_branch_requires_a_positive_decision() {
         "if true; then fi",
         "if true; then id; else fi",
         "id; (uname; pwd",
-        "for x in a; do id; done",
+        "for x in $(id); do id; done",
         "pwd; cd /var; ls",
         "echo $(id)",
         "echo \"$(id)\"",
@@ -180,6 +328,21 @@ fn every_branch_requires_a_positive_decision() {
 #[test]
 fn rebuilt_batches_run_with_shell_branch_and_exit_semantics() {
     for (input, stdout, code) in [
+        (
+            "for svc in nginx redis; do echo \"=== $svc ===\"; done | awk '{print $2}' | sed -n '2p'",
+            "redis\n",
+            0,
+        ),
+        (
+            "svc=redis; case \"$svc\" in mysql) false;; nginx|redis) echo \"$svc\";; *) false;; esac",
+            "redis\n",
+            0,
+        ),
+        (
+            "x=hello; if [[ -n \"$x\" && \"$x\" == hello ]]; then echo yes; fi",
+            "yes\n",
+            0,
+        ),
         ("false && echo no || echo yes; echo end", "yes\nend\n", 0),
         ("set -e; echo first; false; echo skipped", "first\n", 1),
         (
@@ -208,6 +371,34 @@ fn rebuilt_batches_run_with_shell_branch_and_exit_semantics() {
         assert_eq!(output.status.code(), Some(code), "{script}: {output:?}");
         assert_eq!(output.stdout, stdout.as_bytes(), "{script}");
         assert!(output.stderr.is_empty(), "{script}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn pid_consumers_require_a_single_positive_number_from_a_successful_query() {
+    let script = compile("P=$(pgrep nginx); ps -p \"$P\"").unwrap();
+    for (producer, expected) in [
+        ("printf 42", 0),
+        ("printf 42; false", 125),
+        ("printf 0", 125),
+        ("printf '1\\n2'", 125),
+        ("printf '1;bad'", 125),
+        ("printf 2147483648", 125),
+        ("true", 125),
+    ] {
+        let script = script
+            .replace(&format!("{ENV} pgrep 'nginx'"), producer)
+            .replace(&format!("{ENV} ps '-p'"), "printf '%s'");
+        let output = std::process::Command::new("/bin/sh")
+            .args(["-c", &script])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{script}");
+        assert_eq!(
+            output.stdout,
+            if expected == 0 { "42" } else { "" }.as_bytes()
+        );
     }
 }
 

@@ -341,7 +341,7 @@ impl Session {
             {
                 continue;
             }
-            let item = json!({"id":h.id.0,"label":name,"group":group,"tags":tags,"access":g.policy.access,"connected":self.connected(g),"files":g.policy.files,"root":if g.policy.files==Files::Disabled{None}else{Some(&g.policy.root)},"logs":g.policy.logs});
+            let item = json!({"id":h.id.0,"label":name,"group":group,"tags":tags,"access":g.policy.access,"connected":self.connected(g),"files":g.policy.files,"root":if g.policy.files==Files::Disabled{None}else{Some(&g.policy.root)},"logs":g.policy.logs,"queries":g.policy.queries});
             if op == "get_host" && number(args, "host_id")? == h.id.0 {
                 return Ok(item);
             }

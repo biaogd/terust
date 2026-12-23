@@ -426,6 +426,65 @@ async fn stdio_ssh_approval_isolation_and_revocation() -> Result<()> {
     let root = dir.path().join("share");
     std::fs::create_dir(&root)?;
     let root = root.canonicalize()?;
+    {
+        let repo = dir.path().join("inspections");
+        std::fs::create_dir(&repo)?;
+        let repo = repo.canonicalize()?;
+        std::fs::write(repo.join("app.log"), b"abc")?;
+        std::os::unix::fs::symlink(&root, repo.join("link"))?;
+        let mut scoped = Policy {
+            access: Access::ReadOnly,
+            files: Files::Read,
+            root: repo.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        vault.grant_mcp(client.id, &targets, &scoped)?;
+        let query = |cmd: &str| json!({"host_id":id,"command":cmd});
+        let command = format!(
+            "cd '{}'; pwd; ls -lah; stat -c '%n %s' app.log; sha256sum app.log; md5sum app.log",
+            repo.display()
+        );
+        let result = agent.tool("exec", query(&command)).await?;
+        assert_eq!(result["exit_code"], 0, "{result}");
+        let stdout = result["stdout"].as_str().unwrap();
+        assert!(stdout.starts_with(&scoped.root));
+        assert!(stdout.contains("app.log 3\n"));
+        assert!(
+            stdout.contains(
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  app.log"
+            )
+        );
+        assert!(stdout.contains("900150983cd24fb0d6963f7d28e17f72  app.log"));
+        let command = "find . -maxdepth 2 -type f -name '*.log'; if test -f absent; then cat absent; else sed -n '1p' app.log; awk '{print $1}' app.log; fi";
+        let result = agent.tool("exec", query(command)).await?;
+        assert_eq!(result["stdout"], "./app.log\nabcabc\n", "{result}");
+        let result = agent.tool("exec", query("cat link/file")).await?;
+        assert_eq!(result["error"], "symlink_denied", "{result}");
+        for denied in [
+            "cat ../outside",
+            "cat app.log; touch forbidden",
+            "git status",
+        ] {
+            let result = agent.tool("exec", query(denied)).await?;
+            assert_eq!(result["error"], "read_only", "{result}");
+        }
+        assert!(!repo.join("forbidden").exists());
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .current_dir(&repo)
+                .args(args)
+                .status()
+        };
+        assert!(git(&["init", "-q"])?.success());
+        scoped.queries.git = true;
+        vault.grant_mcp(client.id, &targets, &scoped)?;
+        let result = agent.tool("exec", query("git status --short")).await?;
+        assert_eq!(result["exit_code"], 0, "{result}");
+        assert!(result["stdout"].as_str().unwrap().contains("app.log"));
+        assert!(git(&["config", "filter.test.clean", "false"])?.success());
+        let result = agent.tool("exec", query("git status --short")).await?;
+        assert_eq!(result["exit_code"], 125, "{result}");
+    }
     policy.access = Access::AskBeforeChanges;
     policy.files = Files::Write;
     policy.root = root.to_string_lossy().into();

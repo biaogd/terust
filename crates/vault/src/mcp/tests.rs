@@ -104,6 +104,44 @@ fn task_metadata_is_local_and_previews_follow_transcript_lifetime() -> Result<()
 }
 
 #[test]
+fn v32_legacy_policy_starts_with_no_tool_reads_and_scope_changes_revoke() -> Result<()> {
+    let v = fixture()?;
+    let client = v.add_mcp_client("test")?;
+    let host = v.hosts()?.remove(0);
+    v.trust(&host.profile.target.endpoint, "pin")?;
+    let mut policy: Policy = serde_json::from_str(
+        r#"{"access":"read_only","snippets":{},"files":"disabled","root":"","logs":false,"group":null}"#,
+    )?;
+    assert!(policy.queries.disabled());
+    assert!(serde_json::to_value(&policy)?.get("queries").is_none());
+    let save = |p: &Policy| v.grant_mcp(client.id, &v.mcp_targets()?, p);
+    save(&policy)?;
+    let first = v.mcp_grants(client.id)?.remove(0);
+    policy.queries.docker_logs = true;
+    assert!(save(&policy).is_err());
+    policy.queries.docker = true;
+    policy.queries.git = true;
+    assert!(save(&policy).is_err());
+    policy.files = Files::Read;
+    policy.root = "/srv/checkout".into();
+    policy.queries.kubernetes = Some(ClusterReads {
+        context: "prod".into(),
+        namespace: "--all".into(),
+        logs: false,
+    });
+    assert!(save(&policy).is_err());
+    policy.queries.kubernetes.as_mut().unwrap().namespace = "ops".into();
+    save(&policy)?;
+    let second = v.mcp_grants(client.id)?.remove(0);
+    assert_eq!(second.policy, policy);
+    assert!(second.credential_epoch > first.credential_epoch);
+    policy.queries = QueryAccess::default();
+    save(&policy)?;
+    assert!(v.mcp_grants(client.id)?[0].credential_epoch > second.credential_epoch);
+    Ok(())
+}
+
+#[test]
 fn local_ssh_options_are_sealed_and_proxy_edits_revoke_routes() -> Result<()> {
     use terust_model::{ProxyKind, SshOptions, SshProxy};
     let v = fixture()?;

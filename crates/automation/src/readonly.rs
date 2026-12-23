@@ -2,10 +2,23 @@
 //! construct a query. An unrecognized operation requires the same approval
 //! as a write, even when it is in a branch that might never execute.
 mod shell;
-mod text;
-pub(super) use shell::compile;
+pub(super) mod text;
+mod tools;
+pub(super) use shell::{Plan, plan};
+
+#[cfg(test)]
+fn compile(input: &str) -> Result<String, Review> {
+    match plan(input, &Default::default())? {
+        Plan::Shell(script) => Ok(script),
+        Plan::Files(_) => Err(Review::Unknown),
+    }
+}
 
 const ENV: &str = "/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin LC_ALL=C";
+
+fn quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum Review {
@@ -38,9 +51,8 @@ fn command(cmd: &str, args: &[&str], piped: bool) -> Result<String, Review> {
         out.push_str(" --no-pager");
     }
     for arg in args {
-        out.push_str(" '");
-        out.push_str(&arg.replace('\'', "'\\''"));
-        out.push('\'');
+        out.push(' ');
+        out.push_str(&quote(arg));
     }
     Ok(out)
 }
@@ -87,14 +99,14 @@ fn writes(cmd: &str, args: &[&str]) -> bool {
     }
 }
 
-fn flags(args: &[&str], allowed: &str) -> bool {
+pub(super) fn flags(args: &[&str], allowed: &str) -> bool {
     args.iter().all(|s| {
         s.strip_prefix('-')
             .is_some_and(|f| !f.is_empty() && f.chars().all(|c| allowed.contains(c)))
     })
 }
 
-fn count(s: &str) -> bool {
+pub(super) fn count(s: &str) -> bool {
     s.bytes().all(|b| b.is_ascii_digit()) && matches!(s.parse::<u32>(), Ok(1..=10000))
 }
 
@@ -175,7 +187,7 @@ fn query(cmd: &str, args: &[&str]) -> bool {
         "journalctl" => journal(args),
         "dmesg" => flags(args, "THkx"),
         "cat" | "sha256sum" | "md5sum" => !args.is_empty() && args.iter().all(|p| system_file(p)),
-        "head" | "tail" | "wc" | "grep" | "cut" | "sort" | "uniq" => {
+        "head" | "tail" | "wc" | "grep" | "cut" | "sort" | "uniq" | "sed" | "awk" => {
             let Some((path, opts)) = args.split_last() else {
                 return false;
             };

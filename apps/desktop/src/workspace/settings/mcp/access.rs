@@ -31,6 +31,30 @@ fn level(mode: Access) -> Access {
     }
 }
 
+pub(super) fn query_summary(policy: &Policy) -> String {
+    let q = &policy.queries;
+    let mut detail = String::new();
+    if q.docker {
+        detail.push_str(if q.docker_logs {
+            "\nDocker queries and container logs"
+        } else {
+            "\nDocker queries"
+        });
+    }
+    if q.git {
+        detail.push_str("\nGit queries in the trusted SFTP repository");
+    }
+    if let Some(k) = &q.kubernetes {
+        detail.push_str(&format!(
+            "\nKubernetes {} / {}{}",
+            k.context,
+            k.namespace,
+            if k.logs { " including pod logs" } else { "" }
+        ));
+    }
+    detail
+}
+
 fn files_enabled(mode: Access) -> Files {
     match mode {
         Access::ReadOnly => Files::Read,
@@ -47,6 +71,9 @@ fn select(policy: &mut Policy, mode: Access) {
     if mode == Access::ReadOnly {
         policy.snippets.clear();
     }
+    if !matches!(mode, Access::ReadOnly | Access::AskBeforeChanges) {
+        policy.queries = Default::default();
+    }
     // Preserve an older, narrower SFTP grant even when changing advanced options.
     if policy.files != Files::Disabled && policy.files == files_enabled(policy.access) {
         policy.files = files_enabled(mode);
@@ -57,7 +84,7 @@ fn select(policy: &mut Policy, mode: Access) {
 impl Panel {
     fn set_access(&mut self, mode: Access, cx: &mut Context<Self>) {
         select(&mut self.policy, mode);
-        if level(mode) != Access::AskBeforeChanges {
+        if !matches!(level(mode), Access::ReadOnly | Access::AskBeforeChanges) {
             self.advanced_access = false;
         }
         self.message = None;
@@ -96,14 +123,14 @@ impl Panel {
             cx,
         )));
         body = body.child(note(match mode {
-            Access::ReadOnly => "Only built-in system queries and authorized file reads. Other commands and scripts are blocked.",
-            Access::AskBeforeChanges => "Built-in system queries run automatically. Other commands, scripts and file changes need approval.",
+            Access::ReadOnly => "Only built-in diagnostics, enabled queries and authorized file reads. Other commands and scripts are blocked.",
+            Access::AskBeforeChanges => "Built-in diagnostics, enabled queries and authorized file reads run automatically. Other commands, scripts and file changes need approval.",
             Access::Ask => "Approve every command, shared script and file change.",
             Access::SnippetsOnly => "Only shared scripts can run, without approval. File changes still need approval.",
             Access::Full => "Commands, shared scripts and shells run without approval. Shell access is not limited to the SFTP folder.",
             Access::Disabled => unreachable!(),
         }));
-        if level(mode) == Access::AskBeforeChanges {
+        if matches!(level(mode), Access::ReadOnly | Access::AskBeforeChanges) {
             let label = if self.advanced_access {
                 "Hide advanced options"
             } else {
@@ -115,7 +142,7 @@ impl Panel {
                     cx.notify();
                 }),
             )));
-            if self.advanced_access {
+            if self.advanced_access && level(mode) == Access::AskBeforeChanges {
                 for (id, restriction, label) in [
                     (
                         "mcp-every",
@@ -147,10 +174,78 @@ impl Panel {
             }
         }
         let files = self.policy.files != Files::Disabled;
+        if self.advanced_access && matches!(mode, Access::ReadOnly | Access::AskBeforeChanges) {
+            let q = &self.policy.queries;
+            body = body.child(
+                Checkbox::new("mcp-docker")
+                    .checked(q.docker)
+                    .label("Docker queries on the local daemon")
+                    .on_click(cx.listener(|s, v: &bool, _, cx| {
+                        s.policy.queries.docker = *v;
+                        s.policy.queries.docker_logs &= *v;
+                        cx.notify();
+                    })),
+            );
+            if q.docker {
+                body = body.child(
+                    Checkbox::new("mcp-docker-logs")
+                        .checked(q.docker_logs)
+                        .label("Read container logs")
+                        .on_click(cx.listener(|s, v: &bool, _, cx| {
+                            s.policy.queries.docker_logs = *v;
+                            cx.notify();
+                        })),
+                );
+            }
+            if files {
+                body = body
+                    .child(
+                        Checkbox::new("mcp-git")
+                            .checked(q.git)
+                            .label("Git queries in the SFTP folder")
+                            .on_click(cx.listener(|s, v: &bool, _, cx| {
+                                s.policy.queries.git = *v;
+                                cx.notify();
+                            })),
+                    )
+                    .child(note(
+                        "Choose a trusted repository root with trusted Git configuration.",
+                    ));
+            }
+            body = body.child(
+                Checkbox::new("mcp-kube")
+                    .checked(q.kubernetes.is_some())
+                    .label("Kubernetes queries")
+                    .on_click(cx.listener(|s, v: &bool, _, cx| {
+                        s.policy.queries.kubernetes = v.then(Default::default);
+                        cx.notify();
+                    })),
+            );
+            if let Some(k) = &q.kubernetes {
+                body = body
+                    .child(note(
+                        "Use a trusted, read-only context in /etc/terust/kubeconfig on this host.",
+                    ))
+                    .child(field(&self.kube_context))
+                    .child(field(&self.kube_namespace))
+                    .child(
+                        Checkbox::new("mcp-kube-logs")
+                            .checked(k.logs)
+                            .label("Read pod logs in this namespace")
+                            .on_click(cx.listener(|s, v: &bool, _, cx| {
+                                if let Some(k) = &mut s.policy.queries.kubernetes {
+                                    k.logs = *v;
+                                }
+                                cx.notify();
+                            })),
+                    );
+            }
+        }
         body = body.child(
             switch(p, "mcp-files", "SFTP access", files).on_click(cx.listener(
                 move |s, _, _, cx| {
                     s.policy.files = if files {
+                        s.policy.queries.git = false;
                         Files::Disabled
                     } else {
                         files_enabled(s.policy.access)
@@ -179,6 +274,26 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::{Access, Files, MODES, Policy, file_summary, level, select};
+
+    #[test]
+    fn only_restricted_query_modes_keep_optional_grants() {
+        for mode in [
+            Access::Disabled,
+            Access::Ask,
+            Access::SnippetsOnly,
+            Access::Full,
+        ] {
+            let mut policy = Policy::default();
+            select(&mut policy, Access::ReadOnly);
+            assert!(super::query_summary(&policy).is_empty());
+            policy.queries.docker = true;
+            policy.queries.docker_logs = true;
+            select(&mut policy, Access::AskBeforeChanges);
+            assert!(super::query_summary(&policy).contains("container logs"));
+            select(&mut policy, mode);
+            assert!(policy.queries.disabled());
+        }
+    }
 
     #[test]
     fn three_levels_keep_v32_restrictions_and_remove_incompatible_permissions() {

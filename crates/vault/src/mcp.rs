@@ -47,6 +47,28 @@ pub enum Files {
 }
 
 #[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClusterReads {
+    pub context: String,
+    pub namespace: String,
+    pub logs: bool,
+}
+
+#[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct QueryAccess {
+    pub docker: bool,
+    pub docker_logs: bool,
+    pub git: bool,
+    pub kubernetes: Option<ClusterReads>,
+}
+
+impl QueryAccess {
+    pub fn disabled(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
+#[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Policy {
     pub access: Access,
     pub snippets: BTreeMap<i64, Vec<u8>>,
@@ -54,6 +76,8 @@ pub struct Policy {
     pub root: String,
     pub logs: bool,
     pub group: Option<String>,
+    #[serde(default, skip_serializing_if = "QueryAccess::disabled")]
+    pub queries: QueryAccess,
 }
 
 impl Policy {
@@ -62,6 +86,45 @@ impl Policy {
     }
 
     fn validate_access(&self) -> Result<()> {
+        let q = &self.queries;
+        ensure!(
+            q.disabled() || matches!(self.access, Access::ReadOnly | Access::AskBeforeChanges),
+            "Optional queries require Read Only or Ask Before Changes."
+        );
+        ensure!(
+            !q.docker_logs || q.docker,
+            "Enable Docker queries before granting log access."
+        );
+        ensure!(
+            !q.git
+                || (self.files != Files::Disabled
+                    && self.root.starts_with('/')
+                    && self.root.split('/').any(|s| !matches!(s, "" | "."))
+                    && !self.root.split('/').any(|s| s == "..")
+                    && !self.root.contains(char::is_control)),
+            "Choose a trusted Git repository as the SFTP folder."
+        );
+        if let Some(k) = &q.kubernetes {
+            ensure!(
+                !k.context.is_empty()
+                    && k.context.len() <= 253
+                    && !k.context.starts_with('-')
+                    && k.context
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_.:@/-".contains(&b)),
+                "Enter a Kubernetes context."
+            );
+            ensure!(
+                !k.namespace.is_empty()
+                    && k.namespace.len() <= 63
+                    && !k.namespace.starts_with('-')
+                    && !k.namespace.ends_with('-')
+                    && k.namespace
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+                "Enter one Kubernetes namespace."
+            );
+        }
         ensure!(
             self.access != Access::ReadOnly
                 || (self.files != Files::Write && self.snippets.is_empty()),

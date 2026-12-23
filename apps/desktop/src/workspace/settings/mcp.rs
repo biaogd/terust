@@ -34,6 +34,8 @@ pub(super) struct Panel {
     verification_error: Option<String>,
     name: Entity<InputState>,
     root: Entity<InputState>,
+    kube_context: Entity<InputState>,
+    kube_namespace: Entity<InputState>,
     selected: Option<i64>,
     host: Option<HostId>,
     policy: Policy,
@@ -132,6 +134,8 @@ impl Panel {
             verification_error: None,
             name,
             root,
+            kube_context: cx.new(|cx| InputState::new(w, cx).placeholder("Kubernetes context")),
+            kube_namespace: cx.new(|cx| InputState::new(w, cx).placeholder("Namespace")),
             host,
             selected: None,
             policy: Default::default(),
@@ -222,7 +226,13 @@ impl Panel {
             } else {
                 Policy::default()
             };
-            self.advanced_access = matches!(self.policy.access, Access::Ask | Access::SnippetsOnly);
+            self.advanced_access = matches!(self.policy.access, Access::Ask | Access::SnippetsOnly)
+                || !self.policy.queries.disabled();
+            let cluster = self.policy.queries.kubernetes.clone().unwrap_or_default();
+            self.kube_context
+                .update(cx, |i, cx| i.set_value(cluster.context, w, cx));
+            self.kube_namespace
+                .update(cx, |i, cx| i.set_value(cluster.namespace, w, cx));
             self.root.update(cx, |input, cx| {
                 input.set_value(self.policy.root.clone(), w, cx)
             });
@@ -488,6 +498,10 @@ impl Panel {
             .cloned()
             .collect::<Vec<_>>();
         let mut policy = self.policy.clone();
+        if let Some(k) = &mut policy.queries.kubernetes {
+            k.context = self.kube_context.read(cx).value().trim().into();
+            k.namespace = self.kube_namespace.read(cx).value().trim().into();
+        }
         policy.root = self.root.read(cx).value().trim().into();
         policy.group = group.then(|| group_name.clone());
         if policy.access == Access::Disabled {
@@ -507,11 +521,12 @@ impl Panel {
                 .unwrap_or_default()
         );
         let detail = format!(
-            "{} · SFTP: {} · {} shared scripts · Logs: {}\n\n{}",
+            "{} · SFTP: {} · {} shared scripts · Logs: {}{}\n\n{}",
             access::summary(policy.access),
             access::file_summary(&policy),
             policy.snippets.len(),
             policy.logs,
+            access::query_summary(&policy),
             targets
                 .iter()
                 .map(|target @ (h, _)| {

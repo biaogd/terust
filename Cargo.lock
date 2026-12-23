@@ -7438,6 +7438,8 @@ dependencies = [
  "anyhow",
  "async-channel 2.5.0",
  "base64 0.23.1",
+ "glob",
+ "md-5",
  "ring",
  "serde",
  "serde_json",

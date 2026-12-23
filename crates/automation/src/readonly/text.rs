@@ -23,7 +23,50 @@ pub(super) fn filter(cmd: &str, args: &[&str]) -> bool {
         ("tr", ["-s" | "-d", a]) => !a.starts_with('-'),
         ("tr", ["-s" | "-ds", a, b]) => !a.starts_with('-') && !b.starts_with('-'),
         ("sha256sum" | "md5sum", []) => true,
+        ("awk" | "sed", _) => Lines::parse(cmd, args).is_some(),
         _ => false,
+    }
+}
+
+// Parse whole programs. In particular, never append an arbitrary awk
+// expression or a second sed instruction after a recognized prefix.
+#[derive(Debug)]
+pub(crate) enum Lines {
+    Range(usize, usize),
+    Fields(Vec<usize>),
+}
+
+impl Lines {
+    pub(crate) fn parse(cmd: &str, args: &[&str]) -> Option<Self> {
+        let number = |s: &str| {
+            if s.starts_with('0') || !count(s) {
+                return None;
+            }
+            s.parse::<usize>().ok()
+        };
+        match (cmd, args) {
+            ("sed", ["-n", range]) => {
+                let range = range.strip_suffix('p')?;
+                let (lo, hi) = range.split_once(',').unwrap_or((range, range));
+                let (lo, hi) = (number(lo)?, number(hi)?);
+                (lo <= hi).then_some(Self::Range(lo, hi))
+            }
+            ("awk", [expr]) => {
+                if let Some(limit) = expr.strip_prefix("NR<=") {
+                    return Some(Self::Range(1, number(limit)?));
+                }
+                let fields = expr.strip_prefix("{print ")?.strip_suffix('}')?;
+                let columns = fields
+                    .split(',')
+                    .map(|s| {
+                        let index = number(s.trim_matches(' ').strip_prefix('$')?)?;
+                        (index <= 256).then_some(index - 1)
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                (columns.len() <= 16).then_some(Self::Fields(columns))
+            }
+            _ => None,
+        }
     }
 }
 

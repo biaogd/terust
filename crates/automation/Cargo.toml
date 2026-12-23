@@ -8,6 +8,8 @@ license.workspace = true
 [dependencies]
 tree-sitter.workspace = true
 tree-sitter-bash.workspace = true
+md-5.workspace = true
+glob.workspace = true
 terust-ssh.workspace = true
 terust-session.workspace = true
 terust-terminal.workspace = true

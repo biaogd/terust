@@ -8,6 +8,8 @@ use tokio::io::AsyncReadExt;
 
 const LIMIT: usize = 512 * 1024;
 const DIRECTORY_LIMIT: usize = 500;
+mod inspect;
+pub(crate) use inspect::{Batch, Gate};
 
 pub(super) struct LocalUpload(String);
 
