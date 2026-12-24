@@ -288,6 +288,7 @@ impl Render for Overlay {
             .max_h((viewport.height - px(210.)).clamp(px(60.), px(280.)))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
+            .pr_4()
             .gap_2()
             .child(
                 div()
@@ -354,7 +355,9 @@ impl Render for Overlay {
                 col()
                     .p_3()
                     .gap_3()
-                    .child(div().relative().child(body).child(
+                    // A block places the absolute scrollbar after the body. Flex
+                    // anchors its track to the same origin as the scroll viewport.
+                    .child(col().relative().child(body).child(
                         Scrollbar::vertical(&self.scroll).scrollbar_show(ScrollbarShow::Always),
                     ))
                     .child(

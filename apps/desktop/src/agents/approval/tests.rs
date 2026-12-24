@@ -367,9 +367,18 @@ fn long_requests_scroll_and_drag_inside_the_window(cx: &mut TestAppContext) {
             <= ui.debug_bounds("approval-command").unwrap().top()
     );
     let before = ui.debug_bounds("approval-card").unwrap();
+    let text = ui.debug_bounds("approval-request").unwrap();
+    let command = ui.debug_bounds("approval-command").unwrap();
+    let mods = Modifiers::default();
+    // A misplaced track used to intercept clicks below the floating card.
+    ui.simulate_click(
+        point(text.right() - px(8.), before.bottom() + px(40.)),
+        mods,
+    );
+    ui.run_until_parked();
+    assert_eq!(ui.debug_bounds("approval-command").unwrap(), command);
     let grip = ui.debug_bounds("approval-grip").unwrap().center();
     let end = grip - point(px(210.), px(0.));
-    let mods = Modifiers::default();
     ui.simulate_mouse_down(grip, MouseButton::Left, mods);
     ui.simulate_mouse_move(grip - point(px(20.), px(0.)), MouseButton::Left, mods);
     ui.simulate_mouse_move(end, MouseButton::Left, mods);
@@ -390,9 +399,21 @@ fn long_requests_scroll_and_drag_inside_the_window(cx: &mut TestAppContext) {
     let text = ui.debug_bounds("approval-request").unwrap();
     let with_risk = ui.debug_bounds("approval-reason").unwrap().size.height;
     assert!(text.size.height > px(90.), "{text:?}");
-    assert!(text.bottom() <= ui.debug_bounds("approval-allow").unwrap().top());
+    let allow = ui.debug_bounds("approval-allow").unwrap();
+    assert!(text.bottom() <= allow.top());
     let command = ui.debug_bounds("approval-command").unwrap();
     assert!(command.size.height > text.size.height, "{command:?}");
+    // The track follows the viewport after moving the card and resizing the window.
+    let track_x = text.right() - px(8.);
+    assert!(command.right() < track_x);
+    ui.simulate_click(point(track_x, text.bottom() - px(8.)), mods);
+    ui.run_until_parked();
+    let last = ui.debug_bounds("approval-command").unwrap();
+    assert!(last.bottom() <= text.bottom(), "{last:?} in {text:?}");
+    assert_eq!(ui.debug_bounds("approval-allow").unwrap(), allow);
+    ui.simulate_click(point(track_x, text.top() + px(8.)), mods);
+    ui.run_until_parked();
+    assert_eq!(ui.debug_bounds("approval-command").unwrap(), command);
     ui.simulate_event(gpui::ScrollWheelEvent {
         position: text.center(),
         delta: gpui::ScrollDelta::Pixels(point(px(0.), px(-100.))),
