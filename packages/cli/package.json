@@ -28,7 +28,7 @@
     "prepack": "node -e \"require('node:fs').copyFileSync('../../LICENSE','LICENSE')\""
   },
   "dependencies": {
-    "@babel/core": "7.29.21",
+    "@babel/core": "8.1.9",
     "@babel/plugin-transform-typescript": "7.29.20",
     "babel-preset-solid": "1.9.19",
     "esbuild": "0.28.2",
