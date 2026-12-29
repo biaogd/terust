@@ -4,9 +4,9 @@
 
 ## 公开源码验收
 
-- **v0.2.7 · Docker、Monitor 与插件宿主**。参照 macOS Termius 10.4.1 的 SSH 会话、设置与主题。插件属于 Terust 扩展，原版同场景待对照。[宿主回归](apps/desktop/src/plugins/tests.rs)覆盖插件窗口和 SSH 集成。[Docker 测试](plugins/docker/tests/manager.test.ts)与 [Monitor 测试](plugins/monitor/tests)覆盖资源管理、免密 sudo、采样和图表。[SolidJS 测试](packages/tests)覆盖组件与增量更新。
+- **v0.2.8 · Docker、Monitor 与插件宿主**。参照 macOS Termius 10.4.1 的 SSH 会话、设置与主题。插件属于 Terust 扩展，原版同场景待对照。[宿主回归](apps/desktop/src/plugins/tests.rs)覆盖插件窗口和 SSH 集成。[Docker 测试](plugins/docker/tests/manager.test.ts)与 [Monitor 测试](plugins/monitor/tests)覆盖资源管理、免密 sudo、采样和图表。[SolidJS 测试](packages/tests)覆盖组件与增量更新。
 
-- **v0.2.7 · MCP 审批滚动条**。macOS Termius 10.4.1 未见对应 MCP 入口。[审批浮窗测试](apps/desktop/src/agents/approval/tests.rs)检查滚动条在请求视口内的布局。
+- **v0.2.8 · MCP 审批滚动条**。macOS Termius 10.4.1 未见对应 MCP 入口。[审批浮窗测试](apps/desktop/src/agents/approval/tests.rs)检查滚动条在请求视口内的布局。
 
 - **v0.2.6 · MCP 混合巡检与 Jev 复核**。macOS Termius 10.4.1 未见对应 MCP 入口。Terust 可在一次调用中按顺序执行系统检查和授权目录内的文件查询。[组合测试](crates/automation/src/readonly/tests/combinations.rs)、[模拟接口测试](crates/automation/src/jev/tests.rs)和[回环 SSH 测试](apps/desktop/tests/mcp.rs)覆盖条件执行、授权边界和脱敏模板。沿用 Vault v32。
 

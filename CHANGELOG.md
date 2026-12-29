@@ -1,8 +1,8 @@
 [Terust](README.md) · [简体中文](#中文版)
 
-# Terust 0.2.7 · Docker and Monitor over SSH · 2026-12-29
+# Terust 0.2.8 · Docker and Monitor over SSH · 2026-12-29
 
-**Back up your vault before upgrading.** Finish transfers and quit Terust and all MCP clients. Terust 0.2.7 keeps the v32 vault format used by 0.2.6. Restart your MCP clients after installation.
+**Back up your vault before upgrading.** Finish transfers and quit Terust and all MCP clients. Terust 0.2.8 keeps the v32 vault format used by 0.2.6. Restart your MCP clients after installation.
 
 - **Docker and Monitor** are included. Open **Plugins** in the SSH toolbar to use your existing connection. Manage plugins in **Settings → Plugins**.
 - **Docker** lists containers, images, volumes and networks. View logs or open a shell inside a running container. If access to the default Docker socket is denied, the plugin can retry with passwordless `sudo -n docker`.
@@ -147,9 +147,9 @@ The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includ
 
 ## 中文版
 
-**Terust 0.2.7 通过 SSH 使用 Docker 和 Monitor · 2026-12-29**
+**Terust 0.2.8 通过 SSH 使用 Docker 和 Monitor · 2026-12-29**
 
-**升级前请完成传输，退出 Terust 和所有 MCP 客户端，并备份整个 Vault。** 0.2.7 沿用 0.2.6 的 Vault v32 格式。安装后请重启 MCP 客户端。
+**升级前请完成传输，退出 Terust 和所有 MCP 客户端，并备份整个 Vault。** 0.2.8 沿用 0.2.6 的 Vault v32 格式。安装后请重启 MCP 客户端。
 
 - **内置 Docker 和 Monitor**。在 SSH 工具栏打开 **Plugins** 即可复用当前连接。在 **Settings → Plugins** 中管理插件。
 - **Docker** 支持管理容器、镜像、卷和网络，查看日志或直接进入运行中的容器。默认 Docker 套接字拒绝访问时，插件可以用免密 `sudo -n docker` 重试。

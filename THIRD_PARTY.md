@@ -429,7 +429,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [lebe](https://crates.io/crates/lebe/0.5.3) | 0.5.3 | `BSD-3-Clause` |
 | [libc](https://crates.io/crates/libc/0.2.191) | 0.2.191 | `MIT OR Apache-2.0` |
 | [libfuzzer-sys](https://crates.io/crates/libfuzzer-sys/0.4.13) | 0.4.13 | `(MIT OR Apache-2.0) AND NCSA` |
-| [libgit2-sys](https://crates.io/crates/libgit2-sys/0.18.8+1.9.7) | 0.18.8+1.9.7 | `MIT OR Apache-2.0` |
+| [libgit2-sys](https://crates.io/crates/libgit2-sys/0.18.9+1.9.8) | 0.18.9+1.9.8 | `MIT OR Apache-2.0` |
 | [libloading](https://crates.io/crates/libloading/0.8.9) | 0.8.9 | `ISC` |
 | [libm](https://crates.io/crates/libm/0.2.16) | 0.2.16 | `MIT` |
 | [libredox](https://crates.io/crates/libredox/0.1.25) | 0.1.25 | `MIT` |

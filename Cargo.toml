@@ -3,7 +3,7 @@ members = ["apps/desktop", "crates/*", "plugins/ui-gallery", "plugins/session-in
 resolver = "3"
 
 [workspace.package]
-version = "0.2.7"
+version = "0.2.8"
 edition = "2024"
 publish = false
 license = "GPL-3.0-only"
