@@ -5,6 +5,11 @@
     "solid",
     "cli"
   ],
+  "overrides": {
+    "babel-plugin-jsx-dom-expressions": {
+      "parse5": "8.1.1"
+    }
+  },
   "scripts": {
     "pack:plugins": "node pack.mjs",
     "test": "npm run pack:plugins && node --test tests/npm-smoke.mjs"

@@ -977,8 +977,8 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [yeslogic-fontconfig-sys](https://crates.io/crates/yeslogic-fontconfig-sys/6.0.2) | 6.0.2 | `MIT` |
 | [yoke](https://crates.io/crates/yoke/0.8.4) | 0.8.4 | `Unicode-3.0` |
 | [yoke-derive](https://crates.io/crates/yoke-derive/0.8.4) | 0.8.4 | `Unicode-3.0` |
-| [zbus](https://crates.io/crates/zbus/5.19.0) | 5.19.0 | `MIT` |
-| [zbus_macros](https://crates.io/crates/zbus_macros/5.19.0) | 5.19.0 | `MIT` |
+| [zbus](https://crates.io/crates/zbus/5.19.2) | 5.19.2 | `MIT` |
+| [zbus_macros](https://crates.io/crates/zbus_macros/5.19.2) | 5.19.2 | `MIT` |
 | [zbus_names](https://crates.io/crates/zbus_names/4.3.5) | 4.3.5 | `MIT` |
 | [zcheapstr](https://crates.io/crates/zcheapstr/1.4.0) | 1.4.0 | `MIT` |
 | [zed-async-tar](https://crates.io/crates/zed-async-tar/0.5.0-zed) | 0.5.0-zed | `MIT/Apache-2.0` |
@@ -1002,6 +1002,6 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [zune-core](https://crates.io/crates/zune-core/0.5.4) | 0.5.4 | `MIT OR Apache-2.0 OR Zlib` |
 | [zune-inflate](https://crates.io/crates/zune-inflate/0.2.54) | 0.2.54 | `MIT OR Apache-2.0 OR Zlib` |
 | [zune-jpeg](https://crates.io/crates/zune-jpeg/0.5.15) | 0.5.15 | `MIT OR Apache-2.0 OR Zlib` |
-| [zvariant](https://crates.io/crates/zvariant/5.15.1) | 5.15.1 | `MIT` |
+| [zvariant](https://crates.io/crates/zvariant/5.15.2) | 5.15.2 | `MIT` |
 | [zvariant_derive](https://crates.io/crates/zvariant_derive/5.15.1) | 5.15.1 | `MIT` |
-| [zvariant_utils](https://crates.io/crates/zvariant_utils/4.2.0) | 4.2.0 | `MIT` |
+| [zvariant_utils](https://crates.io/crates/zvariant_utils/4.2.1) | 4.2.1 | `MIT` |
