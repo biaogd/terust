@@ -11,8 +11,16 @@ fn main() {
         println!("cargo:rerun-if-changed={source}");
         let wasm = fs::read(source)
             .expect("Run sh runtimes/quickjs/build.sh before building with quickjs");
-        let engine = engine::new().unwrap();
-        let module = wasmtime::Module::from_binary(&engine, &wasm).unwrap();
+        // Cranelift can exhaust the Windows build script's main stack on QuickJS.
+        // Reserve the extra stack only for this build-time compilation.
+        let module = std::thread::Builder::new()
+            .name("quickjs-aot".into())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || wasmtime::Module::from_binary(&engine::new()?, &wasm))
+            .expect("spawn QuickJS compiler")
+            .join()
+            .expect("QuickJS compiler panicked")
+            .expect("compile QuickJS");
         assert!(
             module.imports().next().is_none(),
             "QuickJS must be self-contained"
