@@ -1,0 +1,14 @@
+id = "monitor"
+name = "Monitor"
+version = "1.4.0"
+abi = 9
+runtime = "javascript"
+permissions = ["session", "theme", "ssh.exec", "timer"]
+toolbar = true
+titlebar_actions = true
+icon = "path:M1 17H8L13 3H16L22 26L26 12H29L32 17H35V20H30L28 17L23 33H20L14 10L10 20H1Z"
+
+[commands]
+reuse = [
+    '''export LC_ALL=C; cd /proc || exit 1; echo B /sys/block/*; echo T $(date +%s) $(getconf PAGESIZE || echo -) $(uname -r); grep ^PRETTY_NAME= /etc/os-release; awk '/^(cpu|ctxt|procs_|Mem|Cached:|Buffers:|Dirty:|Writeback:|Swap|pswp|Tcp:|TCP:|UDP:|some|full)/||FILENAME~/dev|load|uptime/||FILENAME=="diskstats"&&$3!~/^(ram|loop|dm-|md)/{print FILENAME,$0}' uptime stat loadavg meminfo vmstat net/dev net/snmp net/sockstat diskstats pressure/memory pressure/io 2>/dev/null; df -l -B1 -x tmpfs -x devtmpfs --output=source,size,used,itotal,iused,target | head -66; ps -eo pid=,user:24=,nlwp=,s=,rss=,comm= | awk 'NR>1200{print "LIMIT";exit}{f=$1"/stat";r=getline l<f;close(f);if(r<1||l!~/[)] /)next;sub(/^.*[)] /,"",l);split(l,a);f=$1"/io";x=y="-";while((getline z<f)>0){split(z,b);if(b[1]=="read_bytes:")x=b[2];if(b[1]=="write_bytes:")y=b[2]}close(f);print "P",a[20],a[12],a[13],x,y,$0}';'''
+]

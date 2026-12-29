@@ -35,6 +35,8 @@ const INPUT_BUSY: &str =
 
 #[derive(Clone, Copy)]
 pub(crate) enum SessionKind {
+    #[cfg_attr(not(feature = "plugins"), allow(dead_code))]
+    Command,
     Local,
     Serial,
     Ssh,
@@ -45,6 +47,7 @@ impl SessionKind {
     fn label(self) -> &'static str {
         match self {
             Self::Local => "Local",
+            Self::Command => "SSH command",
             Self::Serial => "Serial",
             Self::Ssh => "SSH",
             Self::Telnet => "Telnet",
@@ -433,6 +436,12 @@ impl Terminal {
                 self.network.finished(retry, cx);
                 match self.kind {
                     SessionKind::Local => cx.emit(SessionAction::Close),
+                    SessionKind::Command
+                        if matches!(self.state, State::Closed(ExitReason::Exited(0))) =>
+                    {
+                        cx.emit(SessionAction::Close)
+                    }
+                    SessionKind::Command => cx.emit(SessionAction::Ended),
                     SessionKind::Serial => {
                         if let Some(form) = &mut self.serial {
                             form.connecting = false;
@@ -533,6 +542,7 @@ impl Terminal {
         match &self.state {
             State::Active => match self.kind {
                 SessionKind::Local => "Local shell",
+                SessionKind::Command => "Interactive command",
                 SessionKind::Ssh
                 | SessionKind::Telnet
                 | SessionKind::Mosh
@@ -551,6 +561,7 @@ impl Terminal {
                 "{} exited ({code})",
                 match self.kind {
                     SessionKind::Local => "Shell",
+                    SessionKind::Command => "Command",
                     SessionKind::Serial => "Serial connection",
                     SessionKind::Ssh => "SSH session",
                     SessionKind::Telnet => "Telnet session",
@@ -558,6 +569,11 @@ impl Terminal {
                 }
             ),
         }
+    }
+
+    #[cfg(feature = "plugins")]
+    pub(crate) fn input_focus(&self) -> FocusHandle {
+        self.focus.clone()
     }
 
     pub fn take_focus(&self, w: &mut Window, cx: &App) {
@@ -722,7 +738,8 @@ impl Render for Terminal {
         let view = cx.entity();
         let theme = self.active_theme();
         let completion = self.completion(w, cx);
-        let closed_after_active = self.can_restart();
+        let closed_after_active = self.can_restart()
+            || matches!(self.kind, SessionKind::Command) && matches!(self.state, State::Closed(_));
         col()
             .size_full()
             .bg(rgb(theme.background))
@@ -854,13 +871,15 @@ impl Render for Terminal {
                                 },
                             )),
                         )
-                        .child(session_button(
-                            "reconnect",
-                            "Start over",
-                            true,
-                            || SessionAction::Restart { automatic: false },
-                            cx,
-                        )),
+                        .when(self.can_restart(), |bar| {
+                            bar.child(session_button(
+                                "reconnect",
+                                "Start over",
+                                true,
+                                || SessionAction::Restart { automatic: false },
+                                cx,
+                            ))
+                        }),
                 )
             })
             .when_some(self.input_notice, |body, message| {

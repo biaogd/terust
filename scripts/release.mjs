@@ -6,7 +6,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { dependencySources, digest, projectSources, screenshots } from "./release-sources.mjs";
+import { copyPluginInputs, dependencySources, digest, pluginInputs, projectSources, screenshots } from "./release-sources.mjs";
 
 const run = (cmd, ...args) => execFileSync(cmd, args, { stdio: "inherit" });
 const read = (cmd, ...args) => execFileSync(cmd, args, { encoding: "utf8" }).trim();
@@ -172,25 +172,31 @@ function main() {
     const manifest = process.env.TERUST_PREPARED_SHA256;
     if (sourcesOnly || !manifest) {
       projectSources(work, out, version, values.tagged);
+      run("sh", "scripts/build-release-plugins.sh");
+      for (const file of pluginInputs) {
+        checkPrivatePaths(readFileSync(join("target/quickjs", file)), [process.cwd(), homedir(), "/Users", "/Volumes"]);
+      }
       dependencySources(work, out, version);
     } else {
       const input = "dist/prepared";
       requireThat(process.env.GITHUB_ACTIONS === "true" &&
         digest(readFileSync(join(input, "SHA256SUMS"))) === manifest, "Invalid prepared sources");
       const files = ["THIRD-PARTY-NOTICES.txt", `Terust-${version}-source.tar.gz`, `Terust-${version}-crates.tar.gz`];
-      verify(input, files);
+      verify(input, [...files, ...pluginInputs]);
+      copyPluginInputs(input, "target/quickjs");
       for (const file of files) {
         copyFileSync(join(input, file), join(out, file));
       }
     }
     if (sourcesOnly) {
+      copyPluginInputs("target/quickjs", out);
       checksums(out);
       renameSync(out, dest);
       return;
     }
     const flags = ["--remap-path-prefix=" + process.cwd() + "=/terust", "--remap-path-prefix=" + homedir() + "=/build"];
     const env = { ...process.env, TERUST_BUNDLE_DIR: stage, TERUST_BUILD_NUMBER: values.build,
-      TERUST_DISTRIBUTION: "1", CARGO_ENCODED_RUSTFLAGS: flags.join("\x1f") };
+      TERUST_DISTRIBUTION: "1", TERUST_PREPARED_PLUGINS: "1", CARGO_ENCODED_RUSTFLAGS: flags.join("\x1f") };
     delete env.RUSTFLAGS;
     delete env.TERUST_UPDATE_URL;
     execFileSync("./scripts/build-app.sh", ["--release"], { env, stdio: "inherit" });

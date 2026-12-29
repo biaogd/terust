@@ -8,7 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { checkPrivatePaths, checkVersion, checksums, verify } from "./release.mjs";
 import { assemble, files } from "./release-assets.mjs";
-import { screenshots, sourceFile, sourcePaths } from "./release-sources.mjs";
+import { copyPluginInputs, pluginInputs, screenshots, sourceFile, sourcePaths } from "./release-sources.mjs";
 import { changes, matrix } from "./ci-matrix.mjs";
 import { invitationDirectory } from "../sync-server/cloudflare/setup-path.mjs";
 
@@ -95,17 +95,48 @@ test("source archive has no implicit inclusion of private or generated files", (
     ".github/workflows/release.yml", "scripts/release.test.mjs", "scripts/test-linux.sh",
     "scripts/ci-matrix.mjs", "scripts/test-workspace.sh", "scripts/test-windows.ps1",
     "scripts/release-assets.mjs", "scripts/archive-linux.sh", "scripts/package-linux.sh", "scripts/package-windows.ps1",
-    "scripts/terust.iss", "scripts/about.toml",
+    "scripts/terust.iss", "scripts/about.toml", "scripts/build-release-plugins.sh",
+    "packages/cli/bundle.ts", "packages/ui/layout.tsx", "runtimes/quickjs/build.sh",
+    "packages/package-lock.json", "packages/cli/terust.mjs", "packages/cli/template/main.tsx",
+    "packages/solid/package.json", "packages/solid/build.mjs", "packages/solid/tsconfig.build.json",
+    "packages/solid/universal.ts", "packages/solid/components.ts", "packages/solid/patch.ts",
+    "packages/cli/solid.mjs", "packages/tests/solid.tsx",
+    "packages/tests/npm-smoke.mjs",
+    "plugins/docker/src/main.tsx", "plugins/monitor/plugin.toml", "plugins/monitor/bench/tests/solid.rs",
+    "plugins/monitor/bench/src/docker.rs", "plugins/monitor/bench/epoch.jsonl",
+    "plugins/monitor/bench/refresh.jsonl", "docs/plugin-runtime-benchmark.md",
     "crates/xattr-compat/Cargo.toml", "crates/xattr-compat/src/lib.rs"]) {
     assert.ok(sourceFile(file), file);
   }
   for (const file of [".git/config", ".env", "Setup.txt", "id_ed25519", "certificate.p12", "keys/AuthKey.p8",
     "docs/screenshots/private.jpg", "docs/parity/session.png", "docs/acceptance/mcp.md", "docs/private/data.md",
+    "docs/prototypes/docker.html", "docs/prototypes/monitor.html", "plugins/monitor/bench/private.jsonl",
     "sync-server/cloudflare/wrangler.local.jsonc", "sync-server/cloudflare/.dev.vars", "target/release/terust",
+    "plugins/docker/src/lib.rs", "plugins/monitor/src/lib.rs", "target/quickjs/bundled-plugins.json",
+    "packages/solid/dist/index.js", "packages/solid/dist/index.d.ts", "packages/cli/.npmrc", "packages/node_modules/esbuild/package.json",
     "scripts/setup.exe", "scripts/other.iss", "dist/prepared/SHA256SUMS", "scripts/secrets.ps1",
     "apps/desktop/src/../secrets.rs", "apps/desktop/src/.hidden.rs", "apps/desktop/src//invalid.rs"]) {
     assert.equal(sourceFile(file), false, file);
   }
+});
+
+test("portable plugin inputs are verified and only staged for native builds", t => {
+  const dir = mkdtempSync(join(tmpdir(), "terust-bundle-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const prepared = join(dir, "prepared");
+  mkdirSync(prepared);
+  const expected = files("1.2.3", "prepared");
+  for (const name of expected) writeFileSync(join(prepared, name), name);
+  checksums(prepared);
+  verify(prepared, expected);
+  const stage = join(dir, "native");
+  copyPluginInputs(prepared, stage);
+  for (const name of pluginInputs) {
+    assert.equal(readFileSync(join(stage, name), "utf8"), name);
+    for (const kind of ["macos", "linux", "win32"]) assert.ok(!files("1.2.3", kind).includes(name));
+  }
+  writeFileSync(join(prepared, "bundled-plugins.json"), "changed");
+  assert.throws(() => verify(prepared, expected));
 });
 
 test("embedded home or checkout paths stop packaging", () => {

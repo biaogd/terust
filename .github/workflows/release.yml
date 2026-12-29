@@ -55,6 +55,13 @@ jobs:
           echo '45520df8680978a6e7c4023ace0e3f311c73efc208cd68e5a7f4ed4822fa0349  about.tgz' | shasum -a 256 -c -
           mkdir -p tools
           tar -xzf about.tgz --strip-components 1 -C tools cargo-about-0.9.3-aarch64-apple-darwin/cargo-about
+          curl -fsSL --retry 3 --proto '=https' https://ziglang.org/download/0.16.0/zig-aarch64-macos-0.16.0.tar.xz -o zig.tar.xz
+          echo 'b23d70deaa879b5c2d486ed3316f7eaa53e84acf6fc9cc747de152450d401489  zig.tar.xz' | shasum -a 256 -c -
+          tar -xf zig.tar.xz
+          echo "$RUNNER_TEMP/zig-aarch64-macos-0.16.0" >> "$GITHUB_PATH"
+          curl -fsSL --retry 3 --proto '=https' https://registry.npmjs.org/@oven/bun-darwin-aarch64/-/bun-darwin-aarch64-1.5.0.tgz -o bun.tgz
+          echo 'e13c4061909f55871b8d62d20894079d21f2e8c3be5dc55eca7b60b8a6225197ee62c40055bdccd2eacb6f87ba1a4528b0beabde17db654c2f8ca4e21b7b8d35  bun.tgz' | shasum -a 512 -c -
+          tar -xzf bun.tgz --strip-components 2 -C tools package/bin/bun
           echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
       - name: Prepare shared sources and notices
         id: sources
@@ -62,7 +69,10 @@ jobs:
           RUSTUP_TOOLCHAIN: '1.100.0'
           TAG: ${{ steps.version.outputs.tag }}
         run: |
+          rustup target add wasm32-unknown-unknown
           cargo fetch --locked
+          npm ci --prefix packages --ignore-scripts --no-audit --no-fund
+          bun test ./packages/tests ./plugins/docker/tests ./plugins/monitor/tests
           args=(--sources-only --tag "$TAG")
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then args+=(--tagged); fi
           node scripts/release.mjs "${args[@]}"

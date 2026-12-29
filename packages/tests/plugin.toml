@@ -1,0 +1,6 @@
+id = "tsx-test"
+name = "SDK Test"
+version = "0.1.0"
+abi = 8
+runtime = "javascript"
+permissions = ["session","timer","ssh.stream"]

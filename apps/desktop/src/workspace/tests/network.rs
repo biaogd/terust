@@ -113,6 +113,11 @@ fn ssh_outage_and_path_switch_keep_one_tab_and_never_replay_input(cx: &mut TestA
     };
     wait_for(w, &active);
     let first = current(w);
+    #[cfg(feature = "plugins")]
+    let original = {
+        wait_for(w, |w| w.debug_bounds("plugins").is_some());
+        w.update(|_, cx| first.read(cx).plugin_session().unwrap())
+    };
     // Even an incorrect offline hint must be reversible if SSH still responds.
     paths.send_replace(Path::Unavailable);
     w.run_until_parked();
@@ -142,6 +147,13 @@ fn ssh_outage_and_path_switch_keep_one_tab_and_never_replay_input(cx: &mut TestA
     w.executor().advance_clock(Duration::from_secs(4));
     wait_for(w, |w| current(w) != first && active(w));
     let second = current(w);
+    #[cfg(feature = "plugins")]
+    {
+        assert!(original.connection().is_none());
+        wait_for(w, |w| {
+            w.update(|_, cx| second.read(cx).plugin_session().is_some())
+        });
+    }
     w.update(|_, cx| assert_eq!(second.read(cx).network_message(), None));
     w.simulate_input("after-reconnect");
     wait_for(w, |w| {

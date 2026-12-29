@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "skipLibCheck": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowArbitraryExtensions": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "@terust/ui",
+    "paths": {
+      "@terust/solid": ["./solid/index.ts"],
+      "@terust/solid/*": ["./solid/*"],
+      "solid-js": ["./node_modules/solid-js"],
+      "solid-js/*": ["./node_modules/solid-js/*"],
+      "@terust/ui": ["./ui/index.ts"],
+      "@terust/ui/jsx-runtime": ["./ui/jsx-runtime.ts"],
+      "@terust/ui/jsx-dev-runtime": ["./ui/jsx-runtime.ts"]
+    }
+  },
+  "include": [
+    "protocol",
+    "solid/*.ts",
+    "host",
+    "ui",
+    "tests/src",
+    "../plugins/tsx-gallery/src",
+    "../plugins/monitor/src",
+    "../plugins/docker/src"
+  ]
+}

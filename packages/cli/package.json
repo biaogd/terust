@@ -1,0 +1,37 @@
+{
+  "name": "@terust/cli",
+  "version": "0.3.0",
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "description": "Create and bundle Terust TSX plugins with Node.js",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/biaogd/terust.git",
+    "directory": "packages/cli"
+  },
+  "files": [
+    "terust.mjs",
+    "solid.mjs",
+    "template",
+    "LICENSE"
+  ],
+  "bin": {
+    "terust": "./terust.mjs"
+  },
+  "scripts": {
+    "prepack": "node -e \"require('node:fs').copyFileSync('../../LICENSE','LICENSE')\""
+  },
+  "dependencies": {
+    "@babel/core": "7.29.21",
+    "@babel/plugin-transform-typescript": "7.29.20",
+    "babel-preset-solid": "1.9.19",
+    "esbuild": "0.28.2",
+    "smol-toml": "1.9.1"
+  }
+}

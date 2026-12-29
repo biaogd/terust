@@ -1,0 +1,11 @@
+id = "tsx-gallery"
+name = "TSX Gallery"
+version = "0.7.0"
+abi = 9
+runtime = "javascript"
+permissions = ["session", "ssh.exec", "storage", "theme", "terminal.open"]
+toolbar = true
+icon = "layers"
+
+[commands]
+click = ["uname -s", "/bin/sh"]

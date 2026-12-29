@@ -1,0 +1,32 @@
+{
+  "folder": "tsx-gallery",
+  "responses": [["uname -s","Linux"],["/bin/sh","SHELL_READY\r\n"]],
+  "steps": [
+    ["show","Service overview"],["show","2,428"],["show","Resource history"],["show","CPU peak 81%"],["click","@plot"],["hide","Select a point"],
+    ["click","15m"],["show","Select a point"],["show","10:45"],["hide","10:00"],
+    ["click","30m"],["show","10:30"],["click","1h"],["show","10:00"],
+    ["click","Service details"],["show","region"],["click","services"],["show","[3]"],
+    ["input","services-json-filter"],["type","Worker"],["show","/services/1/name"],["click","Close drawer"],["hide","/services/1/name"],
+    ["click","Insights"],["show","Requests by hour"],["show","Peak hour"],["click","@plot"],["show","Thu   Web"],
+    ["show","79k"],["show","THU"],["click","Daily"],["show","79k"],["click","Clear"],["show","463k"],
+    ["click","Fri"],["show","83k"],["click","Hourly"],["show","FRI"],
+    ["click","Data"],["show","Job history"],["click","Select page"],["show","10 checked"],["show","Daily summary"],["click","Next"],["show","11–18"],["click","Previous"],
+    ["input","density"],["click","Compact"],["input","run-status"],["click","Waiting"],
+    ["click","Failed"],["show","2 selected"],
+    ["input","run-date"],["click","Next month"],["show","2024-03"],["click","2024-03-05"],["show","2024-03-05"],
+    ["show","0 checked"],["click","Ownership"],["hide","Platform"],
+    ["resize","610x640"],["min-width","run-date 60"],["resize","1250x750"],
+    ["click","Controls"],["show","Save notes"],
+    ["input","seconds"],["type","99999"],["click","Save notes"],["show","Enter 1 to 3600 seconds"],
+    ["click","Light theme"],["show","Enter 1 to 3600 seconds"],["click","Follow host"],
+    ["click","Reset"],["hide","Enter 1 to 3600 seconds"],
+    ["click","Save notes"],["show","Save these notes?"],["click","Confirm"],["show","Saved"],
+    ["click","Lists"],["show","Sample stream"],["show","Replica load"],["click","Worker"],["show","Sample stream · Worker"],["show","Dequeued export"],
+    ["click","Services"],["show","▸"],["resize","610x640"],["min-width","split-v-0 400"],
+    ["resize","1250x750"],["click","Overview"],["show","Resource history"],
+    ["input","filter"],["type","none"],["show","No matches"],
+    ["click","Inspect OS"],["show","Linux"],
+    ["click","Terminal"],["terminal","SHELL_READY"],
+    ["disconnect","Disconnected"]
+  ]
+}

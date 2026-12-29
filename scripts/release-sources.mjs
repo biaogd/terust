@@ -4,6 +4,12 @@ import { copyFileSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFil
 import { dirname, join } from "node:path";
 
 export const digest = bytes => createHash("sha256").update(bytes).digest("hex");
+// Portable inputs are verified by the prepared manifest before native builds.
+export const pluginInputs = ["quickjs.wasm", "QuickJS-LICENSE.txt", "bundled-plugins.json"];
+export function copyPluginInputs(from, to) {
+  mkdirSync(to, { recursive: true });
+  for (const file of pluginInputs) copyFileSync(join(from, file), join(to, file));
+}
 const targets = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"];
 const run = (cmd, args) => execFileSync(cmd, args, {
   encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "inherit"],
@@ -22,6 +28,19 @@ export function sourceFile(file) {
     || /^apps\/desktop\/macos\/(?:Info\.plist|Terust\.png)$/.test(file)
     || /^scripts\/(?:release-assets\.mjs|archive-linux\.sh|package-linux\.sh|package-windows\.ps1|terust\.iss)$/.test(file)
     || /^docs\/(?:architecture|guide(?:\.zh-CN)?|mcp(?:\.en)?|sync(?:-design)?|release)\.md$/.test(file)
+    || /^crates\/plugin-protocol\/examples\/typescript\.rs$/.test(file)
+    || /^apps\/desktop\/examples\/(?:docker_ui|ui_gallery)\/(?:Info\.plist|(?:demo\/)?\w+\.rs)$/.test(file)
+    || /^plugins\/(?:session-info|ui-gallery)\/(?:Cargo\.toml|plugin\.toml|src\/lib\.rs)$/.test(file)
+    || /^plugins\/(?:docker|monitor|tsx-gallery)\/(?:README\.md|plugin\.toml|plugin\.d\.toml\.ts|tsconfig\.json|(?:src|tests)\/[\w.-]+\.(?:tsx?|json))$/.test(file)
+    || /^plugins\/monitor\/(?:bench\.sh|bench\/(?:Cargo\.(?:toml|lock)|src\/(?:main|docker)\.rs|tests\/solid\.rs|solid-history\.md|(?:results|refresh|epoch)\.jsonl))$/.test(file)
+    || /^packages\/(?:tsconfig\.json|tests\/plugin\.toml|(?:cli|compiler|host|protocol|solid|tests(?:\/src)?|ui)\/[\w.-]+\.tsx?)$/.test(file)
+    || /^packages\/(?:package(?:-lock)?\.json|pack\.mjs|tests\/npm-smoke\.mjs)$/.test(file)
+    || /^packages\/(?:solid|cli)\/(?:package\.json|README\.md)$/.test(file)
+    || /^packages\/solid\/(?:tsconfig\.build\.json|build\.mjs)$/.test(file)
+    || /^packages\/cli\/(?:terust\.mjs|solid\.mjs|template\/(?:main\.tsx|tsconfig\.json|README\.md))$/.test(file)
+    || /^runtimes\/quickjs\/(?:Cargo\.(?:toml|lock)|src\/lib\.rs|bridge\.c|build\.(?:rs|sh))$/.test(file)
+    || /^scripts\/build-(?:release-plugins|plugin-examples|ui-gallery)\.sh$/.test(file)
+    || /^docs\/(?:plugin-(?:host|ui|tsx|runtime-benchmark)|server-monitor|docker-plugin)\.md$/.test(file)
     || screenshots.includes(file)
     || /^scripts\/(?:about\.toml|build-app\.sh|check-dependencies\.mjs|ci-matrix\.mjs|release(?:-sources|\.test)?\.mjs|sign-macos\.sh|test-(?:linux|workspace)\.sh|test-windows\.ps1)$/.test(file)
     || /^releases\/v[0-9.]+(?:-(?:alpha|beta|rc)\.\d+)?\.md$/.test(file)
@@ -55,6 +74,8 @@ export function projectSources(work, out, version, tagged) {
     if (file === "ROADMAP.md" && localDev) continue;
     if (file !== "ROADMAP.md" && !sourceFile(file)) {
       if (!tagged && /^(?:AGENTS\.md$|scripts\/compare-hosts\.sh$|docs\/(?:parity|acceptance)\/)/.test(file)) continue;
+      // Design drafts are not part of the desktop build.
+      if (!tagged && /^docs\/(?:prototypes\/[\w-]+\.html|systemd-plugin\.md)$/.test(file)) continue;
       throw new Error("Unreviewed release source path: " + file);
     }
     if (!lstatSync(file).isFile()) throw new Error("Expected regular file: " + file);
@@ -68,7 +89,7 @@ export function projectSources(work, out, version, tagged) {
 
 export function buildGraph(target) {
   return run("cargo", ["tree", "--locked", "--offline", "--target", target,
-    "-p", "terust", "-e", "normal,build", "--prefix", "none", "--color", "never", "--format", "{p}"])
+    "-p", "terust", "--features", "bundled-plugins", "-e", "normal,build", "--prefix", "none", "--color", "never", "--format", "{p}"])
     .trim().split(/\r?\n/).map(line => line.split(" (")[0]);
 }
 
@@ -77,7 +98,7 @@ export function buildGraph(target) {
 export function dependencySources(work, out, version) {
   const about = run("cargo", ["about", "--version"]).trim();
   if (about !== "cargo-about 0.9.3") throw new Error("Install cargo-about 0.9.3");
-  const report = JSON.parse(run("cargo", ["about", "generate", "--frozen", "--fail",
+  const report = JSON.parse(run("cargo", ["about", "generate", "--frozen", "--fail", "--features", "terust/bundled-plugins",
     "--config", "scripts/about.toml", "--format", "json"]));
   const required = new Set(targets.flatMap(buildGraph));
   const checksums = new Map();
@@ -90,6 +111,8 @@ export function dependencySources(work, out, version) {
   mkdirSync(dir);
   const label = pkg => pkg.name + " v" + pkg.version;
   const sections = ["Terust " + version + " · Third-party notices · " + targets.join(", ")];
+  copyFileSync("target/quickjs/quickjs.tar.xz", join(dir, "quickjs-2025-09-13-2.tar.xz"));
+  sections.push("QuickJS 2025-09-13\n\n" + readFileSync("target/quickjs/QuickJS-LICENSE.txt", "utf8"));
   const licensed = new Set();
   for (const license of report.licenses) {
     if (!license.text.trim()) throw new Error("Empty license text: " + license.id);

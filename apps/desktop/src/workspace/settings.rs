@@ -33,9 +33,11 @@ enum Page {
     Sftp,
     Logs,
     Mcp,
+    #[cfg(feature = "plugins")]
+    Plugins,
     Shortcuts,
 }
-const PAGES: [(Page, &str); 9] = [
+const PAGES: &[(Page, &str)] = &[
     (Page::Account, "Account"),
     (Page::Synchronization, "Sync"),
     (Page::SshId, "SSH ID"),
@@ -44,6 +46,8 @@ const PAGES: [(Page, &str); 9] = [
     (Page::Sftp, "SFTP"),
     (Page::Logs, "Logs"),
     (Page::Mcp, "MCP"),
+    #[cfg(feature = "plugins")]
+    (Page::Plugins, "Plugins"),
     (Page::Shortcuts, "Shortcuts"),
 ];
 
@@ -103,6 +107,8 @@ struct Settings {
     has_logs: bool,
     mcp: Option<Entity<mcp::Panel>>,
     mcp_scroll: ScrollHandle,
+    #[cfg(feature = "plugins")]
+    plugins: Option<AnyView>,
 }
 
 struct SettingsWindow {
@@ -290,6 +296,8 @@ impl Settings {
             has_logs: false,
             mcp: None,
             mcp_scroll: ScrollHandle::new(),
+            #[cfg(feature = "plugins")]
+            plugins: None,
         }
     }
 
@@ -343,6 +351,13 @@ impl Settings {
         } else if let Some(panel) = &self.mcp {
             panel.update(cx, |panel, _| panel.cancel_verification());
         }
+        #[cfg(feature = "plugins")]
+        if page == Page::Plugins && self.plugins.is_none() {
+            match crate::plugins::settings_panel(cx) {
+                Ok(panel) => self.plugins = Some(panel),
+                Err(err) => self.error = Some(format!("Cannot load plugins · {err:#}")),
+            }
+        }
         if page == Page::Logs {
             self.load_events(cx);
         }
@@ -363,7 +378,7 @@ impl Settings {
             .pl(px(10.))
             .pr(px(18.))
             .gap(px(8.));
-        for (page, name) in PAGES {
+        for &(page, name) in PAGES {
             nav = nav.child(
                 row()
                     .id(name)
@@ -473,6 +488,13 @@ impl Render for Settings {
                 .w((w.viewport_size().width - px(SIDEBAR_WIDTH))
                     .min(px(CARD_WIDTH + 2. * PAGE_PADDING)))
                 .child(self.mcp.clone().unwrap()),
+            #[cfg(feature = "plugins")]
+            Page::Plugins => div()
+                .w((w.viewport_size().width - px(SIDEBAR_WIDTH))
+                    .min(px(CARD_WIDTH + 2. * PAGE_PADDING)))
+                .p(px(PAGE_PADDING))
+                .flex_none()
+                .children(self.plugins.clone()),
             Page::Account => self.account(p, cx),
             Page::Synchronization => div()
                 .w((w.viewport_size().width - px(SIDEBAR_WIDTH))

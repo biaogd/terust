@@ -522,6 +522,18 @@ impl Workspace {
                 .h_full(),
             )
             .children(crate::agents::approval::badge(cx))
+            .children({
+                #[cfg(feature = "plugins")]
+                let entry = self
+                    .active
+                    .as_ref()
+                    .filter(|_| self.pinned.is_none() && !self.new_tab_visible())
+                    .and_then(|active| active.read(cx).plugin_session())
+                    .map(|lease| crate::plugins::entry(lease, p.muted, p.hover, cx));
+                #[cfg(not(feature = "plugins"))]
+                let entry: Option<AnyElement> = None;
+                entry
+            })
             .when(crate::update::available(cx), |bar| {
                 bar.child(
                     button("update-available", "Update", true)

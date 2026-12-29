@@ -21,7 +21,20 @@ enum AuthenticationFixture {
     KeyThenInteractive(Arc<PublicKey>),
 }
 
+#[cfg(feature = "plugins")]
+type Responses = Arc<std::sync::Mutex<std::collections::VecDeque<(String, CommandOutput)>>>;
+
+#[cfg(feature = "plugins")]
+#[derive(Clone, serde::Deserialize)]
+#[serde(untagged)]
+pub enum CommandOutput {
+    Stdout(String),
+    Failure { stderr: String, code: u32 },
+}
+
 pub struct AuthServer {
+    #[cfg(feature = "plugins")]
+    pub responses: Responses,
     pub port: u16,
     stop: Option<oneshot::Sender<()>>,
     task: JoinHandle<std::io::Result<()>>,
@@ -87,8 +100,16 @@ impl AuthServer {
             auth_rejection_time: Duration::from_millis(50),
             ..Default::default()
         };
+        #[cfg(feature = "plugins")]
+        let responses = Responses::default();
         let mut fixture = Fixture {
+            #[cfg(feature = "plugins")]
+            terminal: None,
             auth,
+            #[cfg(feature = "plugins")]
+            shell_open: false,
+            #[cfg(feature = "plugins")]
+            responses: responses.clone(),
             key_accepted: false,
             step: Step::Notice,
         };
@@ -105,6 +126,8 @@ impl AuthServer {
             }
         });
         Ok(Self {
+            #[cfg(feature = "plugins")]
+            responses,
             port,
             stop: Some(stop),
             task,
@@ -134,8 +157,14 @@ enum Step {
 }
 
 struct Fixture {
+    #[cfg(feature = "plugins")]
+    terminal: Option<ChannelId>,
     auth: AuthenticationFixture,
     key_accepted: bool,
+    #[cfg(feature = "plugins")]
+    shell_open: bool,
+    #[cfg(feature = "plugins")]
+    responses: Responses,
     step: Step,
 }
 
@@ -157,7 +186,13 @@ impl Server for Fixture {
 
     fn new_client(&mut self, _: Option<std::net::SocketAddr>) -> Self {
         Self {
+            #[cfg(feature = "plugins")]
+            terminal: None,
             auth: self.auth.clone(),
+            #[cfg(feature = "plugins")]
+            shell_open: false,
+            #[cfg(feature = "plugins")]
+            responses: self.responses.clone(),
             key_accepted: false,
             step: Step::Notice,
         }
@@ -271,7 +306,7 @@ impl server::Handler for Fixture {
     async fn pty_request(
         &mut self,
         channel: ChannelId,
-        _: &str,
+        _term: &str,
         _: u32,
         _: u32,
         _: u32,
@@ -279,11 +314,86 @@ impl server::Handler for Fixture {
         _: &[(Pty, u32)],
         session: &mut Session,
     ) -> Result<()> {
+        #[cfg(feature = "plugins")]
+        if self.shell_open {
+            if _term == "fixture-denied" {
+                session.channel_failure(channel)?;
+                return Ok(());
+            }
+            self.terminal = Some(channel);
+        }
         session.channel_success(channel)?;
         Ok(())
     }
 
+    #[cfg(feature = "plugins")]
+    async fn window_change_request(
+        &mut self,
+        channel: ChannelId,
+        _: u32,
+        _: u32,
+        _: u32,
+        _: u32,
+        session: &mut Session,
+    ) -> Result<()> {
+        if self.terminal == Some(channel) {
+            session.data(channel, b"PTY_RESIZED\r\n".to_vec())?;
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "plugins")]
+    async fn exec_request(
+        &mut self,
+        channel: ChannelId,
+        data: &[u8],
+        session: &mut Session,
+    ) -> Result<()> {
+        // A second SSH login gets a fresh handler and cannot pass this check.
+        anyhow::ensure!(
+            self.shell_open,
+            "Expected the original interactive transport"
+        );
+        let cmd = std::str::from_utf8(data)?;
+        if cmd == "fixture-output" {
+            session.channel_success(channel)?;
+            session.data(channel, b"stdout".to_vec())?;
+            session.extended_data(channel, 1, b"stderr".to_vec())?;
+            session.exit_status_request(channel, 7)?;
+            session.eof(channel)?;
+            session.close(channel)?;
+            return Ok(());
+        }
+        let Some((expected, output)) = self.responses.lock().unwrap().pop_front() else {
+            session.channel_failure(channel)?;
+            return Ok(());
+        };
+        anyhow::ensure!(cmd == expected, "Unexpected fixture command: {cmd}");
+        session.channel_success(channel)?;
+        let code = match output {
+            CommandOutput::Stdout(stdout) => {
+                session.data(channel, stdout.into_bytes())?;
+                if self.terminal == Some(channel) {
+                    return Ok(());
+                }
+                0
+            }
+            CommandOutput::Failure { stderr, code } => {
+                session.extended_data(channel, 1, stderr.into_bytes())?;
+                code
+            }
+        };
+        session.exit_status_request(channel, code)?;
+        session.eof(channel)?;
+        session.close(channel)?;
+        Ok(())
+    }
+
     async fn shell_request(&mut self, channel: ChannelId, session: &mut Session) -> Result<()> {
+        #[cfg(feature = "plugins")]
+        {
+            self.shell_open = true;
+        }
         session.channel_success(channel)?;
         session.data(
             channel,
@@ -297,6 +407,14 @@ impl server::Handler for Fixture {
     }
 
     async fn data(&mut self, channel: ChannelId, data: &[u8], session: &mut Session) -> Result<()> {
+        #[cfg(feature = "plugins")]
+        if self.terminal == Some(channel) && data.ends_with(b"\r") {
+            self.terminal = None;
+            session.exit_status_request(channel, 0)?;
+            session.eof(channel)?;
+            session.close(channel)?;
+            return Ok(());
+        }
         session.data(channel, data.to_vec())?;
         Ok(())
     }

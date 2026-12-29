@@ -1,0 +1,38 @@
+id = "docker"
+name = "Docker"
+version = "1.4.0"
+abi = 8
+runtime = "javascript"
+permissions = ["session", "theme", "ssh.exec", "ssh.stream", "clipboard.write", "terminal.open"]
+toolbar = true
+icon = "path:M1 19h23q2.5 0 4-1.7-1.8-2.7-.6-6.2 3.1 1.3 3.6 4.6 2.1-.9 5 .4-1.2 3.4-5.6 3.5C26.7 28.5 20.4 30 12.5 30 5.3 30 1.8 26.1 1 19M3 14.6h4v3.5H3zm5 0h4v3.5H8zm5 0h4v3.5h-4zm5 0h4v3.5h-4zm-10-4.5h4v3.5H8zm5 0h4v3.5h-4zm5 0h4v3.5h-4zM13 5.6h4v3.5h-4z"
+
+[commands]
+reuse = [
+    "docker ps -a --no-trunc --format '{\"ID\":{{json .ID}},\"Names\":{{json .Names}},\"Image\":{{json .Image}},\"State\":{{json .State}},\"Status\":{{json .Status}},\"Ports\":{{json .Ports}},\"Networks\":{{json .Networks}}}'",
+    "docker image ls --format '{{json .}}'",
+    "docker network ls --format '{{json .}}'",
+    "docker volume ls --format '{{json .}}'",
+    "docker stats --no-stream --no-trunc --format '{{json .}}'",
+    "docker logs --timestamps --tail 100 {hex} 2>&1",
+    "docker inspect --type container --format '{\"Id\":{{json .Id}},\"Name\":{{json .Name}},\"Image\":{{json .Config.Image}},\"Status\":{{json .State.Status}},\"RestartCount\":{{json .RestartCount}},\"Created\":{{json .Created}},\"Started\":{{json .State.StartedAt}},\"Ports\":{{json .NetworkSettings.Ports}}}' {hex}",
+    "sudo -n docker ps -a --no-trunc --format '{\"ID\":{{json .ID}},\"Names\":{{json .Names}},\"Image\":{{json .Image}},\"State\":{{json .State}},\"Status\":{{json .Status}},\"Ports\":{{json .Ports}},\"Networks\":{{json .Networks}}}'",
+    "sudo -n docker image ls --format '{{json .}}'",
+    "sudo -n docker network ls --format '{{json .}}'",
+    "sudo -n docker volume ls --format '{{json .}}'",
+    "sudo -n docker stats --no-stream --no-trunc --format '{{json .}}'",
+    "sudo -n docker logs --timestamps --tail 100 {hex} 2>&1",
+    "sudo -n docker inspect --type container --format '{\"Id\":{{json .Id}},\"Name\":{{json .Name}},\"Image\":{{json .Config.Image}},\"Status\":{{json .State.Status}},\"RestartCount\":{{json .RestartCount}},\"Created\":{{json .Created}},\"Started\":{{json .State.StartedAt}},\"Ports\":{{json .NetworkSettings.Ports}}}' {hex}",
+]
+click = [
+    "docker exec -it {hex} /bin/sh",
+    "docker exec -it {hex} /bin/bash",
+    "docker start {hex}",
+    "docker stop {hex}",
+    "docker restart {hex}",
+    "sudo -n docker exec -it {hex} /bin/sh",
+    "sudo -n docker exec -it {hex} /bin/bash",
+    "sudo -n docker start {hex}",
+    "sudo -n docker stop {hex}",
+    "sudo -n docker restart {hex}",
+]

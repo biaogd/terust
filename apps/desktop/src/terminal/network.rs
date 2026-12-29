@@ -48,6 +48,8 @@ enum Link {
 
 #[derive(Default)]
 pub(super) struct Connection {
+    #[cfg(feature = "plugins")]
+    lease: Option<terust_ssh::ShellLease>,
     link: Link,
     peer: Option<SocketAddr>,
     task: Option<Task<()>>,
@@ -74,6 +76,12 @@ impl Connection {
 }
 
 impl Terminal {
+    #[cfg(feature = "plugins")]
+    pub(crate) fn plugin_session(&self) -> Option<terust_ssh::ShellLease> {
+        let lease = self.network.lease.as_ref()?;
+        (self.is_active() && lease.connection().is_some()).then(|| lease.clone())
+    }
+
     pub(crate) fn network_message(&self) -> Option<&'static str> {
         match self.network.link {
             Link::Offline => Some("Network unavailable"),
@@ -101,6 +109,17 @@ impl Terminal {
         cx: &mut Context<Self>,
     ) {
         let Some(network) = cx.try_global::<Network>() else {
+            #[cfg(feature = "plugins")]
+            {
+                self.network.task = Some(cx.spawn(async move |view, cx| {
+                    if let Ok(probe) = probe.await {
+                        let _ = view.update(cx, |t, cx| {
+                            t.network.lease = Some(probe.lease);
+                            cx.notify();
+                        });
+                    }
+                }));
+            }
             return;
         };
         let mut paths = network.paths.clone();
@@ -109,7 +128,17 @@ impl Terminal {
         self.network.task = Some(cx.spawn(async move |view, cx| {
             let Ok(probe) = probe.await else { return };
             let peer = probe.peer;
-            if view.update(cx, |t, _| t.network.peer = Some(peer)).is_err() {
+            if view
+                .update(cx, |t, _cx| {
+                    t.network.peer = Some(peer);
+                    #[cfg(feature = "plugins")]
+                    {
+                        t.network.lease = Some(probe.lease.clone());
+                        _cx.notify();
+                    }
+                })
+                .is_err()
+            {
                 return;
             }
             let mut probe = Some(probe);

@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rootDir": "..",
+    "outDir": "dist/types",
+    "types": []
+  },
+  "include": ["*.ts", "../host/*.ts", "../ui/*.ts", "../ui/*.tsx", "../protocol/*.ts"]
+}

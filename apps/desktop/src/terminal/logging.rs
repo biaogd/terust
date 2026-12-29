@@ -68,7 +68,7 @@ impl Terminal {
         let scope = match self.kind {
             // A Telnet server can echo the login password before the terminal
             // has any reliable indication that input is private.
-            SessionKind::Telnet => return,
+            SessionKind::Telnet | SessionKind::Command => return,
             SessionKind::Local => {
                 if let Some(shell) = std::env::var_os("SHELL")
                     && let Some(name) = std::path::Path::new(&shell).file_name()

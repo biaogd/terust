@@ -69,9 +69,12 @@ TERUST_DATA_DIR="$(mktemp -d)" cargo run --locked -p terust
 
 Press **⌘L** for a local shell, or choose **Vaults → Hosts → New host**. Use a server you control and verify its fingerprint before trusting it. This trial directory is temporary. For a persistent vault, quit the trial and run `cargo run --locked -p terust` without the override.
 
-To build a locally signed app bundle, run these commands from the same directory.
+The release package includes Docker and Monitor. Manage them under **Settings → Plugins**. To develop a plugin independently, use the [npm SDK and CLI](packages/cli/README.md) with Node.js 20.19+.
+
+To build a locally signed app bundle, install Bun 1.5.0 and Zig 0.16.0, then run these commands from the same directory.
 
 ```sh
+rustup target add wasm32-unknown-unknown
 ./scripts/build-app.sh --release
 open target/release/Terust.app
 ```

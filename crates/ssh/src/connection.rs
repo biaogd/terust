@@ -57,8 +57,30 @@ struct Transport {
 /// Keeps neither the login credentials nor the connection alive.
 pub struct ShellProbe {
     pub peer: SocketAddr,
+    pub lease: ShellLease,
     client: Weak<client::Handle<auth::Verifier>>,
     expire: oneshot::Sender<()>,
+}
+
+/// Bound to one interactive shell, never to a mutable tab or a saved host.
+/// Revoked when that shell ends, even if a sibling channel still owns the transport.
+#[derive(Clone)]
+pub struct ShellLease {
+    transport: Weak<Transport>,
+    end: watch::Receiver<()>,
+}
+
+impl ShellLease {
+    pub fn connection(&self) -> Option<SshConnection> {
+        let connection = SshConnection {
+            transport: self.transport.upgrade()?,
+        };
+        (self.end.has_changed().is_ok() && !connection.is_closed()).then_some(connection)
+    }
+
+    pub async fn closed(&self) {
+        let _ = self.end.clone().changed().await;
+    }
 }
 
 impl ShellProbe {
@@ -376,13 +398,25 @@ impl SshConnection {
 
     /// Open a separate shell channel on this connection without reauthenticating.
     pub fn open_shell(&self) -> Session {
+        self.open_interactive_channel("xterm-256color", Default::default())
+    }
+
+    /// Request a new PTY and run one command instead of starting a login shell.
+    pub fn open_terminal(&self, term: &'static str, command: String) -> Session {
+        self.open_interactive_channel(
+            term,
+            shell::Options {
+                command: Some(command),
+                ..Default::default()
+            },
+        )
+    }
+
+    fn open_interactive_channel(&self, term: &'static str, options: shell::Options) -> Session {
         let (session, backend) = terust_session::channel();
-        self.transport.executor.spawn(self.clone().run_shell(
-            backend,
-            "xterm-256color",
-            None,
-            Default::default(),
-        ));
+        self.transport
+            .executor
+            .spawn(self.clone().run_shell(backend, term, None, options));
         session
     }
 
@@ -482,9 +516,14 @@ impl SshConnection {
         let result = match channel {
             Ok(channel) => {
                 let (expire, expired) = oneshot::channel();
+                let (_lifetime, end) = watch::channel(());
                 if let Some(tx) = probe {
                     let _ = tx.send(ShellProbe {
                         peer: self.transport.peer,
+                        lease: ShellLease {
+                            transport: Arc::downgrade(&self.transport),
+                            end,
+                        },
                         client: Arc::downgrade(&client),
                         expire,
                     });

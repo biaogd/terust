@@ -63,6 +63,12 @@ jobs:
         run: '"$RUNNER_TEMP/bin/actionlint"'
       - name: Test release safeguards
         run: node --test scripts/release.test.mjs
+      - name: Verify standalone plugin packages
+        working-directory: packages
+        run: |
+          npm ci --ignore-scripts --no-audit
+          npm audit --ignore-scripts --include=dev --audit-level=moderate
+          npm test
       - name: Scan Git history for secrets
         run: '"$RUNNER_TEMP/bin/gitleaks" git --redact=100 --ignore-gitleaks-allow --log-opts="--all" .'
       - name: Audit npm dependencies

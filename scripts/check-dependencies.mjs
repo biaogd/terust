@@ -12,7 +12,7 @@ function cargo(...args) {
 
 for (const target of ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]) {
   const production = cargo(
-    "tree", "--locked", "--color", "never", "-p", "terust", "--target", target,
+    "tree", "--locked", "--color", "never", "-p", "terust", "--features", "bundled-plugins", "--target", target,
     "--edges", "normal,build", "--prefix", "none", "--format", "{p}",
   );
   if (!/^terust v/m.test(production)) throw new Error("Missing desktop dependency graph for " + target);

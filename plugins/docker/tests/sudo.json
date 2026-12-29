@@ -1,0 +1,47 @@
+{
+  "folder": "docker",
+  "responses": [
+    [
+      "docker ps -a --no-trunc --format '{\"ID\":{{json .ID}},\"Names\":{{json .Names}},\"Image\":{{json .Image}},\"State\":{{json .State}},\"Status\":{{json .Status}},\"Ports\":{{json .Ports}},\"Networks\":{{json .Networks}}}'",
+      {
+        "stderr": "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock\n",
+        "code": 1
+      }
+    ],
+    [
+      "sudo -n docker ps -a --no-trunc --format '{\"ID\":{{json .ID}},\"Names\":{{json .Names}},\"Image\":{{json .Image}},\"State\":{{json .State}},\"Status\":{{json .Status}},\"Ports\":{{json .Ports}},\"Networks\":{{json .Networks}}}'",
+      "{\"ID\":\"abababababababababababababababababababababababababababababababab\",\"Names\":\"sample-api\",\"Image\":\"demo:1\",\"State\":\"running\",\"Status\":\"running\",\"Ports\":\"80/tcp\",\"Networks\":\"private\"}"
+    ],
+    [
+      "sudo -n docker stats --no-stream --no-trunc --format '{{json .}}'",
+      "{\"ID\":\"abababababababababababababababababababababababababababababababab\",\"CPUPerc\":\"8.2%\",\"MemPerc\":\"18%\",\"MemUsage\":\"45MiB / 250MiB\"}"
+    ],
+    [
+      "sudo -n docker exec -it abababababababababababababababababababababababababababababababab /bin/sh",
+      "CONTAINER_SHELL_READY\r\n"
+    ],
+    [
+      "sudo -n docker logs --timestamps --tail 100 abababababababababababababababababababababababababababababababab 2>&1",
+      "loopback-log"
+    ],
+    [
+      "sudo -n docker stop abababababababababababababababababababababababababababababababab",
+      "abababababababababababababababababababababababababababababababab"
+    ],
+    [
+      "sudo -n docker ps -a --no-trunc --format '{\"ID\":{{json .ID}},\"Names\":{{json .Names}},\"Image\":{{json .Image}},\"State\":{{json .State}},\"Status\":{{json .Status}},\"Ports\":{{json .Ports}},\"Networks\":{{json .Networks}}}'",
+      "{\"ID\":\"abababababababababababababababababababababababababababababababab\",\"Names\":\"sample-api\",\"Image\":\"demo:1\",\"State\":\"exited\",\"Status\":\"exited\",\"Ports\":\"80/tcp\",\"Networks\":\"private\"}"
+    ]
+  ],
+  "steps": [
+    ["show", "8.2%"],
+    ["show", "SSH · sudo docker"],
+    ["click", "Terminal"],
+    ["terminal", "CONTAINER_SHELL_READY"],
+    ["click", "Logs"],
+    ["show", "loopback-log"],
+    ["click", "Stop"],
+    ["show", "exited"],
+    ["hide", "Terminal"]
+  ]
+}

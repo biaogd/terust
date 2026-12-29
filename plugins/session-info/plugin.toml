@@ -1,0 +1,5 @@
+id = "session-info"
+name = "Session Info"
+version = "1.0.0"
+abi = 5
+permissions = ["session", "theme", "storage", "timer", "clipboard.write"]

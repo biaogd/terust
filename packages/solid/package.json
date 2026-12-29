@@ -1,0 +1,48 @@
+{
+  "name": "@terust/solid",
+  "version": "0.3.0",
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "description": "SolidJS Universal Renderer and native controls for Terust plugins",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/biaogd/terust.git",
+    "directory": "packages/solid"
+  },
+  "files": [
+    "dist"
+  ],
+  "types": "./dist/types/solid/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/solid/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./universal": {
+      "types": "./dist/types/solid/universal.d.ts",
+      "import": "./dist/universal.js"
+    },
+    "./jsx-runtime": {
+      "types": "./dist/types/solid/jsx-runtime.d.ts",
+      "import": "./dist/jsx-runtime.js"
+    }
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "prepack": "npm run build"
+  },
+  "peerDependencies": {
+    "solid-js": "^1.9.21"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "solid-js": "1.9.21",
+    "typescript": "5.9.3"
+  }
+}

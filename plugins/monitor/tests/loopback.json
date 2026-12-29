@@ -1,0 +1,130 @@
+{
+  "folder": "monitor",
+  "reopen_after": "40.0%",
+  "responses": [
+    [
+      "export LC_ALL=C; cd /proc || exit 1; echo B /sys/block/*; echo T $(date +%s) $(getconf PAGESIZE || echo -) $(uname -r); grep ^PRETTY_NAME= /etc/os-release; awk '/^(cpu|ctxt|procs_|Mem|Cached:|Buffers:|Dirty:|Writeback:|Swap|pswp|Tcp:|TCP:|UDP:|some|full)/||FILENAME~/dev|load|uptime/||FILENAME==\"diskstats\"&&$3!~/^(ram|loop|dm-|md)/{print FILENAME,$0}' uptime stat loadavg meminfo vmstat net/dev net/snmp net/sockstat diskstats pressure/memory pressure/io 2>/dev/null; df -l -B1 -x tmpfs -x devtmpfs --output=source,size,used,itotal,iused,target | head -66; ps -eo pid=,user:24=,nlwp=,s=,rss=,comm= | awk 'NR>1200{print \"LIMIT\";exit}{f=$1\"/stat\";r=getline l<f;close(f);if(r<1||l!~/[)] /)next;sub(/^.*[)] /,\"\",l);split(l,a);f=$1\"/io\";x=y=\"-\";while((getline z<f)>0){split(z,b);if(b[1]==\"read_bytes:\")x=b[2];if(b[1]==\"write_bytes:\")y=b[2]}close(f);print \"P\",a[20],a[12],a[13],x,y,$0}';",
+      "B /sys/block/vda\nT 1700000000 4096 6.8.0\nPRETTY_NAME=\"Test Linux\"\nuptime 120.00 98.00\nstat cpu 200 0 100 700 10 0 0 0 0 0\nstat cpu0 200 0 100 700 10 0 0 0\nstat ctxt 1000\nstat procs_running 2\nstat procs_blocked 0\nloadavg 1.21 1.44 0.83 1/280 4884\nmeminfo MemTotal: 8388608 kB\nmeminfo MemAvailable: 4194304 kB\nmeminfo Cached: 1024000 kB\nmeminfo Buffers: 131072 kB\nmeminfo SwapTotal: 2097152 kB\nmeminfo SwapFree: 1572864 kB\nmeminfo Dirty: 5120 kB\nmeminfo Writeback: 1024 kB\nvmstat pswpin 100\nvmstat pswpout 30\nnet/dev eth0: 1000 1000 0 0 0 0 0 0 2000 1500 0 0 0 0 0 0\nnet/snmp Tcp: RtoAlgorithm CurrEstab RetransSegs\nnet/snmp Tcp: 1 76 2\nnet/sockstat TCP: inuse 12 orphan 0 tw 51 alloc 4\nnet/sockstat UDP: inuse 6 mem 20\ndiskstats 252 0 vda 10 0 1024 15 20 0 512 12 0 37 53\ndiskstats 252 1 vda1 32 0 0 50 5 0 0 0 0 0 0\npressure/memory some avg10=4.00 avg60=3.01 avg300=1.10 total=100\npressure/memory full avg10=1.30 avg60=0.01 avg300=0.10 total=88\npressure/io some avg10=2.20 avg60=3.01 avg300=1.10 total=3000\npressure/io full avg10=0.10 avg60=0.06 avg300=0.01 total=200\n/dev/vda1 107374182400 42949672960 1000000 300000 /\nP 1500 120 10 0 0 5824 deploy 20 R 523264 api-worker\nP 100 50 14 - - 1995 postgres 8 S 882688 postgres\n"
+    ],
+    [
+      "export LC_ALL=C; cd /proc || exit 1; echo B /sys/block/*; echo T $(date +%s) $(getconf PAGESIZE || echo -) $(uname -r); grep ^PRETTY_NAME= /etc/os-release; awk '/^(cpu|ctxt|procs_|Mem|Cached:|Buffers:|Dirty:|Writeback:|Swap|pswp|Tcp:|TCP:|UDP:|some|full)/||FILENAME~/dev|load|uptime/||FILENAME==\"diskstats\"&&$3!~/^(ram|loop|dm-|md)/{print FILENAME,$0}' uptime stat loadavg meminfo vmstat net/dev net/snmp net/sockstat diskstats pressure/memory pressure/io 2>/dev/null; df -l -B1 -x tmpfs -x devtmpfs --output=source,size,used,itotal,iused,target | head -66; ps -eo pid=,user:24=,nlwp=,s=,rss=,comm= | awk 'NR>1200{print \"LIMIT\";exit}{f=$1\"/stat\";r=getline l<f;close(f);if(r<1||l!~/[)] /)next;sub(/^.*[)] /,\"\",l);split(l,a);f=$1\"/io\";x=y=\"-\";while((getline z<f)>0){split(z,b);if(b[1]==\"read_bytes:\")x=b[2];if(b[1]==\"write_bytes:\")y=b[2]}close(f);print \"P\",a[20],a[12],a[13],x,y,$0}';",
+      "B /sys/block/vda\nT 1700000002 4096 6.8.0\nPRETTY_NAME=\"Test Linux\"\nuptime 122.00 98.00\nstat cpu 250 0 130 810 20 0 0 0 0 0\nstat cpu0 250 0 130 810 20 0 0 0\nstat ctxt 2200\nstat procs_running 2\nstat procs_blocked 0\nloadavg 1.21 1.44 0.83 1/280 4884\nmeminfo MemTotal: 8388608 kB\nmeminfo MemAvailable: 2097152 kB\nmeminfo Cached: 1024000 kB\nmeminfo Buffers: 131072 kB\nmeminfo SwapTotal: 2097152 kB\nmeminfo SwapFree: 1572864 kB\nmeminfo Dirty: 5120 kB\nmeminfo Writeback: 1024 kB\nvmstat pswpin 612\nvmstat pswpout 1054\nnet/dev eth0: 4195304 4400 0 2 0 0 0 0 2099152 3100 0 0 0 0 0 0\nnet/snmp Tcp: RtoAlgorithm CurrEstab RetransSegs\nnet/snmp Tcp: 1 76 6\nnet/sockstat TCP: inuse 12 orphan 0 tw 51 alloc 4\nnet/sockstat UDP: inuse 6 mem 20\ndiskstats 252 0 vda 110 0 9216 265 70 0 4608 312 0 537 703\ndiskstats 252 1 vda1 32 0 0 50 5 0 0 0 0 0 0\npressure/memory some avg10=4.00 avg60=3.01 avg300=1.10 total=100\npressure/memory full avg10=1.30 avg60=0.01 avg300=0.10 total=88\npressure/io some avg10=2.20 avg60=3.01 avg300=1.10 total=3000\npressure/io full avg10=0.10 avg60=0.06 avg300=0.01 total=200\n/dev/vda1 107374182400 42949672960 1000000 300000 /\nP 1500 168 10 1048576 2097152 5824 deploy 20 R 523264 api-worker\nP 100 66 14 - - 1995 postgres 8 S 882688 postgres\n"
+    ]
+  ],
+  "steps": [
+    [
+      "show",
+      "40.0%"
+    ],
+    [
+      "click",
+      "Pause"
+    ],
+    [
+      "show",
+      "Paused"
+    ],
+    ["show","Total  40.0%"],
+    ["show","System  15.0%"],
+    ["show","Avg  40.0%"],
+    ["show","Core activity"],
+    ["hide","Monitor"],
+    ["click","C0"],
+    ["show","CPU core 0"],
+    ["click","C0"],
+    ["show","CPU usage"],
+    ["click","Auto"],
+    ["show","Dark"],
+    ["click","Dark"],
+    ["show","Light"],
+    ["click","Light"],
+    ["show","Auto"],
+    [
+      "click",
+      "Disk I/O"
+    ],
+    [
+      "show",
+      "R / W latency ms"
+    ],
+    [
+      "click",
+      "R / W latency ms"
+    ],
+    [
+      "show",
+      "Read  2.5 ms"
+    ],
+    [
+      "click",
+      "@plot"
+    ],
+    [
+      "show",
+      "Historical snapshot"
+    ],
+    ["click", "Latest"],
+    ["show", "Read peak"],
+    ["click", "Read peak"],
+    ["show", "Historical snapshot"],
+    [
+      "click",
+      "Inodes"
+    ],
+    [
+      "show",
+      "30%"
+    ],
+    [
+      "click",
+      "Memory"
+    ],
+    [
+      "show",
+      "Swap in / out"
+    ],
+    ["show","Physical RAM"],
+    [
+      "click",
+      "Network"
+    ],
+    [
+      "show",
+      "RX / TX drops"
+    ],
+    ["show","Traffic split"],
+    [
+      "click",
+      "CPU"
+    ],
+    [
+      "show",
+      "CPU usage"
+    ],
+    ["min-width","filter 110"],
+    ["resize","880x600"],
+    ["hide","Core activity"],
+    ["show","Auto"],
+    ["show","Inspecting"],
+    ["click","Latest"],
+    ["show","Paused"],
+    ["show","Resume"],
+    ["click","2s"],
+    ["show","5s"],
+    ["click","PID"],
+    ["show"," ↑"],
+    ["click","api-worker"],
+    ["show","Resident memory"],
+    ["click","Close"],
+    ["min-width","filter 110"],
+    ["input","filter"],
+    ["type","worker"],
+    ["show","api-worker"],
+    ["hide","postgres"],
+    ["disconnect","SSH ended"],
+    ["show","api-worker"],
+    ["click","Memory"],
+    ["show","Memory usage"],
+    ["show","SSH ended"]
+  ]
+}

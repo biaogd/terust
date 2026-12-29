@@ -3,7 +3,7 @@ import { copyFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { checkPrivatePaths, checkVersion, checksums, verify } from "./release.mjs";
-import { buildGraph, screenshots } from "./release-sources.mjs";
+import { buildGraph, copyPluginInputs, pluginInputs, screenshots } from "./release-sources.mjs";
 
 function ensure(ok, message) {
   if (!ok) throw new Error(message);
@@ -15,7 +15,7 @@ export function files(version, kind, mode = "preview") {
   const prefix = "Terust-" + version;
   const sources = [prefix + "-source.tar.gz", prefix + "-crates.tar.gz", "THIRD-PARTY-NOTICES.txt"];
   switch (kind) {
-    case "prepared": return sources;
+    case "prepared": return [...sources, ...pluginInputs];
     case "macos": return [...sources, "RELEASE-NOTES.md",
       prefix + "-macOS-arm64" + (mode === "preview" ? "-adhoc" : "") + ".dmg"];
     case "linux": return [prefix + "-Linux-amd64.deb", prefix + "-Linux-amd64.tar.gz"];
@@ -49,6 +49,7 @@ function stage(version, kind) {
   ensure(cargo("pkgid", "--locked", "-p", "terust").split(/[#@]/).at(-1) === version, "Cargo version mismatch");
   const input = "dist/prepared";
   verify(input, files(version, "prepared"));
+  copyPluginInputs(input, "target/quickjs");
   const name = `Terust-${version}-crates`;
   const entries = new Set(execFileSync("tar", ["-tzf", join(input, name + ".tar.gz")],
     { encoding: "utf8" }).trim().split(/\r?\n/));
@@ -78,7 +79,7 @@ function stage(version, kind) {
   // RUSTFLAGS. Use the native toolchain and link the icon only into the app.
   ensure(execFileSync("rustc", ["-vV"], { encoding: "utf8" }).split(/\r?\n/).includes("host: " + target),
     "Use the native " + target + " toolchain");
-  const args = ["rustc", "--locked", "--release", "-p", "terust", "--bin", "terust", "--target-dir", "target"];
+  const args = ["rustc", "--locked", "--release", "--features", "bundled-plugins", "-p", "terust", "--bin", "terust", "--target-dir", "target"];
   if (win) args.push("--", "-C", "link-arg=" + resolve("dist/terust.res"));
   execFileSync("cargo", args, { env, stdio: "inherit" });
   const binary = join("target", "release", exe);
@@ -98,6 +99,7 @@ function stage(version, kind) {
     copyFileSync(file, join(resources, file));
   }
   copyFileSync("CHANGELOG.md", join(resources, "ROADMAP.md"));
+  copyFileSync(join(input, "QuickJS-LICENSE.txt"), join(resources, "QuickJS-LICENSE.txt"));
   copyFileSync(join(input, "THIRD-PARTY-NOTICES.txt"), join(resources, "THIRD-PARTY-NOTICES.txt"));
   mkdirSync("dist/native");
 }

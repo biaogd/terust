@@ -5,7 +5,16 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
+[features]
+bundled-plugins = ["quickjs"]
+plugins = ["dep:terust-plugin-runtime", "dep:async-channel", "dep:terust-plugin-sdk"]
+quickjs = ["plugins", "terust-plugin-runtime/quickjs"]
+js2 = ["plugins", "terust-plugin-runtime/js2"]
+
 [dependencies]
+terust-plugin-runtime = { workspace = true, optional = true }
+terust-plugin-sdk = { workspace = true, optional = true }
+async-channel = { workspace = true, optional = true }
 chrono.workspace = true
 gpui.workspace = true
 gpui-component.workspace = true
@@ -46,6 +55,8 @@ objc2-user-notifications = { version = "0.3", default-features = false, features
 ] }
 
 [dev-dependencies]
+terust-ui-gallery.workspace = true
+terust-plugin-sdk.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 rand = "0.10"
 russh.workspace = true

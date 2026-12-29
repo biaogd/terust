@@ -1,0 +1,12 @@
+[package]
+name = "terust-plugin-protocol"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+syn = { version = "2", features = ["full"] }

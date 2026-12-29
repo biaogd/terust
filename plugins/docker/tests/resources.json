@@ -1,0 +1,128 @@
+{
+  "folder": "docker",
+  "responses": [
+    [
+      "docker ps -a --no-trunc --format '{\"ID\":{{json .ID}},\"Names\":{{json .Names}},\"Image\":{{json .Image}},\"State\":{{json .State}},\"Status\":{{json .Status}},\"Ports\":{{json .Ports}},\"Networks\":{{json .Networks}}}'",
+      "{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"Names\":\"api-00\",\"Image\":\"terust/api:1.0\",\"State\":\"running\",\"Status\":\"Up 2 hours\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000001\",\"Names\":\"api-01\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000002\",\"Names\":\"api-02\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000003\",\"Names\":\"api-03\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000004\",\"Names\":\"api-04\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000005\",\"Names\":\"api-05\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000006\",\"Names\":\"api-06\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000007\",\"Names\":\"api-07\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000008\",\"Names\":\"api-08\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000009\",\"Names\":\"api-09\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"000000000000000000000000000000000000000000000000000000000000000a\",\"Names\":\"api-10\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"000000000000000000000000000000000000000000000000000000000000000b\",\"Names\":\"api-11\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"000000000000000000000000000000000000000000000000000000000000000c\",\"Names\":\"api-12\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"000000000000000000000000000000000000000000000000000000000000000d\",\"Names\":\"api-13\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"000000000000000000000000000000000000000000000000000000000000000e\",\"Names\":\"api-14\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"000000000000000000000000000000000000000000000000000000000000000f\",\"Names\":\"api-15\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000010\",\"Names\":\"api-16\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000011\",\"Names\":\"api-17\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000012\",\"Names\":\"api-18\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000013\",\"Names\":\"api-19\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000014\",\"Names\":\"api-20\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000015\",\"Names\":\"api-21\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000016\",\"Names\":\"api-22\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000017\",\"Names\":\"api-23\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000018\",\"Names\":\"api-24\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000019\",\"Names\":\"api-25\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"000000000000000000000000000000000000000000000000000000000000001a\",\"Names\":\"api-26\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"000000000000000000000000000000000000000000000000000000000000001b\",\"Names\":\"api-27\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"000000000000000000000000000000000000000000000000000000000000001c\",\"Names\":\"api-28\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"000000000000000000000000000000000000000000000000000000000000001d\",\"Names\":\"api-29\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"000000000000000000000000000000000000000000000000000000000000001e\",\"Names\":\"api-30\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"000000000000000000000000000000000000000000000000000000000000001f\",\"Names\":\"api-31\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000020\",\"Names\":\"api-32\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000021\",\"Names\":\"api-33\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}\n{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000022\",\"Names\":\"api-34\",\"Image\":\"terust/api:1.0\",\"State\":\"exited\",\"Status\":\"Exited (0)\",\"Ports\":\"80/tcp\",\"Networks\":\"bridge\"}"
+    ],
+    [
+      "docker stats --no-stream --no-trunc --format '{{json .}}'",
+      "{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"CPUPerc\":\"12.7%\",\"MemPerc\":\"10%\",\"MemUsage\":\"36MiB / 360MiB\"}"
+    ],
+    [
+      "docker stats --no-stream --no-trunc --format '{{json .}}'",
+      "{\"ID\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"CPUPerc\":\"12.7%\",\"MemPerc\":\"10%\",\"MemUsage\":\"36MiB / 360MiB\"}"
+    ],
+    [
+      "docker inspect --type container --format '{\"Id\":{{json .Id}},\"Name\":{{json .Name}},\"Image\":{{json .Config.Image}},\"Status\":{{json .State.Status}},\"RestartCount\":{{json .RestartCount}},\"Created\":{{json .Created}},\"Started\":{{json .State.StartedAt}},\"Ports\":{{json .NetworkSettings.Ports}}}' 0000000000000000000000000000000000000000000000000000000000000000",
+      "{\"Id\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"Name\":\"/example-container\",\"Status\":\"running\",\"RestartCount\":9,\"Ports\":{\"80/tcp\":[{\"HostPort\":\"8081\"}]}}"
+    ],
+    [
+      "docker image ls --format '{{json .}}'",
+      "{\"Repository\":\"api-image\",\"Tag\":\"dev\",\"Size\":\"10 MB\",\"ID\":\"fd01\"}"
+    ],
+    [
+      "docker volume ls --format '{{json .}}'",
+      "{\"Name\":\"shared-data\",\"Driver\":\"local\",\"Scope\":\"local\",\"Mountpoint\":\"/mnt/sample\"}"
+    ],
+    [
+      "docker network ls --format '{{json .}}'",
+      "{\"Name\":\"orders-net\",\"Driver\":\"bridge\",\"Scope\":\"local\",\"ID\":\"0f0f\"}"
+    ]
+  ],
+  "steps": [
+    [
+      "show",
+      "1–32 of 35"
+    ],
+    [
+      "show",
+      "12.7%"
+    ],
+    [
+      "click",
+      "Sample"
+    ],
+    [
+      "show",
+      "2 samples"
+    ],
+    [
+      "click",
+      "Inspect"
+    ],
+    [
+      "show",
+      "example-container"
+    ],
+    ["input", "inspect-filter"],
+    ["type", "8081"],
+    ["show", "/Ports/80~1tcp/0/HostPort"],
+    [
+      "click",
+      "Overview"
+    ],
+    [
+      "show",
+      "2 samples"
+    ],
+    [
+      "click",
+      "Next"
+    ],
+    [
+      "show",
+      "33–35 of 35"
+    ],
+    [
+      "show",
+      "api-34"
+    ],
+    [
+      "click",
+      "Previous"
+    ],
+    [
+      "show",
+      "api-00"
+    ],
+    ["min-width", "filter 145"],
+    ["resize", "880x600"],
+    ["min-width", "filter 85"],
+    ["input", "filter"],
+    ["type", "api-34"],
+    ["show", "1–1 of 1"],
+    ["show", "api-34"],
+    ["hide", "api-00"],
+    ["resize", "1250x750"],
+    ["min-width", "filter 145"],
+    [
+      "click",
+      "Images"
+    ],
+    [
+      "show",
+      "api-image"
+    ],
+    [
+      "click",
+      "Volumes"
+    ],
+    [
+      "show",
+      "shared-data"
+    ],
+    [
+      "click",
+      "Networks"
+    ],
+    [
+      "show",
+      "orders-net"
+    ],
+    [
+      "disconnect",
+      "SSH session closed"
+    ]
+  ]
+}

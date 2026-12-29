@@ -1,0 +1,10 @@
+{
+  "extends": "../../packages/tsconfig.json",
+  "compilerOptions": {
+    "jsx": "preserve",
+    "jsxImportSource": "@terust/solid",
+    "lib": ["ES2022", "DOM"],
+    "skipLibCheck": true
+  },
+  "include": ["src"]
+}

@@ -7,6 +7,8 @@ mod menus;
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 #[path = "../tests/support/openssh.rs"]
 mod openssh;
+#[cfg(feature = "plugins")]
+mod plugins;
 mod preferences;
 mod snippets;
 mod sync;

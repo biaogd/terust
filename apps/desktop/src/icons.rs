@@ -359,6 +359,10 @@ pub struct Icons;
 
 impl AssetSource for Icons {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
+        #[cfg(feature = "plugins")]
+        if let Some(name) = path.strip_prefix("plugin/") {
+            return crate::plugins::glyphs::Glyphs.load(name);
+        }
         let path = if path == "icons/eye.svg" { "eye" } else { path };
         // GPUI caches full-color images at their intrinsic size. Rasterize at
         // the largest badge size so the overview never upscales a smaller icon.

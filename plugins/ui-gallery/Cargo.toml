@@ -1,0 +1,13 @@
+[package]
+name = "terust-ui-gallery"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+terust-plugin-sdk.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]

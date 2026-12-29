@@ -47,9 +47,13 @@ Run as a regular user. Keep `bin` and `Resources` together. The binary targets g
 
 The archive uses the same vault and keyring as the DEB. Close Desktop and its MCP clients before switching. For manual upgrades, extract the next archive into a new folder and check the executable path in Settings → MCP. The in-app Linux installer handles DEB files only.
 
+## Bundled SSH plugins
+
+Release packages include Docker and Monitor. Manage them under **Settings → Plugins**. Opening a plugin still requires session approval. Disabled plugins stay disabled on upgrade. Uninstalled plugins stay removed. Manual installs remain under user control.
+
 ## Build a release locally
 
-Use the [desktop prerequisites](guide.md), Node.js 24.12 or newer in the 24.x series, Git, and cargo-about 0.9.3. Run from a reviewed source checkout on an Apple Silicon Mac. The release command does not publish or install anything. Only `--notarize` submits binaries to Apple.
+Use the [desktop prerequisites](guide.md), Node.js 24.12 or newer in the 24.x series, Git, and cargo-about 0.9.3. Run from a reviewed source checkout on an Apple Silicon Mac. For the bundled plugins install Bun 1.5.0, Zig 0.16.0 and the Rust target `wasm32-unknown-unknown`. The release command does not publish or install anything. Only `--notarize` submits binaries to Apple.
 
 ```sh
 cargo install cargo-about --version 0.9.3 --locked
@@ -72,7 +76,7 @@ The command creates `dist/vX.Y.Z/` only after the checks succeed. It refuses to 
 
 With all six files in the same folder, run `shasum -a 256 -c SHA256SUMS`. Extract the project archive and follow the README to build the app. Each `.crate` in the companion archive is a gzip-compressed tar of its source. Cargo normally downloads the selected versions itself. The companion archive does not include the compiler, development-only dependencies or npm tooling. Run the packaging script from Git, not an extracted archive.
 
-For a three-platform build, prefer the manual workflow. It runs `node scripts/release.mjs --sources-only` on Apple Silicon and shares `dist/prepared/` with native runners on the same revision. The source archive and its checksum are common to all packages. Each runner verifies the crate archive against its own Cargo build graph.
+For a three-platform build, prefer the manual workflow. It runs `node scripts/release.mjs --sources-only` on Apple Silicon and shares `dist/prepared/` with native runners on the same revision. Preflight compiles Docker and Monitor and builds the shared QuickJS Wasm once. The prepared manifest authenticates the script bundle, portable engine and QuickJS license alongside the sources. Each native job embeds the scripts and its own compiled engine using the `bundled-plugins` feature. These three intermediate files stay out of the public asset list. The source archive and its checksum are common to all packages. Each runner verifies the crate archive against its own Cargo build graph.
 
 To rebuild a native installer separately, use a clean checkout of that revision with the prepared directory, Node.js 24, the [desktop build dependencies](../README.md#windows) and `cargo fetch --locked`. Use the actual tag instead of `vX.Y.Z`.
 
@@ -147,7 +151,7 @@ Windows 和 Ubuntu 安装包均未签名。将下列命令中的 VERSION 替换�
 
 ## 本地打包与版本发布
 
-1. 使用 Apple Silicon Mac、Rust 1.100.0、Xcode Command Line Tools、Node.js 24.12 和 cargo-about 0.9.3。按[本地构建](#build-a-release-locally)执行。检查成功后产物位于 `dist/v版本号/`，同版本不会覆盖。进入该目录执行 `shasum -a 256 -c SHA256SUMS` 核对全部文件。
+1. 使用 Apple Silicon Mac、Rust 1.100.0、Xcode Command Line Tools、Node.js 24.12、cargo-about 0.9.3、Bun 1.5.0、Zig 0.16.0 和 Rust 的 `wasm32-unknown-unknown` 目标。按[本地构建](#build-a-release-locally)执行。检查成功后产物位于 `dist/v版本号/`，同版本不会覆盖。进入该目录执行 `shasum -a 256 -c SHA256SUMS` 核对全部文件。
 2. 版本号由根目录 `Cargo.toml` 的 `workspace.package.version` 决定。用 Cargo 刷新锁文件，更新双语变更记录与 `releases/v版本号.md`，首行使用 `# Terust 版本号`。支持三段数字版本与 `-alpha.N`、`-beta.N`、`-rc.N` 后缀。发布前核对数据库兼容性、依赖许可证和打包清单。
 3. 手动运行 Release 工作流只生成保留七天的预览产物。向 GitHub 推送与主分支已审核提交匹配的版本标签才会触发草稿流程。工作区必须干净。检查、构建、挂载及校验均通过后才创建草稿，不会自动公开。预览包和带后缀的版本均标记为预发布。
 4. 需要 Apple 公证时，按[签名说明](#developer-id-and-notarization)配置身份和公证凭据。仓库变量 `TERUST_RELEASE_MODE` 默认值为 `preview`。公证标签构建使用 `notarized` 并从受保护的 `macos-signing` 环境读取密钥。公证会将应用与镜像交给 Apple，失败时中止。不得把密钥放入项目。

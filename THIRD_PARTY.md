@@ -37,7 +37,7 @@ SOFTWARE.
 
 ## Source dependency inventory
 
-The table lists **909 external Rust package versions** resolved from `Cargo.lock`, including build, test and platform-specific dependencies. Crates are fetched separately by Cargo. Each link points to the exact upstream release. License expressions are preserved as declared, including older slash notation. To reproduce this inventory with Cargo, select packages with a non-null `source` from `cargo metadata --format-version 1 --locked` and compare the `name`, `version` and `license` fields.
+The table lists **952 external Rust package versions** resolved from `Cargo.lock`, including build, test and platform-specific dependencies. Crates are fetched separately by Cargo. Each link points to the exact upstream release. License expressions are preserved as declared, including older slash notation. To reproduce this inventory with Cargo, select packages with a non-null `source` from `cargo metadata --format-version 1 --locked` and compare the `name`, `version` and `license` fields.
 
 - For `self_cell`, use the Apache-2.0 option. For `r-efi`, use MIT. Honor all parts of expressions joined by `AND`, including ring's Apache-2.0 and ISC notices and Unicode data notices.
 - Keep the MPL-2.0 notices and corresponding source for `cbindgen`, `dwrote` and `option-ext` wherever applicable. These upstream crates have not been modified here.
@@ -47,11 +47,14 @@ The table lists **909 external Rust package versions** resolved from `Cargo.lock
 
 GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux constant removed from `libc`. The local GPL-licensed package `crates/xattr-compat` provides its single required API by re-exporting `xattr::set` from the registry version listed below. No upstream source is vendored.
 
+- Release builds embed [QuickJS 2025-09-13](https://bellard.org/quickjs/) as a shared Wasm runtime. The QuickJS license is included in Resources/QuickJS-LICENSE.txt and the release notices. The dependency archive contains the verified upstream source tarball.
+
 [Release packaging](docs/release.md) includes the application license, a shared THIRD-PARTY-NOTICES.txt file for macOS arm64, Windows x64 and Linux amd64 and matching project and dependency source archives. The notices use cargo-about and supplemental upstream files. Standard license text may be substituted where a crate omits a license file. Check upstream attribution, bundled native code and data before publication, including root certificates, Unicode data, SQLite and cryptography. Refresh this inventory whenever the lockfile changes.
 
 | Crate | Version | Upstream license expression |
 | --- | --- | --- |
 | [addr2line](https://crates.io/crates/addr2line/0.25.1) | 0.25.1 | `Apache-2.0 OR MIT` |
+| [addr2line](https://crates.io/crates/addr2line/0.26.1) | 0.26.1 | `Apache-2.0 OR MIT` |
 | [adler2](https://crates.io/crates/adler2/2.0.1) | 2.0.1 | `0BSD OR MIT OR Apache-2.0` |
 | [aead](https://crates.io/crates/aead/0.6.1) | 0.6.1 | `MIT OR Apache-2.0` |
 | [aes](https://crates.io/crates/aes/0.8.4) | 0.8.4 | `MIT OR Apache-2.0` |
@@ -62,6 +65,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [alacritty_terminal](https://crates.io/crates/alacritty_terminal/0.26.0) | 0.26.0 | `Apache-2.0` |
 | [aligned](https://crates.io/crates/aligned/0.4.3) | 0.4.3 | `MIT OR Apache-2.0` |
 | [aligned-vec](https://crates.io/crates/aligned-vec/0.6.4) | 0.6.4 | `MIT` |
+| [allocator-api2](https://crates.io/crates/allocator-api2/0.2.22) | 0.2.22 | `MIT OR Apache-2.0` |
 | [android_system_properties](https://crates.io/crates/android_system_properties/0.1.7) | 0.1.7 | `MIT OR Apache-2.0` |
 | [anyhow](https://crates.io/crates/anyhow/1.0.105) | 1.0.105 | `MIT OR Apache-2.0` |
 | [ar_archive_writer](https://crates.io/crates/ar_archive_writer/0.5.5) | 0.5.5 | `Apache-2.0 WITH LLVM-exception` |
@@ -152,6 +156,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [cipher](https://crates.io/crates/cipher/0.5.2) | 0.5.2 | `MIT OR Apache-2.0` |
 | [clang-sys](https://crates.io/crates/clang-sys/1.9.1) | 1.9.1 | `Apache-2.0` |
 | [cmov](https://crates.io/crates/cmov/0.5.4) | 0.5.4 | `Apache-2.0 OR MIT` |
+| [cobs](https://crates.io/crates/cobs/0.3.0) | 0.3.0 | `MIT OR Apache-2.0` |
 | [cocoa](https://crates.io/crates/cocoa/0.25.0) | 0.25.0 | `MIT OR Apache-2.0` |
 | [cocoa](https://crates.io/crates/cocoa/0.26.0) | 0.26.0 | `MIT OR Apache-2.0` |
 | [cocoa-foundation](https://crates.io/crates/cocoa-foundation/0.1.2) | 0.1.2 | `MIT OR Apache-2.0` |
@@ -180,9 +185,23 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [core_detect](https://crates.io/crates/core_detect/1.0.0) | 1.0.0 | `MIT/Apache-2.0` |
 | [core_maths](https://crates.io/crates/core_maths/0.1.1) | 0.1.1 | `MIT` |
 | [cosmic-text](https://crates.io/crates/cosmic-text/0.14.2) | 0.14.2 | `MIT OR Apache-2.0` |
+| [cpp_demangle](https://crates.io/crates/cpp_demangle/0.5.1) | 0.5.1 | `MIT OR Apache-2.0` |
 | [cpubits](https://crates.io/crates/cpubits/0.1.1) | 0.1.1 | `MIT OR Apache-2.0` |
 | [cpufeatures](https://crates.io/crates/cpufeatures/0.2.17) | 0.2.17 | `MIT OR Apache-2.0` |
 | [cpufeatures](https://crates.io/crates/cpufeatures/0.3.1) | 0.3.1 | `MIT OR Apache-2.0` |
+| [cranelift-assembler-x64](https://crates.io/crates/cranelift-assembler-x64/0.139.1) | 0.139.1 | `Apache-2.0 WITH LLVM-exception` |
+| [cranelift-assembler-x64-meta](https://crates.io/crates/cranelift-assembler-x64-meta/0.139.1) | 0.139.1 | `Apache-2.0 WITH LLVM-exception` |
+| [cranelift-bforest](https://crates.io/crates/cranelift-bforest/0.139.1) | 0.139.1 | `Apache-2.0 WITH LLVM-exception` |
+| [cranelift-bitset](https://crates.io/crates/cranelift-bitset/0.139.1) | 0.139.1 | `Apache-2.0 WITH LLVM-exception` |
+| [cranelift-codegen](https://crates.io/crates/cranelift-codegen/0.139.1) | 0.139.1 | `Apache-2.0 WITH LLVM-exception` |
+| [cranelift-codegen-meta](https://crates.io/crates/cranelift-codegen-meta/0.139.1) | 0.139.1 | `Apache-2.0 WITH LLVM-exception` |
+| [cranelift-codegen-shared](https://crates.io/crates/cranelift-codegen-shared/0.139.1) | 0.139.1 | `Apache-2.0 WITH LLVM-exception` |
+| [cranelift-control](https://crates.io/crates/cranelift-control/0.139.1) | 0.139.1 | `Apache-2.0 WITH LLVM-exception` |
+| [cranelift-entity](https://crates.io/crates/cranelift-entity/0.139.1) | 0.139.1 | `Apache-2.0 WITH LLVM-exception` |
+| [cranelift-frontend](https://crates.io/crates/cranelift-frontend/0.139.1) | 0.139.1 | `Apache-2.0 WITH LLVM-exception` |
+| [cranelift-isle](https://crates.io/crates/cranelift-isle/0.139.1) | 0.139.1 | `Apache-2.0 WITH LLVM-exception` |
+| [cranelift-native](https://crates.io/crates/cranelift-native/0.139.1) | 0.139.1 | `Apache-2.0 WITH LLVM-exception` |
+| [cranelift-srcgen](https://crates.io/crates/cranelift-srcgen/0.139.1) | 0.139.1 | `Apache-2.0 WITH LLVM-exception` |
 | [crc32fast](https://crates.io/crates/crc32fast/1.5.6) | 1.5.6 | `MIT OR Apache-2.0` |
 | [crossbeam-deque](https://crates.io/crates/crossbeam-deque/0.8.8) | 0.8.8 | `MIT OR Apache-2.0` |
 | [crossbeam-epoch](https://crates.io/crates/crossbeam-epoch/0.9.21) | 0.9.21 | `MIT OR Apache-2.0` |
@@ -232,6 +251,8 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [either](https://crates.io/crates/either/1.19.0) | 1.19.0 | `MIT OR Apache-2.0` |
 | [elliptic-curve](https://crates.io/crates/elliptic-curve/0.14.3) | 0.14.3 | `Apache-2.0 OR MIT` |
 | [embed-resource](https://crates.io/crates/embed-resource/3.0.12) | 3.0.12 | `MIT` |
+| [embedded-io](https://crates.io/crates/embedded-io/0.4.0) | 0.4.0 | `MIT OR Apache-2.0` |
+| [embedded-io](https://crates.io/crates/embedded-io/0.6.1) | 0.6.1 | `MIT OR Apache-2.0` |
 | [encoding_rs](https://crates.io/crates/encoding_rs/0.8.44) | 0.8.44 | `(Apache-2.0 OR MIT) AND BSD-3-Clause` |
 | [endi](https://crates.io/crates/endi/1.1.1) | 1.1.1 | `MIT` |
 | [enum-iterator](https://crates.io/crates/enum-iterator/2.3.0) | 2.3.0 | `0BSD` |
@@ -300,6 +321,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [ghash](https://crates.io/crates/ghash/0.6.0) | 0.6.0 | `Apache-2.0 OR MIT` |
 | [gif](https://crates.io/crates/gif/0.14.2) | 0.14.2 | `MIT OR Apache-2.0` |
 | [gimli](https://crates.io/crates/gimli/0.32.3) | 0.32.3 | `MIT OR Apache-2.0` |
+| [gimli](https://crates.io/crates/gimli/0.33.0) | 0.33.0 | `MIT OR Apache-2.0` |
 | [git2](https://crates.io/crates/git2/0.20.4) | 0.20.4 | `MIT OR Apache-2.0` |
 | [glob](https://crates.io/crates/glob/0.3.4) | 0.3.4 | `MIT OR Apache-2.0` |
 | [globset](https://crates.io/crates/globset/0.4.22) | 0.4.22 | `Unlicense OR MIT` |
@@ -330,6 +352,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [half](https://crates.io/crates/half/2.7.1) | 2.7.1 | `MIT OR Apache-2.0` |
 | [hashbrown](https://crates.io/crates/hashbrown/0.14.5) | 0.14.5 | `MIT OR Apache-2.0` |
 | [hashbrown](https://crates.io/crates/hashbrown/0.15.5) | 0.15.5 | `MIT OR Apache-2.0` |
+| [hashbrown](https://crates.io/crates/hashbrown/0.16.1) | 0.16.1 | `MIT OR Apache-2.0` |
 | [hashbrown](https://crates.io/crates/hashbrown/0.17.2) | 0.17.2 | `MIT OR Apache-2.0` |
 | [hashlink](https://crates.io/crates/hashlink/0.12.3) | 0.12.3 | `MIT OR Apache-2.0` |
 | [heck](https://crates.io/crates/heck/0.4.1) | 0.4.1 | `MIT OR Apache-2.0` |
@@ -402,6 +425,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [lazy_static](https://crates.io/crates/lazy_static/1.5.1) | 1.5.1 | `MIT OR Apache-2.0` |
 | [leak](https://crates.io/crates/leak/0.1.2) | 0.1.2 | `Apache-2.0 OR MIT` |
 | [leaky-cow](https://crates.io/crates/leaky-cow/0.1.1) | 0.1.1 | `MIT / Apache-2.0` |
+| [leb128fmt](https://crates.io/crates/leb128fmt/0.1.0) | 0.1.0 | `MIT OR Apache-2.0` |
 | [lebe](https://crates.io/crates/lebe/0.5.3) | 0.5.3 | `BSD-3-Clause` |
 | [libc](https://crates.io/crates/libc/0.2.191) | 0.2.191 | `MIT OR Apache-2.0` |
 | [libfuzzer-sys](https://crates.io/crates/libfuzzer-sys/0.4.13) | 0.4.13 | `(MIT OR Apache-2.0) AND NCSA` |
@@ -425,6 +449,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [lyon_path](https://crates.io/crates/lyon_path/1.0.19) | 1.0.19 | `MIT OR Apache-2.0` |
 | [lyon_tessellation](https://crates.io/crates/lyon_tessellation/1.0.23) | 1.0.23 | `MIT OR Apache-2.0` |
 | [mac](https://crates.io/crates/mac/0.1.1) | 0.1.1 | `MIT/Apache-2.0` |
+| [mach2](https://crates.io/crates/mach2/0.6.0) | 0.6.0 | `BSD-2-Clause OR MIT OR Apache-2.0` |
 | [malloc_buf](https://crates.io/crates/malloc_buf/0.0.6) | 0.0.6 | `MIT` |
 | [markdown](https://crates.io/crates/markdown/1.0.0) | 1.0.0 | `MIT` |
 | [markup5ever](https://crates.io/crates/markup5ever/0.12.1) | 0.12.1 | `MIT OR Apache-2.0` |
@@ -433,6 +458,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [md-5](https://crates.io/crates/md-5/0.10.6) | 0.10.6 | `MIT OR Apache-2.0` |
 | [md5](https://crates.io/crates/md5/0.8.1) | 0.8.1 | `Apache-2.0 OR MIT` |
 | [memchr](https://crates.io/crates/memchr/2.8.4) | 2.8.4 | `Unlicense OR MIT` |
+| [memfd](https://crates.io/crates/memfd/0.6.6) | 0.6.6 | `MIT OR Apache-2.0` |
 | [memmap2](https://crates.io/crates/memmap2/0.9.12) | 0.9.12 | `MIT OR Apache-2.0` |
 | [memoffset](https://crates.io/crates/memoffset/0.9.1) | 0.9.1 | `MIT` |
 | [metal](https://crates.io/crates/metal/0.29.0) | 0.29.0 | `MIT OR Apache-2.0` |
@@ -492,6 +518,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [objc_id](https://crates.io/crates/objc_id/0.1.1) | 0.1.1 | `MIT` |
 | [object](https://crates.io/crates/object/0.37.3) | 0.37.3 | `Apache-2.0 OR MIT` |
 | [object](https://crates.io/crates/object/0.39.1) | 0.39.1 | `Apache-2.0 OR MIT` |
+| [object](https://crates.io/crates/object/0.40.0) | 0.40.0 | `Apache-2.0 OR MIT` |
 | [once_cell](https://crates.io/crates/once_cell/1.21.4) | 1.21.4 | `MIT OR Apache-2.0` |
 | [oo7](https://crates.io/crates/oo7/0.5.0) | 0.5.0 | `MIT` |
 | [open](https://crates.io/crates/open/5.4.5) | 5.4.5 | `MIT` |
@@ -540,6 +567,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [portable-atomic-util](https://crates.io/crates/portable-atomic-util/0.2.8) | 0.2.8 | `Apache-2.0 OR MIT` |
 | [portable-pty](https://crates.io/crates/portable-pty/0.9.0) | 0.9.0 | `MIT` |
 | [postage](https://crates.io/crates/postage/0.5.0) | 0.5.0 | `MIT` |
+| [postcard](https://crates.io/crates/postcard/1.2.0) | 1.2.0 | `MIT OR Apache-2.0` |
 | [potential_utf](https://crates.io/crates/potential_utf/0.1.6) | 0.1.6 | `Unicode-3.0` |
 | [ppv-lite86](https://crates.io/crates/ppv-lite86/0.2.21) | 0.2.21 | `MIT OR Apache-2.0` |
 | [precomputed-hash](https://crates.io/crates/precomputed-hash/0.1.1) | 0.1.1 | `MIT` |
@@ -553,6 +581,8 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [profiling](https://crates.io/crates/profiling/1.0.18) | 1.0.18 | `MIT OR Apache-2.0` |
 | [profiling-procmacros](https://crates.io/crates/profiling-procmacros/1.0.18) | 1.0.18 | `MIT OR Apache-2.0` |
 | [psm](https://crates.io/crates/psm/0.1.32) | 0.1.32 | `MIT OR Apache-2.0` |
+| [pulley-interpreter](https://crates.io/crates/pulley-interpreter/52.0.1) | 52.0.1 | `Apache-2.0 WITH LLVM-exception` |
+| [pulley-macros](https://crates.io/crates/pulley-macros/52.0.1) | 52.0.1 | `Apache-2.0 WITH LLVM-exception` |
 | [pxfm](https://crates.io/crates/pxfm/0.1.30) | 0.1.30 | `BSD-3-Clause OR Apache-2.0` |
 | [qoi](https://crates.io/crates/qoi/0.4.1) | 0.4.1 | `MIT/Apache-2.0` |
 | [quick-error](https://crates.io/crates/quick-error/2.0.1) | 2.0.1 | `MIT/Apache-2.0` |
@@ -586,6 +616,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [redox_users](https://crates.io/crates/redox_users/0.4.6) | 0.4.6 | `MIT` |
 | [ref-cast](https://crates.io/crates/ref-cast/1.0.27) | 1.0.27 | `MIT OR Apache-2.0` |
 | [ref-cast-impl](https://crates.io/crates/ref-cast-impl/1.0.27) | 1.0.27 | `MIT OR Apache-2.0` |
+| [regalloc2](https://crates.io/crates/regalloc2/0.15.4) | 0.15.4 | `Apache-2.0 WITH LLVM-exception` |
 | [regex](https://crates.io/crates/regex/1.13.2) | 1.13.2 | `MIT OR Apache-2.0` |
 | [regex-automata](https://crates.io/crates/regex-automata/0.4.19) | 0.4.19 | `MIT OR Apache-2.0` |
 | [regex-syntax](https://crates.io/crates/regex-syntax/0.8.12) | 0.8.12 | `MIT OR Apache-2.0` |
@@ -733,6 +764,7 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [take-until](https://crates.io/crates/take-until/0.2.0) | 0.2.0 | `MIT` |
 | [tao-core-video-sys](https://crates.io/crates/tao-core-video-sys/0.2.0) | 0.2.0 | `MIT` |
 | [target-features](https://crates.io/crates/target-features/0.1.6) | 0.1.6 | `MIT OR Apache-2.0` |
+| [target-lexicon](https://crates.io/crates/target-lexicon/0.13.6) | 0.13.6 | `Apache-2.0 WITH LLVM-exception` |
 | [tempfile](https://crates.io/crates/tempfile/3.27.0) | 3.27.0 | `MIT OR Apache-2.0` |
 | [tendril](https://crates.io/crates/tendril/0.4.3) | 0.4.3 | `MIT/Apache-2.0` |
 | [termcolor](https://crates.io/crates/termcolor/1.4.1) | 1.4.1 | `Unlicense OR MIT` |
@@ -824,7 +856,20 @@ GPUI 0.2.2 pulls in `zed-async-tar`, whose `xattr` 0.2 dependency uses a Linux c
 | [wasm-bindgen-macro](https://crates.io/crates/wasm-bindgen-macro/0.2.130) | 0.2.130 | `MIT OR Apache-2.0` |
 | [wasm-bindgen-macro-support](https://crates.io/crates/wasm-bindgen-macro-support/0.2.130) | 0.2.130 | `MIT OR Apache-2.0` |
 | [wasm-bindgen-shared](https://crates.io/crates/wasm-bindgen-shared/0.2.130) | 0.2.130 | `MIT OR Apache-2.0` |
+| [wasm-encoder](https://crates.io/crates/wasm-encoder/0.264.0) | 0.264.0 | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` |
 | [wasm-streams](https://crates.io/crates/wasm-streams/0.4.2) | 0.4.2 | `MIT OR Apache-2.0` |
+| [wasmparser](https://crates.io/crates/wasmparser/0.264.0) | 0.264.0 | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` |
+| [wasmprinter](https://crates.io/crates/wasmprinter/0.264.0) | 0.264.0 | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` |
+| [wasmtime](https://crates.io/crates/wasmtime/52.0.1) | 52.0.1 | `Apache-2.0 WITH LLVM-exception` |
+| [wasmtime-environ](https://crates.io/crates/wasmtime-environ/52.0.1) | 52.0.1 | `Apache-2.0 WITH LLVM-exception` |
+| [wasmtime-internal-component-util](https://crates.io/crates/wasmtime-internal-component-util/52.0.1) | 52.0.1 | `Apache-2.0 WITH LLVM-exception` |
+| [wasmtime-internal-core](https://crates.io/crates/wasmtime-internal-core/52.0.1) | 52.0.1 | `Apache-2.0 WITH LLVM-exception` |
+| [wasmtime-internal-cranelift](https://crates.io/crates/wasmtime-internal-cranelift/52.0.1) | 52.0.1 | `Apache-2.0 WITH LLVM-exception` |
+| [wasmtime-internal-fiber](https://crates.io/crates/wasmtime-internal-fiber/52.0.1) | 52.0.1 | `Apache-2.0 WITH LLVM-exception` |
+| [wasmtime-internal-jit-debug](https://crates.io/crates/wasmtime-internal-jit-debug/52.0.1) | 52.0.1 | `Apache-2.0 WITH LLVM-exception` |
+| [wasmtime-internal-jit-icache-coherence](https://crates.io/crates/wasmtime-internal-jit-icache-coherence/52.0.1) | 52.0.1 | `Apache-2.0 WITH LLVM-exception` |
+| [wasmtime-internal-unwinder](https://crates.io/crates/wasmtime-internal-unwinder/52.0.1) | 52.0.1 | `Apache-2.0 WITH LLVM-exception` |
+| [wasmtime-internal-versioned-export-macros](https://crates.io/crates/wasmtime-internal-versioned-export-macros/52.0.1) | 52.0.1 | `Apache-2.0 WITH LLVM-exception` |
 | [wayland-backend](https://crates.io/crates/wayland-backend/0.3.17) | 0.3.17 | `MIT` |
 | [wayland-client](https://crates.io/crates/wayland-client/0.31.15) | 0.31.15 | `MIT` |
 | [wayland-cursor](https://crates.io/crates/wayland-cursor/0.31.14) | 0.31.14 | `MIT` |

@@ -9,6 +9,13 @@
 | Cargo 包 | 直接依赖的内部包 | 拥有的数据与职责 |
 | --- | --- | --- |
 | `terust`，位于 `apps/desktop` | 下列工作区库 | GPUI 窗口、Hosts 表单与列表、标签页、认证交互、键盘焦点、IME 和绘制 |
+| `terust-plugin-protocol` | 无 | 消息、Host API、控件、补丁与帧的共享定义，生成 TS 类型和 Postcard 布局 |
+| `terust-plugin-sdk` | `plugin-protocol` | Rust 声明式 UI 构造器、组合控件、增量更新及导出宏 |
+| `terust-plugin-runtime` | `plugin-protocol` | Wasmtime 实例、客体内存交换、节点树检查、插件注册表和私有存储 |
+| [Docker](../plugins/docker) | `@terust/solid` | Docker 管理视图、状态机和容器终端 |
+| [Monitor](../plugins/monitor) | `@terust/solid` | Linux 指标采样、差值计算、窗口内历史和进程快照 |
+| `terust-session-info`，位于 `plugins/session-info` | `plugin-sdk` | 可单独安装的会话信息示例 |
+| `terust-ui-gallery`，位于 `plugins/ui-gallery` | `plugin-sdk` | [组件展示中心](plugin-ui.md)的离线状态和原生、Wasm 共用视图 |
 | `terust-mcp` | `automation`、`vault` | 本机 stdio 与 Streamable HTTP、工具参数校验、命令行适配与客户端配置合并 |
 | `terust-automation` | `model`、`session`、`ssh`、`terminal`、`vault` | 客户端独立 SSH 连接、授权、任务、持久会话和本机控制通道 |
 | `terust-sync` | `vault` | 设备身份、配对、签名、快照与增量加解密、冲突合并、HTTPS 请求 |
@@ -26,6 +33,28 @@ SQLite 是 `KnownHosts` 的一个实现。SSH 只持有 `Arc<dyn KnownHosts>`，
 主机指纹探测与终端、SFTP、端口转发和 MCP 的认证连接共用 [SSH 协商列表](../crates/ssh/src/algorithms.rs)。Cargo 特性决定可用的算法实现，客户端显式指定密钥交换和加密算法的通告顺序，保留扩展协商与严格密钥交换标记。主机签名、消息认证和压缩沿用 russh 默认配置。
 
 Known Hosts 以地址和端口共同标识端点，列表按 SQLite 行号倒序读取。导入时使用与 SSH 连接相同的公钥指纹算法。Vault 在事务内只插入新端点，保留已有信任。批量移除会核对确认时的地址、端口和指纹，任一项变化即回滚。Convert to Host 复用批量主机写入事务，不复制凭据或移除原指纹。
+
+## SSH 插件
+
+发布构建启用 `bundled-plugins`。[打包清单](../packages/cli/bundle.ts)只收录 Docker 和 Monitor。构建机生成可移植的脚本和 QuickJS Wasm，各平台将脚本及本机预编译的引擎嵌入程序。首次打开插件目录时，[注册表](../crates/plugin-runtime/src/registry.rs)在同一事务内校验并安装默认包。通过安装记录的自增编号识别手动替换。预装包可在发布清单中声明旧 ID，同版本更名时一并迁移私有数据，保留禁用状态和卸载选择。手动安装的包不能声明旧 ID，也不会被预装包覆盖。与手动安装共用权限审核。
+
+[SolidJS SDK](plugin-tsx.md)按共享协议的声明顺序生成 TypeScript 绑定。独立项目通过 npm 安装 [SDK](../packages/solid/package.json) 和 [CLI](../packages/cli/terust.mjs)。`@terust/solid` 提供控件、类型、宿主接口和 Solid Universal Renderer。CLI 使用 Babel 的 Solid 通用转换和 esbuild 将项目和依赖打包为单个脚本。布局和文本直接产生增量补丁，组合控件局部比较原生节点。仓库内预装插件继续使用 Bun 和相同的 SDK 源码。安装时校验清单与脚本语法，注册表将清单和原始脚本存入现有记录。窗口打开时创建独立的 QuickJS Wasm 实例。消息和增量帧通过 ArrayBuffer 直接读写 Postcard。Promise 回调与当前事件共用执行时限，异步 SSH 操作通过宿主任务表返回。宿主沿用相同的补丁、命令及终端权限检查。
+
+ABI 8 的 [Terminal 组件](plugin-host.md#abi-8-声明式终端)由插件在声明式树中放置。位置、分栏、标签、切换、收起与关闭均由插件组合。[桌面渲染器](../apps/desktop/src/plugins/terminal.rs)按窗口内唯一 ID 维护原生终端。隐藏或移动保留会话，移除节点或撤销访问会释放对应通道。首次挂载需要真实点击并通过权限与命令范围检查。SSH 层在已认证连接上新开通道，先申请 PTY 再发 exec。桌面沿用 Session、VT 屏幕、输入和尺寸同步，终端数据不经过 Wasm。命令不继承登录脚本，也不自动重连。
+
+启用桌面 `plugins` 特性时，[Settings → Plugins](plugin-host.md) 通过本地注册表管理插件，无需建立 SSH 连接。已连接的 SSH 终端提供 Plugins 和由安装清单声明的快捷入口，复用同一份注册表。从终端打开的插件窗口绑定当前交互 Shell 的弱引用。SSH 保留传输层，窗口只在请求期间临时取得连接。Shell 结束时撤销该引用，重连不会把旧窗口绑定到新会话。窗口关闭时丢弃未完成的请求，已发出的命令可能继续在远端执行。
+
+桌面宿主在后台通过 Wasmtime 交换 Postcard 消息。ABI 5 的 SDK 在客体中按同级节点的稳定 key 匹配移动项，未提供完整唯一 key 时按位置比较。组件可以用 Memo 保存上一次构建结果，复用同一份节点引用时直接跳过整棵子树。补丁用旧下标描述重排，后续路径采用重排后的下标。运行时按窗口保留一个已验证的快照，通过写时复制合并补丁，成功后才向 GPUI 发布新树。空补丁仍可携带请求，无需通知视图重绘。声明式组件由 SDK 组合，虚拟滚动、拖动列宽、可调分栏、输入编辑和弹出菜单交给 GPUI 在窗口内处理。
+
+插件每帧返回多个带 ID 的请求。每个窗口有独立的会话租约、任务表和接收队列。插件在同一实例上串行处理消息，宿主并行等待操作完成，取消后通过请求序号丢弃迟到的消息。插件构造命令并校验业务对象。宿主检查清单权限和命令模板，匹配 `reuse` 的命令可直接执行，`click` 命令、交互终端和剪贴板访问需要用户点击。宿主不再弹出运行授权框，也不读取或写入旧版 `plugin_grants` 记录。禁用、升级或卸载会撤销现有窗口的访问。该路径不经过 MCP、不更改 Session 消息或 Vault 结构。插件业务逻辑保留在各自的 TSX 包内。
+
+[监控插件](server-monitor.md)使用公共图表组件。公共 ABI 6 增加多序列图表、选点事件、命令复用查询和断线通知。GPUI 负责图表命中测试和悬停，插件决定数据范围及如何解读样本。SSH 断开后，宿主取消所有请求，撤销会话访问，ABI 6 实例可以继续浏览本地历史。ABI 5 插件保留原有断线处理。
+
+插件运行时共用一个 Wasmtime Engine，按 Wasm 完整字节缓存最近四个插件的编译结果。[共享 QuickJS 模块](../runtimes/quickjs)在构建宿主时预编译，首次使用时加载，独立于插件缓存。只接受宿主内嵌的预编译产物。每个窗口拥有独立的 Store。纯 JS 插件仅实例化 QuickJS，线性内存上限为 8 MiB。普通 Wasm 插件上限为 32 MiB。旧版 Rust + JS 插件可继续导入[同步渲染接口](../crates/plugin-runtime/src/quickjs.rs)，两个实例分别限制为 24 和 8 MiB，共享一次消息的执行时限。
+
+预编译和运行时均启用 Cranelift Speed 和 Wasmtime Epoch Interruption，关闭 Fuel。实例初始化和每次事件分发分别有 1 秒执行时间。[共享计时线程](../crates/plugin-runtime/src/deadline.rs)在有客体执行时约每 10 ms 推进一次 epoch。各 Store 用单调时钟检查自己的截止时间，在超时后的 Wasm 检查点中断。线程调度和检查点间隔会影响实际中断时间。等待 SSH、定时器或用户确认的时间不占用下一次调用的额度。
+
+实验性的 js2 插件独立使用 Wasm 线性内存。宿主的 `js2` 特性启用编译产物使用的异常处理和引用类型，按版本化导出识别无导入模块。每个窗口在自己的 Store 中通过 [js2 值接口](../crates/plugin-runtime/src/js2.rs)读写 UTF-16 文本。插件用 JSON 传递 ABI 6 操作和扁平补丁。两种编码在解码为 Frame 后共用 UI 校验、能力检查、授权、任务和渲染流程。插件只从已授权的 SSH 会话取得采样结果，宿主不解析 Linux 指标。
 
 ## MCP 进程
 

@@ -1,4 +1,9 @@
 /target/
+/packages/node_modules/
+/packages/*/node_modules/
+/packages/solid/dist/
+/packages/cli/LICENSE
+/packages/*/*.tgz
 .DS_Store
 .env
 .env.*

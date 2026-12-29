@@ -1,0 +1,5 @@
+id = "ui-gallery"
+name = "UI Gallery"
+version = "1.0.0"
+abi = 5
+permissions = []

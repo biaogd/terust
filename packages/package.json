@@ -1,0 +1,12 @@
+{
+  "name": "terust-plugin-tools",
+  "private": true,
+  "workspaces": [
+    "solid",
+    "cli"
+  ],
+  "scripts": {
+    "pack:plugins": "node pack.mjs",
+    "test": "npm run pack:plugins && node --test tests/npm-smoke.mjs"
+  }
+}

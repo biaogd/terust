@@ -69,9 +69,12 @@ TERUST_DATA_DIR="$(mktemp -d)" cargo run --locked -p terust
 
 按 **⌘L** 打开本地终端，或从 **Vaults → Hosts → New host** 添加你有权访问的服务器。首次连接前请核对主机指纹。试用目录是临时的。需要长期保存时，退出试用版，直接运行 `cargo run --locked -p terust`。
 
-想生成带本地签名的 macOS 应用包，在同一目录执行下面两条命令。
+发布包默认包含 Docker 和 Monitor，可在 **Settings → Plugins** 管理。使用 Node.js 20.19+ 和 [npm SDK 与 CLI](docs/plugin-tsx.md#用-npm-独立开发) 可独立开发插件，无需下载 Terust 源码。
+
+要生成带本地签名的 macOS 应用包，请先安装 Bun 1.5.0 和 Zig 0.16.0，再在同一目录执行下面的命令。
 
 ```sh
+rustup target add wasm32-unknown-unknown
 ./scripts/build-app.sh --release
 open target/release/Terust.app
 ```

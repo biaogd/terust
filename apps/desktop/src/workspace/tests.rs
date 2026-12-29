@@ -6,6 +6,36 @@ use terust_vault::Vault;
 
 mod network;
 
+#[cfg(feature = "plugins")]
+impl Workspace {
+    pub(crate) fn attach_fixture(
+        &mut self,
+        session: terust_session::Session,
+        probe: tokio::sync::oneshot::Receiver<terust_ssh::ShellProbe>,
+        w: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) {
+        let view = cx.new(|cx| {
+            let mut t =
+                super::Terminal::new(session, "fixture".into(), super::SessionKind::Ssh, w, cx);
+            t.watch_network(probe, cx);
+            t
+        });
+        self.open_tab(("fixture".into(), view), w, cx);
+    }
+
+    pub(crate) fn active_contains(&self, text: &str, cx: &gpui::App) -> bool {
+        self.active
+            .as_ref()
+            .is_some_and(|t| t.read(cx).is_active() && t.read(cx).contains_text(text))
+    }
+
+    pub(crate) fn close_fixture(&mut self, w: &mut gpui::Window, cx: &mut gpui::Context<Self>) {
+        assert_eq!(self.tabs.len(), 1);
+        self.close(self.tabs[0].1.entity_id(), w, cx);
+    }
+}
+
 #[gpui::test]
 fn mcp_starts_disabled_adds_unprivileged_clients_and_confirms_revocation(cx: &mut TestAppContext) {
     use crate::preferences;

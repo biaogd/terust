@@ -7,6 +7,7 @@ use tokio::sync::watch;
 
 #[derive(Clone, Default)]
 pub(super) struct Options {
+    pub command: Option<String>,
     pub encoding: Option<String>,
     pub environment: Vec<(String, String)>,
     pub agent_forwarding: bool,
@@ -19,7 +20,8 @@ pub(super) async fn run(
     options: Options,
     agent: &watch::Sender<Option<PathBuf>>,
 ) -> Result<ExitReason> {
-    let (reader, writer) = channel.split();
+    let (mut reader, writer) = channel.split();
+    let forwarding = options.agent_forwarding;
     let exchange = async {
         let encoding = Charset::new(options.encoding.as_deref().unwrap_or("UTF-8"))?;
         let path = if options.agent_forwarding {
@@ -50,11 +52,20 @@ pub(super) async fn run(
         if path.is_some() {
             writer.agent_forward(true).await?;
         }
-        writer.request_shell(true).await?;
+        let command = options.command.is_some();
+        if let Some(command) = options.command {
+            // Never dispatch the command if the server denied the PTY.
+            if !matches!(reader.wait().await, Some(ChannelMsg::Success)) {
+                return Ok(ExitReason::Failed("The server refused the PTY.".into()));
+            }
+            writer.exec(true, command).await?;
+        } else {
+            writer.request_shell(true).await?;
+        }
         // A paste may wait for the SSH send window. Continue draining output in
         // parallel so an echoing program can make progress on both windows.
         tokio::select! {
-            result = read_output(reader, backend, path, agent,encoding.decoder()) => result,
+            result = read_output(reader, backend, path, agent, encoding.decoder(), command) => result,
             result = write_input(&writer, backend,&encoding) => result.map(|()| ExitReason::Disconnected),
         }
     };
@@ -63,7 +74,9 @@ pub(super) async fn run(
         _ = backend.events.closed() => Ok(ExitReason::Disconnected),
         result = exchange => result,
     };
-    let _ = agent.send(None);
+    if forwarding {
+        let _ = agent.send(None);
+    }
     let _ = writer.close().await;
     result
 }
@@ -74,9 +87,10 @@ async fn read_output(
     mut path: Option<PathBuf>,
     agent: &watch::Sender<Option<PathBuf>>,
     mut decoder: Decoder,
+    command: bool,
 ) -> Result<ExitReason> {
     let expected = if path.is_some() { 3 } else { 2 };
-    let mut accepted = 0;
+    let mut accepted = usize::from(command);
     let mut exit = ExitReason::Disconnected;
     while let Some(message) = reader.wait().await {
         match message {
@@ -91,6 +105,7 @@ async fn read_output(
             }
             ChannelMsg::Failure => {
                 let reason = match accepted {
+                    _ if command => "The server refused the terminal command.",
                     0 => "The server refused the PTY. Check the account's terminal permissions.",
                     1 if path.is_some() => "The server refused SSH agent forwarding.",
                     _ => {

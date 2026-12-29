@@ -1,0 +1,135 @@
+{
+  "folder": "docker",
+  "responses": [
+    [
+      "docker ps -a --no-trunc --format '{\"ID\":{{json .ID}},\"Names\":{{json .Names}},\"Image\":{{json .Image}},\"State\":{{json .State}},\"Status\":{{json .Status}},\"Ports\":{{json .Ports}},\"Networks\":{{json .Networks}}}'",
+      "{\"ID\":\"abababababababababababababababababababababababababababababababab\",\"Names\":\"sample-api\",\"Image\":\"demo:1\",\"State\":\"running\",\"Status\":\"running\",\"Ports\":\"80/tcp\",\"Networks\":\"private\"}"
+    ],
+    [
+      "docker stats --no-stream --no-trunc --format '{{json .}}'",
+      "{\"ID\":\"abababababababababababababababababababababababababababababababab\",\"CPUPerc\":\"8.2%\",\"MemPerc\":\"18%\",\"MemUsage\":\"45MiB / 250MiB\"}"
+    ],
+    [
+      "docker ps -a --no-trunc --format '{\"ID\":{{json .ID}},\"Names\":{{json .Names}},\"Image\":{{json .Image}},\"State\":{{json .State}},\"Status\":{{json .Status}},\"Ports\":{{json .Ports}},\"Networks\":{{json .Networks}}}'",
+      "{\"ID\":\"abababababababababababababababababababababababababababababababab\",\"Names\":\"sample-api\",\"Image\":\"demo:1\",\"State\":\"running\",\"Status\":\"running\",\"Ports\":\"80/tcp\",\"Networks\":\"private\"}"
+    ],
+    [
+      "docker stats --no-stream --no-trunc --format '{{json .}}'",
+      "{\"ID\":\"abababababababababababababababababababababababababababababababab\",\"CPUPerc\":\"8.2%\",\"MemPerc\":\"18%\",\"MemUsage\":\"45MiB / 250MiB\"}"
+    ],
+    [
+      "docker exec -it abababababababababababababababababababababababababababababababab /bin/sh",
+      "CONTAINER_SHELL_READY\r\n"
+    ],
+    [
+      "docker exec -it abababababababababababababababababababababababababababababababab /bin/bash",
+      "BASH_READY\r\n"
+    ],
+    [
+      "docker logs --timestamps --tail 100 abababababababababababababababababababababababababababababababab 2>&1",
+      "loopback-log"
+    ],
+    [
+      "docker stop abababababababababababababababababababababababababababababababab",
+      "abababababababababababababababababababababababababababababababab"
+    ],
+    [
+      "docker ps -a --no-trunc --format '{\"ID\":{{json .ID}},\"Names\":{{json .Names}},\"Image\":{{json .Image}},\"State\":{{json .State}},\"Status\":{{json .Status}},\"Ports\":{{json .Ports}},\"Networks\":{{json .Networks}}}'",
+      "{\"ID\":\"abababababababababababababababababababababababababababababababab\",\"Names\":\"sample-api\",\"Image\":\"demo:1\",\"State\":\"exited\",\"Status\":\"exited\",\"Ports\":\"80/tcp\",\"Networks\":\"private\"}"
+    ]
+  ],
+  "steps": [
+    [
+      "show",
+      "8.2%"
+    ],
+    [
+      "show",
+      "sample-api"
+    ],
+    [
+      "input",
+      "filter"
+    ],
+    [
+      "type",
+      "nothing"
+    ],
+    [
+      "show",
+      "No matches"
+    ],
+    [
+      "click",
+      "Containers"
+    ],
+    [
+      "show",
+      "8.2%"
+    ],
+    [
+      "hide",
+      "Sampling…"
+    ],
+    [
+      "hide",
+      "Working…"
+    ],
+    [
+      "click",
+      "Terminal"
+    ],
+    [
+      "show",
+      "sample-api · sh"
+    ],
+    [
+      "click",
+      "Bash"
+    ],
+    [
+      "show",
+      "sample-api · bash"
+    ],
+    [
+      "click",
+      "sample-api · sh"
+    ],
+    [
+      "click",
+      "Close terminal"
+    ],
+    [
+      "hide",
+      "sample-api · sh"
+    ],
+    [
+      "terminal",
+      "BASH_READY"
+    ],
+    [
+      "click",
+      "Logs"
+    ],
+    [
+      "show",
+      "loopback-log"
+    ],
+    [
+      "show",
+      "running"
+    ],
+    [
+      "click",
+      "Stop"
+    ],
+    [
+      "show",
+      "exited"
+    ],
+    [
+      "hide",
+      "Terminal"
+    ]
+  ]
+}

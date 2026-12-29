@@ -156,6 +156,8 @@ impl Workspace {
     ) -> Self {
         let terminal_settings = hosts.read(cx).terminal_settings();
         settings::install_shortcuts(w, cx);
+        #[cfg(feature = "plugins")]
+        crate::plugins::observe_shortcuts(cx);
         crate::preferences::observe_appearance(w);
         cx.observe_global::<appearance::Defaults>(|workspace, cx| {
             let defaults = cx.global::<appearance::Defaults>().0.clone();

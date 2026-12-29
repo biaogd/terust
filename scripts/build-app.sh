@@ -17,6 +17,20 @@ build=${TERUST_BUILD_NUMBER:-1}
 case "$build" in
     0*|*[!0-9]*|?????*) echo "Expected a build number from 1 to 9999." >&2; exit 2 ;;
 esac
+if [ "${TERUST_JS2:-0}" = 1 ]; then
+    set -- "$@" --features js2
+fi
+if [ "$profile" = release ]; then
+    if [ "${TERUST_PREPARED_PLUGINS:-0}" != 1 ]; then
+        sh scripts/build-release-plugins.sh
+    fi
+    set -- "$@" --features bundled-plugins
+elif [ "${TERUST_QUICKJS:-0}" = 1 ]; then
+    sh runtimes/quickjs/build.sh
+    set -- "$@" --features quickjs
+elif [ "${TERUST_PLUGINS:-0}" = 1 ]; then
+    set -- "$@" --features plugins
+fi
 cargo build --locked -p terust --bin terust --target-dir target "$@"
 work=$(mktemp -d target/terust-icon.XXXXXXXX)
 trap 'rm -rf "$work"' EXIT
@@ -36,6 +50,13 @@ mkdir -p "$app/Contents/MacOS"
 resources="$app/Contents/Resources"
 # Only ship reviewed guides and images. Reference captures stay in the development tree.
 mkdir -p "$resources/docs/screenshots" "$resources/apps/desktop/macos"
+if [ "$profile" = release ]; then
+    cp target/quickjs/QuickJS-LICENSE.txt "$resources/"
+elif [ "${TERUST_QUICKJS:-0}" = 1 ]; then
+    cp target/quickjs/quickjs-2025-09-13/LICENSE "$resources/QuickJS-LICENSE.txt"
+else
+    rm -f "$resources/QuickJS-LICENSE.txt"
+fi
 cp README.md README.zh-CN.md CHANGELOG.md CONTRIBUTING.md LICENSE THIRD_PARTY.md SECURITY.md \
     "$work/Terust.icns" "$resources/"
 cp apps/desktop/macos/Terust.png "$resources/apps/desktop/macos/"
