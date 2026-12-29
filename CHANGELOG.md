@@ -1,5 +1,15 @@
 [Terust](README.md) · [简体中文](#中文版)
 
+# Terust 0.2.7 · Docker and Monitor over SSH · 2026-12-29
+
+**Back up your vault before upgrading.** Finish transfers and quit Terust and all MCP clients. Terust 0.2.7 keeps the v32 vault format used by 0.2.6. Restart your MCP clients after installation.
+
+- **Docker and Monitor** are included. Open **Plugins** in the SSH toolbar to use your existing connection. Manage plugins in **Settings → Plugins**.
+- **Docker** lists containers, images, volumes and networks. View logs or open a shell inside a running container. If access to the default Docker socket is denied, the plugin can retry with passwordless `sudo -n docker`.
+- **Monitor** charts CPU, memory, network and disk I/O on Linux. Select a peak to see processes and filesystem usage from the same sample.
+- **Plugin permissions** take effect when a plugin is enabled. Plugins can run SSH commands within their declared permissions without further prompts. Only install and enable plugins you trust.
+- **Plugin development** now uses SolidJS and TSX with native controls, incremental updates and a shared QuickJS runtime.
+
 # Terust 0.2.6 · MCP inspections and scrollable connection logs · 2026-12-23
 
 **Back up your vault before upgrading.** Finish transfers and quit Terust and all MCP clients. Terust 0.2.6 keeps the v32 vault format used by 0.2.5. Restart your MCP clients after installation.
@@ -136,6 +146,16 @@ The [first release](https://github.com/biaogd/terust/releases/tag/v0.1.0) includ
 - Back up your vault before upgrading to schema v26. Keep databases, invitations, recovery codes and MCP tokens out of source control.
 
 ## 中文版
+
+**Terust 0.2.7 通过 SSH 使用 Docker 和 Monitor · 2026-12-29**
+
+**升级前请完成传输，退出 Terust 和所有 MCP 客户端，并备份整个 Vault。** 0.2.7 沿用 0.2.6 的 Vault v32 格式。安装后请重启 MCP 客户端。
+
+- **内置 Docker 和 Monitor**。在 SSH 工具栏打开 **Plugins** 即可复用当前连接。在 **Settings → Plugins** 中管理插件。
+- **Docker** 支持管理容器、镜像、卷和网络，查看日志或直接进入运行中的容器。默认 Docker 套接字拒绝访问时，插件可以用免密 `sudo -n docker` 重试。
+- **Monitor** 实时显示 Linux 主机的 CPU、内存、网络和磁盘 I/O 曲线。选中峰值即可查看同一时刻的进程和文件系统占用。
+- **插件权限**在启用时生效。插件可以在声明的权限范围内执行 SSH 命令，运行时不再逐条弹窗。请只安装和启用你信任的插件。
+- **插件开发**统一使用 SolidJS 和 TSX，支持原生控件、增量更新和共享 QuickJS 运行时。
 
 **Terust 0.2.6 MCP 混合巡检与连接日志滚动 · 2026-12-23**
 

@@ -828,14 +828,14 @@ dependencies = [
 
 [[package]]
 name = "terust-plugin-protocol"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "terust-plugin-runtime"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "anyhow",
  "postcard",
