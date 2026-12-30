@@ -29,7 +29,7 @@
   },
   "dependencies": {
     "@babel/core": "7.29.21",
-    "@babel/plugin-transform-typescript": "7.29.20",
+    "@babel/plugin-transform-typescript": "8.1.8",
     "babel-preset-solid": "1.9.19",
     "esbuild": "0.28.2",
     "smol-toml": "1.9.1"
